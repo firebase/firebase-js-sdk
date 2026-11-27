@@ -41,6 +41,7 @@ import {
 import {
   createSubscribe,
   ErrorFactory,
+  FirebaseError,
   getModularInstance,
   Observer,
   Subscribe
@@ -279,7 +280,20 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     if (sameUserToSync && !this._deleted) {
       // Run outside this.queue() because getIdToken() may call _persistUserIfCurrent()
       // after refreshing an expired or missing access token from STS.
-      await (sameUserToSync as UserInternal).getIdToken();
+      try {
+        await (sameUserToSync as UserInternal).getIdToken();
+      } catch (e) {
+        // The persistence layer doesn't handle this promise, so a refresh
+        // that fails while offline would become an unhandled rejection.
+        // The next getIdToken() call retries, like the proactive refresh.
+        if (
+          (e as FirebaseError)?.code !==
+          `auth/${AuthErrorCode.NETWORK_REQUEST_FAILED}`
+        ) {
+          throw e;
+        }
+        _logWarn(`Failed to refresh the token after a storage event: ${e}`);
+      }
     }
   }
 
