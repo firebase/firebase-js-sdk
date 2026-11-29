@@ -15,6 +15,8 @@
  * limitations under the License.
  */
 
+import { isNode } from '@firebase/util';
+
 import { canonifyTargetOrPipeline } from '../../../src/core/pipeline-util';
 import { queryToTarget } from '../../../src/core/query';
 import { SnapshotVersion } from '../../../src/core/snapshot_version';
@@ -1580,7 +1582,7 @@ describe.skipIf(!IndexedDbPersistence.isAvailable())(
   }
 );
 
-describe.skipIf(!IndexedDbPersistence.isAvailable())(
+describe.skipIf(!IndexedDbPersistence.isAvailable() || isNode())(
   'IndexedDb: pagehide on WebKit',
   () => {
     beforeEach(() => SimpleDb.delete(INDEXEDDB_TEST_DATABASE_NAME));
@@ -1645,9 +1647,6 @@ describe.skipIf(!IndexedDbPersistence.isAvailable())(
       async ({ isWebKit, userAgent }) => {
         await withMultiClientPersistence('clientA', async (_, __, queue) => {
           vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
-          vi.spyOn(navigator, 'appVersion', 'get').mockReturnValue(
-            userAgent.replace('Mozilla/', '')
-          );
 
           window.dispatchEvent(new Event('pagehide'));
 
