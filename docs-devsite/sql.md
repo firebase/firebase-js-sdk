@@ -95,7 +95,9 @@ Example conventions and reference schema: code examples across this package assu
 |  [MergePartialResult](./sql.md#mergepartialresult) | Computes the resulting <code>data</code> type for [Builder.overrideTypes()](./sql.builder.md#builderoverridetypes) based on <code>Options</code> (<code>{ merge: true }</code> vs. replacement). |
 |  [NarrowResultColumn](./sql.md#narrowresultcolumn) | Type-level helper that narrows property <code>Col</code> on an object <code>T</code> (or each element of an array <code>T</code>) to <code>NonNullable&lt;T[Col]&gt;</code> when [.not(column, 'is', null)](./sql.filterbuilder.md#filterbuildernot) is chained. |
 |  [NonIterable](./sql.md#noniterable) | Compile-time constraint rejecting iterable types (<code>Array</code>, <code>Map</code>, <code>Set</code>, <code>string</code>) by forbidding <code>[Symbol.iterator]</code>; does not by itself require <code>T</code> to be a plain object unless intersected with <code>object</code>. |
+|  [OperationMaybeSingleResult](./sql.md#operationmaybesingleresult) | Discriminated union (<code>success: true &#124; false</code>) resolved when awaiting an optional single-row [Builder](./sql.builder.md#builder_interface) (such as after [.maybeSingle()](./sql.transformbuilder.md#transformbuildermaybesingle)<!-- -->) in default non-throwing mode (<code>ThrowOnError = false</code>), where <code>data</code> is <code>T &#124; null</code> on [OperationSuccess](./sql.operationsuccess.md#operationsuccess_interface)<!-- -->. |
 |  [OperationResult](./sql.md#operationresult) | Discriminated union (<code>success: true &#124; false</code>) resolved when awaiting any [Builder](./sql.builder.md#builder_interface) in its default non-throwing mode (<code>ThrowOnError = false</code>). |
+|  [OperationSingleResult](./sql.md#operationsingleresult) | Discriminated union (<code>success: true &#124; false</code>) resolved when awaiting a single-row [Builder](./sql.builder.md#builder_interface) (such as after [.single()](./sql.transformbuilder.md#transformbuildersingle)<!-- -->) in default non-throwing mode (<code>ThrowOnError = false</code>). |
 |  [QueryCountStrategy](./sql.md#querycountstrategy) | Row-counting strategy sent in the PostgREST <code>Prefer: count=&lt;strategy&gt;</code> request header. |
 |  [SelectQueryError](./sql.md#selectqueryerror) | Compile-time error marker retained as a type-compatibility guard inside [CheckMatchingArrayTypes](./sql.md#checkmatchingarraytypes) and [MergeExplicit](./sql.md#mergeexplicit)<!-- -->. |
 |  [Simplify](./sql.md#simplify) | Flattens intersected object types (<code>A &amp; B</code>) into a single mapped object type for cleaner IDE hover tooltips. |
@@ -811,6 +813,49 @@ function patchEvent<Patch extends NonIterable<Record<string, unknown>>>(id: stri
 
 ```
 
+## OperationMaybeSingleResult
+
+Discriminated union (`success: true | false`<!-- -->) resolved when awaiting an optional single-row [Builder](./sql.builder.md#builder_interface) (such as after [.maybeSingle()](./sql.transformbuilder.md#transformbuildermaybesingle)<!-- -->) in default non-throwing mode (`ThrowOnError = false`<!-- -->), where `data` is `T | null` on [OperationSuccess](./sql.operationsuccess.md#operationsuccess_interface)<!-- -->.
+
+Narrow using `if (!result.success)` or destructured `const { data, error } = await ...; if (error)` before inspecting `data`<!-- -->. Never narrow with `if (!data)` because `0` matching rows resolves to `{ success: true, data: null, error: null }`<!-- -->.
+
+To reject with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) instead of resolving an [OperationFailure](./sql.operationfailure.md#operationfailure_interface)<!-- -->, chain [.throwOnError()](./sql.builder.md#builderthrowonerror)<!-- -->.
+
+<b>Signature:</b>
+
+```typescript
+export type OperationMaybeSingleResult<T> = OperationSingleResult<T | null>;
+```
+
+### Example
+
+Handle `OperationMaybeSingleResult` from a `.maybeSingle()` query:
+
+```ts
+import type { OperationMaybeSingleResult } from 'firebase/sql';
+
+interface EventSummary {
+  id: string;
+  code: string;
+  title: string;
+}
+
+const result: OperationMaybeSingleResult<EventSummary> = await sql
+  .from('events')
+  .select('id, code, title')
+  .eq('code', 'FIREBASE-SUMMIT-2026')
+  .limit(2)
+  .maybeSingle()
+  .returns<EventSummary>();
+
+if (!result.success) {
+  console.error(result.error.code, result.error.message);
+} else if (result.data !== null) {
+  console.log(result.data.title);
+}
+
+```
+
 ## OperationResult
 
 Discriminated union (`success: true | false`<!-- -->) resolved when awaiting any [Builder](./sql.builder.md#builder_interface) in its default non-throwing mode (`ThrowOnError = false`<!-- -->).
@@ -822,7 +867,7 @@ To reject with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_cla
 <b>Signature:</b>
 
 ```typescript
-export type OperationResult<T> = OperationSuccess<T> | OperationFailure;
+export type OperationResult<T> = OperationSingleResult<T>;
 ```
 
 ### Example
@@ -848,6 +893,48 @@ if (!result.success) {
   console.error(result.error.code, result.error.message);
 } else {
   console.log(result.data);
+}
+
+```
+
+## OperationSingleResult
+
+Discriminated union (`success: true | false`<!-- -->) resolved when awaiting a single-row [Builder](./sql.builder.md#builder_interface) (such as after [.single()](./sql.transformbuilder.md#transformbuildersingle)<!-- -->) in default non-throwing mode (`ThrowOnError = false`<!-- -->).
+
+Narrow using `if (!result.success)` or destructured `const { data, error } = await ...; if (error)` before reading `data`<!-- -->.
+
+To reject with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) instead of resolving an [OperationFailure](./sql.operationfailure.md#operationfailure_interface)<!-- -->, chain [.throwOnError()](./sql.builder.md#builderthrowonerror)<!-- -->.
+
+<b>Signature:</b>
+
+```typescript
+export type OperationSingleResult<T> = OperationSuccess<T> | OperationFailure;
+```
+
+### Example
+
+Narrow `OperationSingleResult` from a `.single()` query via `result.success`<!-- -->:
+
+```ts
+import type { OperationSingleResult } from 'firebase/sql';
+
+interface VenueSummary {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+const result: OperationSingleResult<VenueSummary> = await sql
+  .from('venues')
+  .select('id, slug, name')
+  .eq('slug', 'moscone-west')
+  .single()
+  .returns<VenueSummary>();
+
+if (!result.success) {
+  console.error(result.error.code, result.error.message);
+} else {
+  console.log(result.data.name);
 }
 
 ```

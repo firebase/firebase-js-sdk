@@ -37,7 +37,9 @@ export type {
   MergePartialResult,
   OperationBase,
   OperationFailure,
+  OperationMaybeSingleResult,
   OperationResult,
+  OperationSingleResult,
   OperationSuccess,
   SelectQueryError,
   Simplify

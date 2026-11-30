@@ -239,7 +239,13 @@ export interface OperationFailure extends OperationBase {
 }
 
 // @public
-export type OperationResult<T> = OperationSuccess<T> | OperationFailure;
+export type OperationMaybeSingleResult<T> = OperationSingleResult<T | null>;
+
+// @public
+export type OperationResult<T> = OperationSingleResult<T>;
+
+// @public
+export type OperationSingleResult<T> = OperationSuccess<T> | OperationFailure;
 
 // @public
 export interface OperationSuccess<T> extends OperationBase {

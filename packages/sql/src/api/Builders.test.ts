@@ -40,17 +40,20 @@ import type {
   UntypedSchema,
   UntypedTable
 } from '../core/untypedSchema';
-import { createBuilderFetch } from '../network/transport';
-
-import { FilterBuilderImpl } from './impl/FilterBuilderImpl';
-import { QueryBuilderImpl } from './impl/QueryBuilderImpl';
-
 import type {
   Builder,
   FilterBuilder,
   InvalidMethodError,
+  OperationFailure,
+  OperationMaybeSingleResult,
+  OperationResult,
+  OperationSingleResult,
   OperationSuccess
-} from './index';
+} from '../index';
+import { createBuilderFetch } from '../network/transport';
+
+import { FilterBuilderImpl } from './impl/FilterBuilderImpl';
+import { QueryBuilderImpl } from './impl/QueryBuilderImpl';
 
 interface CapturedRequest {
   url: URL;
@@ -1440,6 +1443,98 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(rpcRes.success).toBe(true);
       if (rpcRes.success) {
         expect(rpcRes.data).toEqual({ ok: true });
+      }
+    });
+
+    it('exports OperationSingleResult, OperationMaybeSingleResult, and OperationResult type aliases compatible with builder results', async () => {
+      interface PlaceRow {
+        id: number;
+        name: string;
+      }
+
+      // Compile-time equivalence checks between the public result type aliases
+      type AssertEqual<A, B> =
+        (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+          ? true
+          : never;
+
+      const _singleEqualsUnion: AssertEqual<
+        OperationSingleResult<PlaceRow>,
+        OperationSuccess<PlaceRow> | OperationFailure
+      > = true;
+      const _maybeSingleEqualsNullableSingle: AssertEqual<
+        OperationMaybeSingleResult<PlaceRow>,
+        OperationSingleResult<PlaceRow | null>
+      > = true;
+      const _resultEqualsSingle: AssertEqual<
+        OperationResult<PlaceRow[]>,
+        OperationSingleResult<PlaceRow[]>
+      > = true;
+      expect([
+        _singleEqualsUnion,
+        _maybeSingleEqualsNullableSingle,
+        _resultEqualsSingle
+      ]).toEqual([true, true, true]);
+
+      const h = createHarness();
+      const qb = h.queryBuilder('places');
+
+      h.setResponder(() => jsonResponse({ id: 1, name: 'HQ' }));
+      const singleRes: OperationSingleResult<PlaceRow> = await qb
+        .select()
+        .eq('id', 1)
+        .single()
+        .returns<PlaceRow>();
+      expect(singleRes.success).toBe(true);
+      if (singleRes.success) {
+        const row: PlaceRow = singleRes.data;
+        expect(row).toEqual({ id: 1, name: 'HQ' });
+      }
+
+      h.setResponder(() => jsonResponse([]));
+      const maybeEmpty: OperationMaybeSingleResult<PlaceRow> = await qb
+        .select()
+        .eq('id', 999)
+        .maybeSingle()
+        .returns<PlaceRow>();
+      expect(maybeEmpty.success).toBe(true);
+      if (maybeEmpty.success) {
+        const rowOrNull: PlaceRow | null = maybeEmpty.data;
+        expect(rowOrNull).toBeNull();
+      }
+
+      h.setResponder(() => jsonResponse([{ id: 2, name: 'Branch' }]));
+      const maybeOne: OperationMaybeSingleResult<PlaceRow> = await qb
+        .select()
+        .eq('id', 2)
+        .maybeSingle()
+        .returns<PlaceRow>();
+      expect(maybeOne.success).toBe(true);
+      if (maybeOne.success) {
+        const rowOrNull: PlaceRow | null = maybeOne.data;
+        expect(rowOrNull).toEqual({ id: 2, name: 'Branch' });
+      }
+
+      h.setResponder(() => jsonResponse([{ id: 1 }, { id: 2 }]));
+      const maybeFailure: OperationMaybeSingleResult<PlaceRow> = await qb
+        .select()
+        .maybeSingle()
+        .returns<PlaceRow>();
+      expect(maybeFailure.success).toBe(false);
+      if (!maybeFailure.success) {
+        const failure: OperationFailure = maybeFailure;
+        expect(failure.status).toBe(406);
+        expect(failure.error.code).toBe('PGRST116');
+      }
+
+      h.setResponder(() => jsonResponse([{ id: 1, name: 'HQ' }]));
+      const listRes: OperationResult<PlaceRow[]> = await qb
+        .select()
+        .returns<PlaceRow[]>();
+      const listAsSingleRes: OperationSingleResult<PlaceRow[]> = listRes;
+      expect(listAsSingleRes.success).toBe(true);
+      if (listAsSingleRes.success) {
+        expect(listAsSingleRes.data).toEqual([{ id: 1, name: 'HQ' }]);
       }
     });
   });
