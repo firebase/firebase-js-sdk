@@ -522,17 +522,23 @@ describe('Top level API', () => {
       expect(emittedLogs.length).toBe(0);
     });
 
-    it('should not emit a log record when breadcrumbs() does not capture routeChanges()', () => {
+    it('should not emit a log record when breadcrumbs() has an empty capture list', () => {
       const urlTemplate = '/users/:id';
       const crashlyticsWithoutCapture: CrashlyticsInternal = {
         ...fakeCrashlytics,
         options: { features: [breadcrumbs({ capture: [] })] }
       };
+      logViewBoundary(crashlyticsWithoutCapture, urlTemplate);
+
+      expect(emittedLogs.length).toBe(0);
+    });
+
+    it('should not emit a log record when breadcrumbs() captures other instrumentations without routeChanges()', () => {
+      const urlTemplate = '/users/:id';
       const crashlyticsWithOtherCapture: CrashlyticsInternal = {
         ...fakeCrashlytics,
         options: { features: [breadcrumbs({ capture: [webVitals()] })] }
       };
-      logViewBoundary(crashlyticsWithoutCapture, urlTemplate);
       logViewBoundary(crashlyticsWithOtherCapture, urlTemplate);
 
       expect(emittedLogs.length).toBe(0);
