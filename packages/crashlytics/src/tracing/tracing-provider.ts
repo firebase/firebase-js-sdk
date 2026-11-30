@@ -49,7 +49,12 @@ import {
   RESOURCE_ATTRIBUTE_KEYS
 } from '../constants';
 import { CrashlyticsOptions } from '../public-types';
-import { getClientConfigUrl, getOtlpExportEndpointUrl } from '../helpers';
+import {
+  getClientConfigUrl,
+  getOtlpExportEndpointUrl,
+  isClientConfigUrl,
+  isOtlpExportUrl
+} from '../helpers';
 import type { SessionSampler } from '../sampling/session-sampler';
 
 let unregisterInstrumentations: (() => void) | undefined;
@@ -187,6 +192,8 @@ export class OTLPTraceExporter
   extends OTLPExporterBase<ReadableSpan[]>
   implements SpanExporter
 {
+  private readonly endpointUrl?: string;
+
   constructor(
     config: OTLPExporterConfigBase = {},
     dynamicHeaderProviders: DynamicHeaderProvider[] = [],
@@ -212,16 +219,33 @@ export class OTLPTraceExporter
         })
       )
     );
+    this.endpointUrl = config.url;
   }
 
   override async export(
     spans: ReadableSpan[],
     resultCallback: (result: ExportResult) => void
   ): Promise<void> {
+    const filteredSpans = spans.filter(span => {
+      const url =
+        span.attributes?.['url.full'] ||
+        span.attributes?.['http.url'] ||
+        span.attributes?.['resource.url'];
+      return !isOtlpExportUrl(url, this.endpointUrl) && !isClientConfigUrl(url);
+    });
+
+    if (filteredSpans.length === 0) {
+      resultCallback({ code: ExportResultCode.SUCCESS });
+      return;
+    }
+
     // Session sampling: drop spans of unsampled sessions before transmission and stamp the
     // session sampling rate on spans of sampled sessions.
     try {
-      if (this.sessionSampler && !this.sessionSampler.applySampling(spans)) {
+      if (
+        this.sessionSampler &&
+        !this.sessionSampler.applySampling(filteredSpans)
+      ) {
         resultCallback({ code: ExportResultCode.SUCCESS });
         return;
       }
@@ -238,11 +262,11 @@ export class OTLPTraceExporter
       await this.attributesStore?.getInstallationIdAttribute();
 
     if (installationIdAttribute) {
-      spans.forEach(span => {
+      filteredSpans.forEach(span => {
         Object.assign(span.attributes, installationIdAttribute);
       });
     }
-    super.export(spans, resultCallback);
+    super.export(filteredSpans, resultCallback);
   }
 }
 
