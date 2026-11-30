@@ -85,7 +85,8 @@ function decisionsEqual(a: SamplingDecision, b: SamplingDecision): boolean {
  *   the next export after it is turned on, even mid-session, the session is sampled with a stamped
  *   rate of `1.0` and `session.sampling.forced = true`, so the server does not re-sample it.
  *   The session keeps this debug decision even if the override is turned off later. The override
- *   applies at any sampling rate, including `0.0`, but not when telemetry collection is disabled.
+ *   applies at any sampling rate, including `0.0`, but not when telemetry collection is disabled
+ *   or there is no session ID.
  * - Once the decision is made or restored, the configuration isn't read again for the session, so
  *   its periodic refresh is stopped (see {@link ClientConfigStore.stop}).
  *
@@ -170,14 +171,18 @@ export class SessionSampler {
     config: ClientConfig,
     debug: boolean
   ): SamplingDecision {
+    // Without a session ID the backend drops every export, even a forced one.
+    if (!sessionId) {
+      return { sessionId, sampled: false, samplingRate: config.samplingRate };
+    }
+
     // The debug override forces sampling at any rate, including a paused 0.0, but not when
     // telemetry is disabled for the app.
     if (config.enabled && debug) {
       return { sessionId, sampled: true, samplingRate: 1.0, forced: true };
     }
 
-    const sampled =
-      !!sessionId && isSessionSampled(sessionId, config.samplingRate);
+    const sampled = isSessionSampled(sessionId, config.samplingRate);
     return { sessionId, sampled, samplingRate: config.samplingRate };
   }
 
