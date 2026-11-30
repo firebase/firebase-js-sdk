@@ -29,7 +29,7 @@ export type AddFieldsStageOptions = StageOptions & {
     fields: Selectable[];
 };
 
-// @beta
+// @public
 export type AddWindowFieldsStageOptions = StageOptions & {
     window: WindowSpec;
     fields: Array<AliasedAggregate | AliasedWindowFunction>;
@@ -44,7 +44,6 @@ export class AggregateFunction {
     // (undocumented)
     exprType: ExpressionType;
     /* Excluded from this release type: _methodName */
-    // @beta
     over(
     frame: OneOf<{
         documents: DocumentWindowFrame;
@@ -89,7 +88,7 @@ export class AliasedExpression implements Selectable {
     /* Excluded from this release type: _readUserData */
 }
 
-// @beta
+// @public
 export class AliasedWindowFunction {
     constructor(
     windowFunction: WindowFunction,
@@ -721,7 +720,7 @@ export type DocumentsStageOptions = StageOptions & {
     docs: Array<string | DocumentReference>;
 };
 
-// @beta
+// @public
 export interface DocumentWindowFrame {
     following: number | 'current' | 'unbounded' | Expression;
     preceding: number | 'current' | 'unbounded' | Expression;
@@ -2110,13 +2109,11 @@ export class Pipeline {
     /* Excluded from this release type: newPipeline */
     addFields(field: Selectable, ...additionalFields: Selectable[]): Pipeline;
     addFields(options: AddFieldsStageOptions): Pipeline;
-    // @beta
     addWindowFields(
     window: WindowSpec,
     field: AliasedAggregate | AliasedWindowFunction,
     ...additionalFields: Array<AliasedAggregate | AliasedWindowFunction>
     ): Pipeline;
-    // @beta
     addWindowFields(options: AddWindowFieldsStageOptions): Pipeline;
     aggregate(
     accumulator: AliasedAggregate,
@@ -2269,7 +2266,7 @@ export function pow(base: string, exponent: number): FunctionExpression;
 // @public
 export function rand(): FunctionExpression;
 
-// @beta
+// @public
 export interface RangeWindowFrame {
     following: number | 'current' | 'unbounded' | Expression;
     preceding: number | 'current' | 'unbounded' | Expression;
@@ -2287,7 +2284,7 @@ export interface RangeWindowFrame {
     | Expression;
 }
 
-// @beta
+// @public
 export function rank(): WindowFunction;
 
 // @public
@@ -3016,7 +3013,7 @@ export type WhereStageOptions = StageOptions & {
     condition: BooleanExpression;
 };
 
-// @beta
+// @public
 export class WindowFunction {
     constructor(name: string, params?: Expression[]);
     as(name: string): AliasedWindowFunction;
@@ -3032,7 +3029,7 @@ export class WindowFunction {
     /* Excluded from this release type: _readUserData */
 }
 
-// @beta
+// @public
 export type WindowSpec = {
     partition?: Array<string | Expression>;
     sort?: Ordering | Ordering[];
