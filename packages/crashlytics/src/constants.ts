@@ -21,6 +21,12 @@ export const CRASHLYTICS_TYPE = 'crashlytics';
 /** The name of the tracer for Firebase Crashlytics. */
 export const CRASHLYTICS_TRACER_NAME = 'firebase.crashlytics';
 
+/**
+ * Name of the logger that `recordError()` emits error records with. Error records are exported as
+ * soon as they are emitted, instead of being buffered with the breadcrumbs.
+ */
+export const ERROR_LOGGER_NAME = 'error-logger';
+
 /** The default endpoint for the Cloud Client Telemetry API. */
 export const DEFAULT_OTLP_EXPORT_ENDPOINT =
   'https://clienttelemetry.googleapis.com';
