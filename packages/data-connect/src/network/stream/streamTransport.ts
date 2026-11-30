@@ -675,23 +675,29 @@ export abstract class AbstractDataConnectStreamTransport extends AbstractDataCon
   /**
    * Sends a request message to the server via the concrete implementation.
    * Ensures the connection is ready and prepares the message before sending.
-   * @returns A promise that resolves when the request message has been sent.
+   * @param isStillWanted - checked right before the message is written; if it returns false, the
+   * message is not sent. Lets a caller drop a request that was settled while it waited to be sent.
+   * @returns A promise that resolves when the request message has been sent, or skipped.
    */
   private async sendRequestMessage<Variables>(
-    requestBody: DataConnectStreamRequest<Variables>
+    requestBody: DataConnectStreamRequest<Variables>,
+    isStillWanted?: () => boolean
   ): Promise<void> {
     if (!this.hasWaitedForInitialAuth && this.authProvider) {
       await this.getWithAuth();
       this.hasWaitedForInitialAuth = true;
     }
+    const send = (): Promise<void> => {
+      if (isStillWanted && !isStillWanted()) {
+        return Promise.resolve();
+      }
+      const prepared = this.prepareMessage(requestBody);
+      return this.sendMessage(prepared);
+    };
     if (this.streamIsReady) {
-      const prepared = this.prepareMessage(requestBody);
-      return this.sendMessage(prepared);
+      return send();
     }
-    return this.ensureConnection().then(() => {
-      const prepared = this.prepareMessage(requestBody);
-      return this.sendMessage(prepared);
-    });
+    return this.ensureConnection().then(send);
   }
 
   /**
@@ -914,8 +920,11 @@ export abstract class AbstractDataConnectStreamTransport extends AbstractDataCon
       }
     });
 
-    // asynchronous, fire and forget
-    this.sendRequestMessage<Variables>(executeBody).catch(err => {
+    // asynchronous, fire and forget. A mutation rejected while it waited to be sent (for example by
+    // a disconnect) is never sent afterwards: its caller has already been told it failed.
+    this.sendRequestMessage<Variables>(executeBody, () =>
+      this.executeRequestPromises.has(requestId)
+    ).catch(err => {
       rejectFn(err);
     });
     return responsePromise;
