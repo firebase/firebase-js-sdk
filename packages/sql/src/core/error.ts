@@ -134,7 +134,7 @@ export const Code = Object.freeze({
  * {@link FirebaseSql.setHeaders}, {@link FirebaseSql.from}, {@link FirebaseSql.rpc}, or
  * {@link Builder.setHeader}), missing `fetch`, network drop, `AbortSignal` cancellation,
  * circular JSON body, Auth `getToken()` rejection, or terminated client (`error.status` is
- * `undefined`, while {@link OperationBase.status | OperationFailure.status} is `0`).
+ * `undefined`, while {@link OperationResultBase.status | OperationFailure.status} is `0`).
  *
  * `'sql-platform'`: any HTTP failure response whose body is not a PostgREST error envelope—typically
  * a Google Cloud gateway, IAM, or App Check rejection, but also proxy or gateway errors (such as
@@ -272,7 +272,7 @@ export class FirebaseSqlError extends FirebaseError {
   readonly details?: string | undefined;
   /** Optional actionable remediation hint (from PostgreSQL/PostgREST, or client-generated on `'sql-client'` errors). */
   readonly hint?: string | undefined;
-  /** HTTP status code when an HTTP response was received (`undefined` for `'sql-client'` errors, where {@link OperationBase.status | OperationFailure.status} is `0`). */
+  /** HTTP status code when an HTTP response was received (`undefined` for `'sql-client'` errors, where {@link OperationResultBase.status | OperationFailure.status} is `0`). */
   readonly status?: number | undefined;
 
   /**

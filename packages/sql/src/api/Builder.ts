@@ -23,9 +23,9 @@ import type { FirebaseSqlError } from '../core/error';
  * @example
  * Log HTTP status metadata from any operation result:
  * ```ts
- * import type { OperationBase } from 'firebase/sql';
+ * import type { OperationResultBase } from 'firebase/sql';
  *
- * function logHttpStatus(meta: OperationBase): void {
+ * function logHttpStatus(meta: OperationResultBase): void {
  *   console.log(`HTTP ${meta.status}`);
  * }
  *
@@ -35,7 +35,7 @@ import type { FirebaseSqlError } from '../core/error';
  *
  * @public
  */
-export interface OperationBase {
+export interface OperationResultBase {
   /**
    * HTTP response status code (such as `200`, `201`, `204`, `406`, `409`), or `0` when the request
    * failed locally before receiving an HTTP response (network error, `AbortSignal`, circular JSON
@@ -79,7 +79,7 @@ export interface OperationBase {
  *
  * @public
  */
-export interface OperationSuccess<T> extends OperationBase {
+export interface OperationSuccess<T> extends OperationResultBase {
   /**
    * Discriminator literal `true` when no error was reported. Note that an HTTP `404` response with
    * an empty body (such as a `HEAD` request against a nonexistent table) is normalized to
@@ -117,7 +117,7 @@ export interface OperationSuccess<T> extends OperationBase {
  *
  * @public
  */
-export interface OperationFailure extends OperationBase {
+export interface OperationFailure extends OperationResultBase {
   /** Discriminator literal `false` indicating a client, platform, or PostgREST error occurred. */
   success: false;
   /** Structured {@link FirebaseSqlError} describing the failure origin (`category`), `code`, `details`, and `hint`. */
