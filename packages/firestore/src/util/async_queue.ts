@@ -169,6 +169,30 @@ export class DelayedOperation<T extends unknown> implements PromiseLike<T> {
   }
 
   /**
+   * Unrefs the underlying timer handle if supported by the runtime (such as
+   * Node.js, Bun, or Deno) so this delayed operation does not prevent the
+   * process from exiting on its own.
+   */
+  unref(): void {
+    if (this.timerHandle === null) {
+      return;
+    }
+    if (
+      typeof this.timerHandle === 'object' &&
+      typeof this.timerHandle.unref === 'function'
+    ) {
+      this.timerHandle.unref();
+    } else if (typeof this.timerHandle === 'number') {
+      const deno = (
+        globalThis as unknown as {
+          Deno?: { unrefTimer?: (id: number) => void };
+        }
+      ).Deno;
+      deno?.unrefTimer?.(this.timerHandle);
+    }
+  }
+
+  /**
    * Cancels the operation if it hasn't already been executed or canceled. The
    * promise will be rejected.
    *

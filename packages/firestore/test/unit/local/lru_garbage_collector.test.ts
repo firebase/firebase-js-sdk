@@ -1293,6 +1293,14 @@ describe('LruGcMemoryOfflineComponentProvider', () => {
       expect(queue.containsDelayedOperation(TimerId.LruGarbageCollection)).toBe(
         true
       );
+      expectLruGcTimerUnrefd(queue);
+
+      // Rescheduled timer after a GC pass should also be unref'd.
+      await queue.runAllDelayedOperationsUntil(TimerId.LruGarbageCollection);
+      expect(queue.containsDelayedOperation(TimerId.LruGarbageCollection)).toBe(
+        true
+      );
+      expectLruGcTimerUnrefd(queue);
 
       await db._delete();
       expect(client._offlineComponents!.gcScheduler!.started).toBe(false);
@@ -1440,3 +1448,22 @@ describe('LruGcMemoryOfflineComponentProvider', () => {
     await db._delete();
   });
 });
+
+function expectLruGcTimerUnrefd(queue: AsyncQueueImpl): void {
+  const ops = (
+    queue as unknown as {
+      delayedOperations: Array<{
+        timerId: TimerId;
+        timerHandle: { hasRef?: () => boolean } | number | null;
+      }>;
+    }
+  ).delayedOperations;
+  const gcOp = ops.find(op => op.timerId === TimerId.LruGarbageCollection);
+  expect(gcOp).toBeDefined();
+  if (
+    typeof gcOp!.timerHandle === 'object' &&
+    typeof gcOp!.timerHandle?.hasRef === 'function'
+  ) {
+    expect(gcOp!.timerHandle.hasRef()).toBe(false);
+  }
+}

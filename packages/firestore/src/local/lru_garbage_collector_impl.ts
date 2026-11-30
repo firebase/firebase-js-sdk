@@ -172,6 +172,8 @@ export class LruScheduler implements Scheduler {
         await this.scheduleGC(REGULAR_GC_DELAY_MS);
       }
     );
+    // Don't let periodic GC keep a Node.js/Deno process alive on its own.
+    this.gcTask.unref();
   }
 }
 
