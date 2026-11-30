@@ -18,6 +18,7 @@
 import { FirebaseApp, _setTrustedScriptSrc } from '@firebase/app';
 import { getStateReference } from './state';
 import { Deferred } from '@firebase/util';
+import { AppCheckError, ERROR_FACTORY } from './errors';
 import {
   getRecaptcha,
   ensureActivated,
@@ -33,55 +34,70 @@ export function initializeV3(
   app: FirebaseApp,
   siteKey: string
 ): Promise<GreCAPTCHA> {
+  return initialize(app, siteKey, false);
+}
+
+export function initializeEnterprise(
+  app: FirebaseApp,
+  siteKey: string
+): Promise<GreCAPTCHA> {
+  return initialize(app, siteKey, true);
+}
+
+function initialize(
+  app: FirebaseApp,
+  siteKey: string,
+  isEnterprise: boolean
+): Promise<GreCAPTCHA> {
   const initialized = new Deferred<GreCAPTCHA>();
 
   const state = getStateReference(app);
-  state.reCAPTCHAState = { initialized };
+  state.reCAPTCHAState = {
+    initialized,
+    siteKey,
+    isEnterprise,
+    successCount: 0,
+    errorCount: 0,
+    initFailed: false
+  };
 
   const divId = makeDiv(app);
 
-  const grecaptcha = getRecaptcha(false);
+  const grecaptcha = getRecaptcha(isEnterprise);
   if (!grecaptcha) {
-    loadReCAPTCHAV3Script(() => {
-      const grecaptcha = getRecaptcha(false);
-
-      if (!grecaptcha) {
-        // it shouldn't happen.
-        throw new Error('no recaptcha');
+    const scriptUrl = isEnterprise
+      ? // This param is required when we plan to render a widget explicitly.
+        RECAPTCHA_ENTERPRISE_URL + '?render=explicit'
+      : RECAPTCHA_URL;
+    loadReCAPTCHAScript(
+      scriptUrl,
+      () => {
+        const loadedGrecaptcha = getRecaptcha(isEnterprise);
+        if (!loadedGrecaptcha) {
+          failInitialization(app, initialized);
+          return;
+        }
+        queueWidgetRender(app, siteKey, loadedGrecaptcha, divId, initialized);
+      },
+      () => {
+        failInitialization(app, initialized);
       }
-      queueWidgetRender(app, siteKey, grecaptcha, divId, initialized);
-    });
+    );
   } else {
     queueWidgetRender(app, siteKey, grecaptcha, divId, initialized);
   }
   return initialized.promise;
 }
-export function initializeEnterprise(
+
+function failInitialization(
   app: FirebaseApp,
-  siteKey: string
-): Promise<GreCAPTCHA> {
-  const initialized = new Deferred<GreCAPTCHA>();
-
-  const state = getStateReference(app);
-  state.reCAPTCHAState = { initialized };
-
-  const divId = makeDiv(app);
-
-  const grecaptcha = getRecaptcha(true);
-  if (!grecaptcha) {
-    loadReCAPTCHAEnterpriseScript(() => {
-      const grecaptcha = getRecaptcha(true);
-
-      if (!grecaptcha) {
-        // it shouldn't happen.
-        throw new Error('no recaptcha');
-      }
-      queueWidgetRender(app, siteKey, grecaptcha, divId, initialized);
-    });
-  } else {
-    queueWidgetRender(app, siteKey, grecaptcha, divId, initialized);
+  initialized: Deferred<GreCAPTCHA>
+): void {
+  const reCAPTCHAState = getStateReference(app).reCAPTCHAState;
+  if (reCAPTCHAState?.initialized === initialized) {
+    reCAPTCHAState.initFailed = true;
   }
-  return initialized.promise;
+  initialized.reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
 }
 
 /**
@@ -108,11 +124,13 @@ function queueWidgetRender(
  */
 function makeDiv(app: FirebaseApp): string {
   const divId = `fire_app_check_${app.name}`;
-  const invisibleDiv = document.createElement('div');
-  invisibleDiv.id = divId;
-  invisibleDiv.style.display = 'none';
+  if (!document.getElementById(divId)) {
+    const invisibleDiv = document.createElement('div');
+    invisibleDiv.id = divId;
+    invisibleDiv.style.display = 'none';
 
-  document.body.appendChild(invisibleDiv);
+    document.body.appendChild(invisibleDiv);
+  }
   return divId;
 }
 
@@ -121,9 +139,21 @@ export async function getToken(
   signal?: AbortSignal
 ): Promise<string> {
   ensureActivated(app);
+  throwIfGivenUp(signal);
 
   // ensureActivated() guarantees that reCAPTCHAState is set
-  const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
+  let reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
+  if (reCAPTCHAState.initFailed && reCAPTCHAState.siteKey) {
+    // A previous script load failed (e.g. while offline); retry loading it.
+    initialize(
+      app,
+      reCAPTCHAState.siteKey,
+      !!reCAPTCHAState.isEnterprise
+    ).catch(() => {
+      /* handled below via reCAPTCHAState.initialized.promise */
+    });
+    reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
+  }
   const recaptcha = await reCAPTCHAState.initialized.promise;
   throwIfGivenUp(signal);
 
@@ -159,14 +189,14 @@ function renderInvisibleWidget(
   const widgetId = grecaptcha.render(container, {
     sitekey: siteKey,
     size: 'invisible',
-    // Success callback - set state
+    // Success callback - increment counter
     callback: () => {
-      getStateReference(app).reCAPTCHAState!.succeeded = true;
+      const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
+      reCAPTCHAState.successCount = (reCAPTCHAState.successCount ?? 0) + 1;
     },
-    // Failure callback - set state
+    // Failure callback - increment counter
     'error-callback': () => {
       const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
-      reCAPTCHAState.succeeded = false;
       reCAPTCHAState.errorCount = (reCAPTCHAState.errorCount ?? 0) + 1;
     }
   });
@@ -179,18 +209,18 @@ function renderInvisibleWidget(
   };
 }
 
-function loadReCAPTCHAV3Script(onload: () => void): void {
+function loadReCAPTCHAScript(
+  url: string,
+  onload: () => void,
+  onerror: () => void
+): void {
   const script = document.createElement('script');
-  _setTrustedScriptSrc(script, RECAPTCHA_URL);
+  _setTrustedScriptSrc(script, url);
   script.onload = onload;
-  document.head.appendChild(script);
-}
-
-function loadReCAPTCHAEnterpriseScript(onload: () => void): void {
-  const script = document.createElement('script');
-  // This param is required when we plan to render a widget explicitly.
-  _setTrustedScriptSrc(script, RECAPTCHA_ENTERPRISE_URL + '?render=explicit');
-  script.onload = onload;
+  script.onerror = () => {
+    script.remove();
+    onerror();
+  };
   document.head.appendChild(script);
 }
 

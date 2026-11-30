@@ -194,4 +194,127 @@ describe('proactive refresh', () => {
 
     refresher.stop();
   });
+
+  it('does not restart when stopped during wait even if retryPolicy returns true', async () => {
+    vi.useFakeTimers();
+    const waitTime = 100;
+    const operation = vi.fn().mockResolvedValue(undefined);
+    const retryPolicy = vi.fn().mockReturnValue(true);
+    const refresher = new Refresher(
+      operation,
+      retryPolicy,
+      () => waitTime,
+      10,
+      100
+    );
+
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(50);
+    refresher.stop();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(refresher.isRunning()).toBe(false);
+    expect(retryPolicy).not.toHaveBeenCalled();
+    expect(operation).not.toHaveBeenCalled();
+  });
+
+  it('does not restart when stopped while an in-flight operation settles with rejection', async () => {
+    vi.useFakeTimers();
+    const waitTime = 100;
+    const inFlight = new Deferred<void>();
+    const operation = vi.fn().mockReturnValue(inFlight.promise);
+    const retryPolicy = vi.fn().mockReturnValue(true);
+    const refresher = new Refresher(
+      operation,
+      retryPolicy,
+      () => waitTime,
+      10,
+      100
+    );
+
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(waitTime);
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    refresher.stop();
+    expect(refresher.isRunning()).toBe(false);
+
+    inFlight.reject(new Error('network error'));
+    await expect(inFlight.promise).rejects.toThrow('network error');
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(refresher.isRunning()).toBe(false);
+    expect(retryPolicy).not.toHaveBeenCalled();
+    expect(operation).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not restart when stopped while an in-flight operation resolves', async () => {
+    vi.useFakeTimers();
+    const waitTime = 100;
+    const inFlight = new Deferred<void>();
+    const operation = vi.fn().mockReturnValue(inFlight.promise);
+    const retryPolicy = vi.fn().mockReturnValue(true);
+    const refresher = new Refresher(
+      operation,
+      retryPolicy,
+      () => waitTime,
+      10,
+      100
+    );
+
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(waitTime);
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    refresher.stop();
+    inFlight.resolve();
+    await inFlight.promise;
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(refresher.isRunning()).toBe(false);
+    expect(retryPolicy).not.toHaveBeenCalled();
+    expect(operation).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores stale in-flight settlement after stop() and start()', async () => {
+    vi.useFakeTimers();
+    const waitTime = 100;
+    const firstOp = new Deferred<void>();
+    const secondOp = new Deferred<void>();
+    const operation = vi
+      .fn()
+      .mockReturnValueOnce(firstOp.promise)
+      .mockReturnValueOnce(secondOp.promise)
+      .mockResolvedValue(undefined);
+    const retryPolicy = vi.fn().mockReturnValue(true);
+    const refresher = new Refresher(
+      operation,
+      retryPolicy,
+      () => waitTime,
+      10,
+      100
+    );
+
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(waitTime);
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    refresher.stop();
+    refresher.start();
+    // Stale first operation fails while the restarted refresher is waiting.
+    firstOp.reject(new Error('stale error'));
+    await expect(firstOp.promise).rejects.toThrow('stale error');
+
+    // Should not trigger an immediate retry before the restarted wait elapses.
+    await vi.advanceTimersByTimeAsync(waitTime - 1);
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(retryPolicy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(2);
+    secondOp.resolve();
+    await secondOp.promise;
+
+    refresher.stop();
+  });
 });
