@@ -1458,22 +1458,22 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
           ? true
           : never;
 
-      const _singleEqualsUnion: AssertEqual<
+      const _resultEqualsUnion: AssertEqual<
+        OperationResult<PlaceRow[]>,
+        OperationSuccess<PlaceRow[]> | OperationFailure
+      > = true;
+      const _singleEqualsResult: AssertEqual<
         OperationSingleResult<PlaceRow>,
-        OperationSuccess<PlaceRow> | OperationFailure
+        OperationResult<PlaceRow>
       > = true;
       const _maybeSingleEqualsNullableSingle: AssertEqual<
         OperationMaybeSingleResult<PlaceRow>,
         OperationSingleResult<PlaceRow | null>
       > = true;
-      const _resultEqualsSingle: AssertEqual<
-        OperationResult<PlaceRow[]>,
-        OperationSingleResult<PlaceRow[]>
-      > = true;
       expect([
-        _singleEqualsUnion,
-        _maybeSingleEqualsNullableSingle,
-        _resultEqualsSingle
+        _resultEqualsUnion,
+        _singleEqualsResult,
+        _maybeSingleEqualsNullableSingle
       ]).toEqual([true, true, true]);
 
       const h = createHarness();

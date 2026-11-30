@@ -129,6 +129,49 @@ export interface OperationFailure extends OperationBase {
 }
 
 /**
+ * Discriminated union (`success: true | false`) resolved when awaiting any {@link Builder} in its
+ * default non-throwing mode (`ThrowOnError = false`).
+ *
+ * @remarks
+ * Narrow using `if (!result.success)` or destructured `const { data, error } = await ...; if (error)`
+ * before reading `data`. Never narrow with `if (!data)` on `.maybeSingle()`, `head: true`, or
+ * mutations without `.select()`, because `data` is legitimately `null` on success (leaving `error`
+ * possibly `null` in the `if (!data)` branch).
+ *
+ * To reject with {@link FirebaseSqlError} instead of resolving an `OperationFailure`, chain
+ * {@link Builder.throwOnError | .throwOnError()}.
+ *
+ * @typeParam T - Expected `data` payload type on {@link OperationSuccess}.
+ *
+ * @example
+ * Narrow `OperationResult` via `result.success`:
+ * ```ts
+ * import type { OperationResult } from 'firebase/sql';
+ *
+ * interface EventItem {
+ *   id: string;
+ *   code: string;
+ *   title: string;
+ * }
+ *
+ * const result: OperationResult<EventItem[]> = await sql
+ *   .from('events')
+ *   .select('id, code, title')
+ *   .eq('status', 'published')
+ *   .returns<EventItem[]>();
+ *
+ * if (!result.success) {
+ *   console.error(result.error.code, result.error.message);
+ * } else {
+ *   console.log(result.data);
+ * }
+ * ```
+ *
+ * @public
+ */
+export type OperationResult<T> = OperationSuccess<T> | OperationFailure;
+
+/**
  * Discriminated union (`success: true | false`) resolved when awaiting a single-row {@link Builder}
  * (such as after {@link TransformBuilder.single | .single()}) in default non-throwing mode
  * (`ThrowOnError = false`).
@@ -169,7 +212,7 @@ export interface OperationFailure extends OperationBase {
  *
  * @public
  */
-export type OperationSingleResult<T> = OperationSuccess<T> | OperationFailure;
+export type OperationSingleResult<T> = OperationResult<T>;
 
 /**
  * Discriminated union (`success: true | false`) resolved when awaiting an optional single-row
@@ -216,49 +259,6 @@ export type OperationSingleResult<T> = OperationSuccess<T> | OperationFailure;
  * @public
  */
 export type OperationMaybeSingleResult<T> = OperationSingleResult<T | null>;
-
-/**
- * Discriminated union (`success: true | false`) resolved when awaiting any {@link Builder} in its
- * default non-throwing mode (`ThrowOnError = false`).
- *
- * @remarks
- * Narrow using `if (!result.success)` or destructured `const { data, error } = await ...; if (error)`
- * before reading `data`. Never narrow with `if (!data)` on `.maybeSingle()`, `head: true`, or
- * mutations without `.select()`, because `data` is legitimately `null` on success (leaving `error`
- * possibly `null` in the `if (!data)` branch).
- *
- * To reject with {@link FirebaseSqlError} instead of resolving an `OperationFailure`, chain
- * {@link Builder.throwOnError | .throwOnError()}.
- *
- * @typeParam T - Expected `data` payload type on {@link OperationSuccess}.
- *
- * @example
- * Narrow `OperationResult` via `result.success`:
- * ```ts
- * import type { OperationResult } from 'firebase/sql';
- *
- * interface EventItem {
- *   id: string;
- *   code: string;
- *   title: string;
- * }
- *
- * const result: OperationResult<EventItem[]> = await sql
- *   .from('events')
- *   .select('id, code, title')
- *   .eq('status', 'published')
- *   .returns<EventItem[]>();
- *
- * if (!result.success) {
- *   console.error(result.error.code, result.error.message);
- * } else {
- *   console.log(result.data);
- * }
- * ```
- *
- * @public
- */
-export type OperationResult<T> = OperationSingleResult<T>;
 
 /**
  * Type-level predicate evaluating to `true` when `T` explicitly includes `null` (and is not `unknown`), or `false` otherwise.

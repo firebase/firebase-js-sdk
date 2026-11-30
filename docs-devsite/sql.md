@@ -867,7 +867,7 @@ To reject with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_cla
 <b>Signature:</b>
 
 ```typescript
-export type OperationResult<T> = OperationSingleResult<T>;
+export type OperationResult<T> = OperationSuccess<T> | OperationFailure;
 ```
 
 ### Example
@@ -908,7 +908,7 @@ To reject with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_cla
 <b>Signature:</b>
 
 ```typescript
-export type OperationSingleResult<T> = OperationSuccess<T> | OperationFailure;
+export type OperationSingleResult<T> = OperationResult<T>;
 ```
 
 ### Example
