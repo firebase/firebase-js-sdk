@@ -49,4 +49,7 @@ export interface PersistenceInternal extends Persistence {
   _shouldAllowMigration?: boolean;
   // Whether the most recent _isAvailable() call failed due to a timeout.
   _lastProbeTimedOut?: boolean;
+  // Best-effort key removal using the short availability-probe timeout so a
+  // blocked IndexedDB store aborts quickly without stalling sign-out or other tabs.
+  _fastRemove?(key: string): Promise<void>;
 }

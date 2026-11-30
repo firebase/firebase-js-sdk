@@ -257,6 +257,67 @@ browserDescribe('WebDriver persistence test', (driver, browser) => {
       await driver.waitForAuthInit();
       expect(await driver.getUserSnapshot()).toBeNull();
     });
+
+    it('keeps signed-out user logged out after reload when another tab blocked IndexedDB at startup (#10691)', async () => {
+      const cred: UserCredential = await driver.call(
+        AnonFunction.SIGN_IN_ANONYMOUSLY
+      );
+      const uid = cred.user.uid;
+
+      // Open a second same-origin page that holds a live readonly transaction
+      // on firebaseLocalStorage without loading the Auth SDK.
+      const blockerPage = await driver.page.context().newPage();
+      try {
+        await blockerPage.goto(driver.page.url());
+        await blockerPage.evaluate(
+          () =>
+            new Promise<void>((resolve, reject) => {
+              const req = indexedDB.open('firebaseLocalStorageDb');
+              req.onerror = () => reject(req.error);
+              req.onsuccess = () => {
+                const db = req.result;
+                const tx = db.transaction(['firebaseLocalStorage'], 'readonly');
+                const store = tx.objectStore('firebaseLocalStorage');
+                const keepAlive = (): void => {
+                  const r = store.get('__no_such_key__');
+                  r.onsuccess = () => keepAlive();
+                };
+                keepAlive();
+                resolve();
+              };
+            })
+        );
+
+        // Reload main page while IndexedDB writes are blocked by the other tab.
+        await driver.page.reload();
+        await driver.injectConfigAndInitAuth();
+        await driver.waitForAuthInit();
+        expect((await driver.getUserSnapshot()).uid).toEqual(uid);
+
+        const localSnap = await driver.call<Record<string, unknown>>(
+          PersistenceFunction.LOCAL_STORAGE_SNAP
+        );
+        expect(localSnap[fullPersistenceKey]).toMatchObject({ uid });
+
+        // Sign out while the other tab is still blocking IndexedDB writes.
+        await driver.call(CoreFunction.SIGN_OUT);
+        expect(await driver.getUserSnapshot()).toBeNull();
+      } finally {
+        await blockerPage.close();
+      }
+
+      // Reload once IndexedDB is free: user stays signed out and both stores are clean.
+      await driver.page.reload();
+      await driver.injectConfigAndInitAuth();
+      await driver.waitForAuthInit();
+      expect(await driver.getUserSnapshot()).toBeNull();
+      expect(await driver.call(PersistenceFunction.INDEXED_DB_SNAP)).toEqual(
+        {}
+      );
+      expect(await driver.call(PersistenceFunction.LOCAL_STORAGE_SNAP)).toEqual(
+        {}
+      );
+    });
   });
 
   describe('setPersistence(...)', () => {

@@ -501,6 +501,19 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     });
   }
 
+  async _fastRemove(key: string): Promise<void> {
+    if (typeof indexedDB === 'undefined' || !indexedDB) {
+      return;
+    }
+    return this._withPendingWrite(async () => {
+      await this._withRetries((db: IDBDatabase) =>
+        _deleteObject(db, key, _DB_PROBE_TIMEOUT_MS)
+      );
+      delete this.localCache[key];
+      return this.notifyServiceWorker(key);
+    });
+  }
+
   private async _poll(): Promise<string[]> {
     if (this.isClosing) {
       return [];

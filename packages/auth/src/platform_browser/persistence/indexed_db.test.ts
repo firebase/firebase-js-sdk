@@ -16,7 +16,24 @@
  */
 
 import { FakeServiceWorker } from '../../../test/helpers/fake_service_worker';
-import { testAuth, testUser } from '../../../test/helpers/mock_auth';
+import {
+  FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+  FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+  TEST_AUTH_DOMAIN,
+  TEST_HOST,
+  TEST_KEY,
+  TEST_SCHEME,
+  TEST_TOKEN_HOST,
+  testAuth,
+  testUser
+} from '../../../test/helpers/mock_auth';
+import { mockEndpoint } from '../../../test/helpers/api/helper';
+import * as mockFetch from '../../../test/helpers/mock_fetch';
+import { FirebaseApp } from '@firebase/app';
+import { Endpoint } from '../../api';
+import { debugErrorMap } from '../../index';
+import { AuthImpl } from '../../core/auth/auth_impl';
+import { ClientPlatform } from '../../core/util/version';
 import { PersistenceInternal, PersistenceType } from '../../core/persistence';
 import {
   _persistenceKeyName,
@@ -24,6 +41,7 @@ import {
   PersistenceUserManager
 } from '../../core/persistence/persistence_user_manager';
 import { browserLocalPersistence } from './local_storage';
+import { browserSessionPersistence } from './session_storage';
 import {
   SingletonInstantiator,
   _getInstance
@@ -37,6 +55,7 @@ import { Receiver } from '../messagechannel/receiver';
 import { Sender } from '../messagechannel/sender';
 import * as workerUtil from '../util/worker';
 import {
+  DB_NAME,
   _deleteObject,
   indexedDBLocalPersistence,
   _clearDatabase,
@@ -958,6 +977,248 @@ describe('platform_browser/persistence/indexed_db', () => {
       await waitUntilPoll();
       expect(callback).toHaveBeenCalledWith(null);
       expect((persistence as any).localCache[key]).toBeNull();
+    });
+  });
+
+  describe('signOut and account changes after startup fallback (#10691)', () => {
+    const storeName = 'firebaseLocalStorage';
+    const app: FirebaseApp = {
+      name: 'test-10691',
+      options: {},
+      automaticDataCollectionEnabled: false
+    };
+    const fallbackLocal = _getInstance<PersistenceInternal>(
+      browserLocalPersistence
+    );
+    const fallbackSession = _getInstance<PersistenceInternal>(
+      browserSessionPersistence
+    );
+    const defaultHierarchy = [persistence, fallbackLocal, fallbackSession];
+    const userKey = _persistenceKeyName(KeyName.AUTH_USER, TEST_KEY, app.name);
+    const fallbackSyncKey = _persistenceKeyName(
+      `${KeyName.AUTH_USER}FallbackSync`,
+      TEST_KEY,
+      app.name
+    );
+
+    function createAuth(): AuthImpl {
+      const auth = new AuthImpl(
+        app,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: TEST_KEY,
+          authDomain: TEST_AUTH_DOMAIN,
+          apiHost: TEST_HOST,
+          apiScheme: TEST_SCHEME,
+          tokenApiHost: TEST_TOKEN_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'testSDK/0.0.0'
+        }
+      );
+      auth._updateErrorMap(debugErrorMap);
+      return auth;
+    }
+
+    async function unloadPage(auth: AuthImpl): Promise<void> {
+      (auth as any).persistenceManager?.delete();
+      const idbAny = persistence as any;
+      idbAny.stopPolling();
+      if (idbAny.dbPromise) {
+        try {
+          (await idbAny.dbPromise).close();
+        } catch {}
+      }
+      idbAny.dbPromise = null;
+      idbAny.localCache = {};
+      idbAny.listeners = {};
+      idbAny._lastProbeTimedOut = false;
+    }
+
+    function startReadonlyBlocker(): Promise<{ stop: () => Promise<void> }> {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME);
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction([storeName], 'readonly');
+          const store = tx.objectStore(storeName);
+          let stopped = false;
+          const done = new Promise<void>(res => {
+            tx.oncomplete = () => res();
+            tx.onabort = () => res();
+          });
+          const keepAlive = (): void => {
+            const getReq = store.get('__no_such_key__');
+            getReq.onsuccess = () => {
+              if (!stopped) {
+                keepAlive();
+              }
+            };
+          };
+          keepAlive();
+          resolve({
+            stop: async () => {
+              stopped = true;
+              await done;
+              db.close();
+            }
+          });
+        };
+      });
+    }
+
+    function rawIdbGetUser(): Promise<unknown> {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME);
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const getReq = db
+            .transaction([storeName], 'readonly')
+            .objectStore(storeName)
+            .get(userKey);
+          getReq.onsuccess = () => {
+            db.close();
+            resolve(getReq.result ?? null);
+          };
+          getReq.onerror = () => {
+            db.close();
+            reject(getReq.error);
+          };
+        };
+      });
+    }
+
+    beforeEach(async () => {
+      mockFetch.setUp();
+      mockEndpoint(Endpoint.GET_ACCOUNT_INFO, {
+        users: [
+          { localId: 'uid-10691', email: 'a@b.c' },
+          { localId: 'uid-second', email: 'second@b.c' }
+        ]
+      });
+      await persistence._remove(userKey).catch(() => {});
+      await fallbackLocal._remove(userKey);
+      await fallbackLocal._remove(fallbackSyncKey);
+      await fallbackSession._remove(userKey);
+    });
+
+    afterEach(async () => {
+      mockFetch.tearDown();
+      (persistence as any).stopPolling();
+      await persistence._remove(userKey).catch(() => {});
+      await fallbackLocal._remove(userKey);
+      await fallbackLocal._remove(fallbackSyncKey);
+      await fallbackSession._remove(userKey);
+    });
+
+    it('keeps user signed out on reload when IndexedDB stays blocked across both startup and signOut (#10691)', async () => {
+      // Page A: sign in and persist to IndexedDB
+      const pageA = createAuth();
+      await pageA._initializeWithPersistence(defaultHierarchy);
+      await pageA._updateCurrentUser(
+        testUser(pageA, 'uid-10691', 'a@b.c', true)
+      );
+      expect((pageA as any).persistenceManager.persistence).toBe(persistence);
+      await unloadPage(pageA);
+
+      // Page B: hold a readonly transaction open so readwrite probes/deletes time out
+      const blocker = await startReadonlyBlocker();
+      try {
+        // Page C: load while blocked -> falls back to localStorage, then sign out while still blocked
+        const pageC = createAuth();
+        await pageC._initializeWithPersistence(defaultHierarchy);
+        expect((pageC as any).persistenceManager.persistence).toBe(
+          fallbackLocal
+        );
+        expect(pageC.currentUser?.uid).toBe('uid-10691');
+
+        await pageC.signOut();
+        expect(pageC.currentUser).toBeNull();
+        expect(await fallbackLocal._get(userKey)).toBeNull();
+        // Close Page C BEFORE the blocker releases, simulating immediate tab close
+        await unloadPage(pageC);
+      } finally {
+        await blocker.stop();
+      }
+
+      // Page D: reload once IndexedDB is free -> stays signed out and cleans stale IndexedDB record
+      const pageD = createAuth();
+      await pageD._initializeWithPersistence(defaultHierarchy);
+      expect(pageD.currentUser).toBeNull();
+      expect((pageD as any).persistenceManager.persistence).toBe(persistence);
+      expect(await rawIdbGetUser()).toBeNull();
+      expect(await fallbackLocal._get(fallbackSyncKey)).toBeNull();
+      await unloadPage(pageD);
+    });
+
+    it('clears IndexedDB immediately on signOut when blocker releases after startup fallback', async () => {
+      const pageA = createAuth();
+      await pageA._initializeWithPersistence(defaultHierarchy);
+      await pageA._updateCurrentUser(
+        testUser(pageA, 'uid-10691', 'a@b.c', true)
+      );
+      await unloadPage(pageA);
+
+      const blocker = await startReadonlyBlocker();
+      const pageC = createAuth();
+      try {
+        await pageC._initializeWithPersistence(defaultHierarchy);
+        expect((pageC as any).persistenceManager.persistence).toBe(
+          fallbackLocal
+        );
+      } finally {
+        await blocker.stop();
+      }
+
+      await pageC.signOut();
+      expect(pageC.currentUser).toBeNull();
+      expect(await rawIdbGetUser()).toBeNull();
+      expect(await fallbackLocal._get(fallbackSyncKey)).toBeNull();
+      await unloadPage(pageC);
+
+      const pageD = createAuth();
+      await pageD._initializeWithPersistence(defaultHierarchy);
+      expect(pageD.currentUser).toBeNull();
+      await unloadPage(pageD);
+    });
+
+    it('preserves second account across reload when switching accounts while IndexedDB is blocked', async () => {
+      const pageA = createAuth();
+      await pageA._initializeWithPersistence(defaultHierarchy);
+      await pageA._updateCurrentUser(
+        testUser(pageA, 'uid-10691', 'a@b.c', true)
+      );
+      await unloadPage(pageA);
+
+      const blocker = await startReadonlyBlocker();
+      try {
+        const pageC = createAuth();
+        await pageC._initializeWithPersistence(defaultHierarchy);
+        await pageC.signOut();
+        await pageC._updateCurrentUser(
+          testUser(pageC, 'uid-second', 'second@b.c', true)
+        );
+        expect(pageC.currentUser?.uid).toBe('uid-second');
+        await unloadPage(pageC);
+      } finally {
+        await blocker.stop();
+      }
+
+      mockFetch.tearDown();
+      mockFetch.setUp();
+      mockEndpoint(Endpoint.GET_ACCOUNT_INFO, {
+        users: [{ localId: 'uid-second', email: 'second@b.c' }]
+      });
+
+      const pageD = createAuth();
+      await pageD._initializeWithPersistence(defaultHierarchy);
+      expect(pageD.currentUser?.uid).toBe('uid-second');
+      expect((pageD as any).persistenceManager.persistence).toBe(persistence);
+      expect(await fallbackLocal._get(userKey)).toBeNull();
+      expect(await fallbackLocal._get(fallbackSyncKey)).toBeNull();
+      await unloadPage(pageD);
     });
   });
 });

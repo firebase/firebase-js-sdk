@@ -58,6 +58,7 @@ import {
 import { PersistenceInternal } from '../persistence';
 import {
   KeyName,
+  PersistenceMutationOptions,
   PersistenceUserManager
 } from '../persistence/persistence_user_manager';
 import { _isUserInvalidated } from '../user/invalidation';
@@ -237,7 +238,9 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
 
     // Update current Auth state. Either a new login or logout.
     // Skip blocking callbacks, they should not apply to a change in another tab.
-    await this._updateCurrentUser(user, /* skipBeforeStateCallbacks */ true);
+    await this._updateCurrentUser(user, /* skipBeforeStateCallbacks */ true, {
+      skipFallbackSync: true
+    });
   }
 
   private async initializeCurrentUserFromIdToken(
@@ -428,12 +431,17 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
         AuthErrorCode.INVALID_AUTH
       );
     }
-    return this._updateCurrentUser(user && user._clone(this));
+    return this._updateCurrentUser(
+      user && user._clone(this),
+      false,
+      user === null ? { isExplicitSignOut: true } : undefined
+    );
   }
 
   async _updateCurrentUser(
     user: User | null,
-    skipBeforeStateCallbacks: boolean = false
+    skipBeforeStateCallbacks: boolean = false,
+    persistenceOptions?: PersistenceMutationOptions
   ): Promise<void> {
     if (this._deleted) {
       return;
@@ -451,7 +459,10 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     }
 
     return this.queue(async () => {
-      await this.directlySetCurrentUser(user as UserInternal | null);
+      await this.directlySetCurrentUser(
+        user as UserInternal | null,
+        persistenceOptions
+      );
       this.notifyAuthListeners();
     });
   }
@@ -471,7 +482,9 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
 
     // Prevent callbacks from being called again in _updateCurrentUser, as
     // they were already called in the first line.
-    return this._updateCurrentUser(null, /* skipBeforeStateCallbacks */ true);
+    return this._updateCurrentUser(null, /* skipBeforeStateCallbacks */ true, {
+      isExplicitSignOut: true
+    });
   }
 
   setPersistence(persistence: Persistence): Promise<void> {
@@ -800,7 +813,8 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
    * because the queue shouldn't rely on another queued callback.
    */
   private async directlySetCurrentUser(
-    user: UserInternal | null
+    user: UserInternal | null,
+    persistenceOptions?: PersistenceMutationOptions
   ): Promise<void> {
     if (this.currentUser && this.currentUser !== user) {
       this._currentUser._stopProactiveRefresh();
@@ -814,9 +828,12 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     if (this.persistenceManager) {
       try {
         if (user) {
-          await this.persistenceManager.setCurrentUser(user);
+          await this.persistenceManager.setCurrentUser(
+            user,
+            persistenceOptions
+          );
         } else {
-          await this.persistenceManager.removeCurrentUser();
+          await this.persistenceManager.removeCurrentUser(persistenceOptions);
         }
       } catch (e) {
         const originalMessage = (e as Error)?.message || String(e);
