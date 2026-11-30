@@ -162,7 +162,7 @@ describe('Top level API', () => {
       const model = getGenerativeModel(ai, { model: 'my-model' });
 
       const result = await model._apiSettings.getAppCheckToken!();
-      expect(result.token).to.equal('limited-use-token');
+      expect(result?.token).to.equal('limited-use-token');
       expect(getLimitedUseToken).toHaveBeenCalledOnce();
       expect(getToken).not.toHaveBeenCalled();
     });
