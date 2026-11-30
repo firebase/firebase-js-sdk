@@ -128,12 +128,6 @@ export class DataConnectTransportManager implements DataConnectTransportInterfac
 
   /**
    * Prefer to use Streaming Transport connection when one is available.
-   *
-   * @remarks
-   * Unlike queries, a mutation that fails on the stream is never retried over REST. The stream may
-   * have delivered it before failing, and mutations are not necessarily idempotent, so a retry
-   * could apply it twice. The error is surfaced to the caller, who decides whether to re-send.
-   *
    * @inheritdoc
    */
   invokeMutation<Data, Variables>(
@@ -141,6 +135,9 @@ export class DataConnectTransportManager implements DataConnectTransportInterfac
     body?: Variables
   ): Promise<DataConnectResponse<Data>> {
     if (this.executeShouldUseStream()) {
+      // Unlike queries, a mutation that fails on the stream is never retried over REST: the stream
+      // may have delivered it before failing, and mutations are not necessarily idempotent, so a
+      // retry could apply it twice. The error reaches the caller, who decides whether to re-send.
       return this.streamTransport!.invokeMutation<Data, Variables>(
         queryName,
         body

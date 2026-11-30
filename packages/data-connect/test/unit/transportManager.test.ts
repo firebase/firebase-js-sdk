@@ -32,6 +32,8 @@ import { flushMicrotasks } from './testUtils';
 /** Interface that exposes private fields of stream transport for testing purposes. */
 interface StreamTransportWithInternals {
   onStreamClose(code: number, reason: string): void;
+  sendMessage(payload: unknown): Promise<void>;
+  startReconnectBackoff(): void;
   rejectAllRequests(code: string, reason: string): void;
 }
 
@@ -519,11 +521,8 @@ describe('DataConnectTransportManager', () => {
         // Regression test for https://github.com/firebase/firebase-js-sdk/issues/10697: uses the
         // real stream transport, so the mutation is written to the stream before it drops.
         const streamTransport = manager.initStreamTransport();
-        const streamInternals = streamTransport as unknown as {
-          sendMessage(payload: unknown): Promise<void>;
-          startReconnectBackoff(): void;
-          onStreamClose(code: number, reason: string): void;
-        };
+        const streamInternals =
+          streamTransport as unknown as StreamTransportWithInternals;
         let streamIsReady = true;
         vi.spyOn(streamTransport, 'streamIsReady', 'get').mockImplementation(
           () => streamIsReady
@@ -566,7 +565,7 @@ describe('DataConnectTransportManager', () => {
         streamInternals.onStreamClose(1006, 'Abnormal Closure');
 
         await expect(mutationPromise).rejects.toThrow(
-          'It may or may not have been applied'
+          'it may or may not have been applied'
         );
         expect(restStub).not.toHaveBeenCalled();
       });

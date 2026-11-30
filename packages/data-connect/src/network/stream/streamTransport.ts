@@ -600,7 +600,7 @@ export abstract class AbstractDataConnectStreamTransport extends AbstractDataCon
   private rejectAllMutationsOnReconnect(): void {
     const error = new DataConnectError(
       Code.OTHER,
-      'Stream disconnected before the mutation received a response. It may or may not have been applied, and it was not retried.'
+      'Stream disconnected before the mutation received a response; it may or may not have been applied.'
     );
     for (const [_, requests] of this.activeInvokeMutationRequests) {
       for (const request of requests) {
@@ -686,6 +686,10 @@ export abstract class AbstractDataConnectStreamTransport extends AbstractDataCon
     if (!this.hasWaitedForInitialAuth && this.authProvider) {
       await this.getWithAuth();
       this.hasWaitedForInitialAuth = true;
+    }
+    if (isStillWanted && !isStillWanted()) {
+      // settled while waiting on auth: don't open a connection for it either
+      return;
     }
     const send = (): Promise<void> => {
       if (isStillWanted && !isStillWanted()) {
