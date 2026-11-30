@@ -71,6 +71,89 @@ function createPlaywrightProvider(options) {
   };
 }
 
+const PROJECT_DEFAULT_KEYS = new Set([
+  'testTimeout',
+  'hookTimeout',
+  'retry',
+  'fileParallelism',
+  'screenshotFailures'
+]);
+
+/**
+ * Applies common per-project Vitest overrides (`testTimeout`, `hookTimeout`,
+ * `retry`, `fileParallelism`, and browser `screenshotFailures`) across
+ * `config.test.projects` (or a named subset). Vitest's `mergeConfig`
+ * concatenates `test.projects` arrays rather than merging entries by name, so
+ * per-project overrides must update existing project entries directly.
+ */
+export function applyProjectDefaults(config, defaults = {}, projectNames) {
+  if (!defaults || Object.keys(defaults).length === 0) {
+    return config;
+  }
+
+  for (const key of Object.keys(defaults)) {
+    if (!PROJECT_DEFAULT_KEYS.has(key)) {
+      throw new Error(`Unsupported Vitest project default key: "${key}".`);
+    }
+  }
+
+  const projects = config?.test?.projects;
+  if (!Array.isArray(projects) || projects.length === 0) {
+    throw new Error('Expected Vitest config to define non-empty test.projects.');
+  }
+
+  const targetNames = projectNames
+    ? new Set(typeof projectNames === 'string' ? [projectNames] : projectNames)
+    : null;
+  if (targetNames) {
+    const availableNames = new Set(projects.map(project => project?.test?.name));
+    for (const name of targetNames) {
+      if (!availableNames.has(name)) {
+        throw new Error(
+          `Unknown Vitest project "${name}". Available projects: ${[
+            ...availableNames
+          ].join(', ')}`
+        );
+      }
+    }
+  }
+
+  for (const project of projects) {
+    if (!project?.test) {
+      throw new Error('Expected every Vitest project to define a test block.');
+    }
+    if (targetNames && !targetNames.has(project.test.name)) {
+      continue;
+    }
+
+    if (defaults.testTimeout !== undefined) {
+      project.test.testTimeout = defaults.testTimeout;
+    }
+    if (defaults.hookTimeout !== undefined) {
+      project.test.hookTimeout = defaults.hookTimeout;
+    }
+    if (defaults.retry !== undefined) {
+      project.test.retry = defaults.retry;
+    }
+    if (defaults.fileParallelism !== undefined) {
+      project.test.fileParallelism = defaults.fileParallelism;
+    }
+    if (
+      defaults.screenshotFailures !== undefined &&
+      project.test.name === 'browser'
+    ) {
+      if (!project.test.browser) {
+        throw new Error(
+          'Expected browser Vitest project to define test.browser.'
+        );
+      }
+      project.test.browser.screenshotFailures = defaults.screenshotFailures;
+    }
+  }
+
+  return config;
+}
+
 function getCoverageReportsDirectory(packageDir) {
   const lifecycle = process.env.npm_lifecycle_event;
   if (lifecycle && lifecycle !== 'npx') {
@@ -85,7 +168,11 @@ function getCoverageReportsDirectory(packageDir) {
   return path.resolve(packageDir, 'coverage', 'default');
 }
 
-export function createBaseConfig(importMetaUrl, customConfig = {}) {
+export function createBaseConfig(
+  importMetaUrl,
+  customConfig = {},
+  projectDefaults
+) {
   const packageDir =
     typeof importMetaUrl === 'string'
       ? importMetaUrl.startsWith('file:')
@@ -178,9 +265,14 @@ export function createBaseConfig(importMetaUrl, customConfig = {}) {
     }
   });
 
-  return customConfig && Object.keys(customConfig).length > 0
-    ? mergeConfig(base, customConfig)
-    : base;
+  const merged =
+    customConfig && Object.keys(customConfig).length > 0
+      ? mergeConfig(base, customConfig)
+      : base;
+
+  return projectDefaults
+    ? applyProjectDefaults(merged, projectDefaults)
+    : merged;
 }
 
 export default createBaseConfig;
