@@ -15,19 +15,9 @@
  * limitations under the License.
  */
 
-import fs from 'fs';
-import path from 'path';
 import createBaseConfig, {
   applyProjectDefaults
 } from '../../config/vitest.base.mjs';
-
-// Ensure `./packages/auth/coverage/lcov.info` exists for the `test-auth` coverage merge step in `.github/workflows/test-all.yml`.
-const coverageDir = path.resolve(import.meta.dirname, 'coverage');
-fs.mkdirSync(coverageDir, { recursive: true });
-const lcovPath = path.resolve(coverageDir, 'lcov.info');
-if (!fs.existsSync(lcovPath)) {
-  fs.writeFileSync(lcovPath, '');
-}
 
 const config = createBaseConfig(import.meta.url);
 

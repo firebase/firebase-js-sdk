@@ -154,6 +154,22 @@ export function applyProjectDefaults(config, defaults = {}, projectNames) {
   return config;
 }
 
+export function isCoverageEnabled() {
+  const isChromiumOnly =
+    !process.env.BROWSERS ||
+    process.env.BROWSERS.split(',').every(
+      b => b.trim() === 'ChromeHeadless' || b.trim() === 'chromium'
+    );
+  const hasCoverageFlag = process.argv.some(
+    arg =>
+      arg === '--coverage' ||
+      arg === '--coverage=true' ||
+      arg === '--coverage.enabled' ||
+      arg === '--coverage.enabled=true'
+  );
+  return isChromiumOnly && (process.env.COVERAGE === 'true' || hasCoverageFlag);
+}
+
 function getCoverageReportsDirectory(packageDir) {
   const lifecycle = process.env.npm_lifecycle_event;
   if (lifecycle && lifecycle !== 'npx') {
@@ -162,7 +178,7 @@ function getCoverageReportsDirectory(packageDir) {
   }
   const projectArg = process.argv.find(arg => arg.startsWith('--project='));
   if (projectArg) {
-    const project = projectArg.split('=')[1].replace(/[^a-zA-Z0-9_-]/g, '-');
+    const project = projectArg.slice(10).replace(/[^a-zA-Z0-9_-]/g, '-');
     return path.resolve(packageDir, 'coverage', project);
   }
   return path.resolve(packageDir, 'coverage', 'default');
@@ -183,16 +199,6 @@ export function createBaseConfig(
   const setupFile = path.resolve(packageDir, 'test/setup.ts');
   const setupFiles = fs.existsSync(setupFile) ? [setupFile] : [];
 
-  const isChromiumOnly =
-    !process.env.BROWSERS ||
-    process.env.BROWSERS.split(',').every(
-      b => b.trim() === 'ChromeHeadless' || b.trim() === 'chromium'
-    );
-  const enableCoverage =
-    isChromiumOnly &&
-    (Boolean(process.env.FIREBASE_CI_TEST_START_TIME) ||
-      process.env.COVERAGE === 'true');
-
   const base = defineConfig({
     test: {
       globals: true,
@@ -200,7 +206,7 @@ export function createBaseConfig(
         ? ['default', 'github-actions']
         : ['default'],
       coverage: {
-        enabled: enableCoverage,
+        enabled: isCoverageEnabled(),
         provider: 'v8',
         reporter: ['html', 'lcovonly'],
         reportsDirectory: getCoverageReportsDirectory(packageDir),
