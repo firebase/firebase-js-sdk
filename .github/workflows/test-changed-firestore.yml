@@ -94,7 +94,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Download build archive (self-hosted)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # v3
+        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -133,7 +133,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Download build archive (self-hosted)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # v3
+        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -206,7 +206,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Download build archive (self-hosted)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # v3
+        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -247,7 +247,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Download build archive (self-hosted)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # v3
+        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}

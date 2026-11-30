@@ -8,6 +8,20 @@
       "matchUpdateTypes": ["patch", "minor"],
       "groupName": "all non-major dependencies",
       "matchPackageNames": ["!typescript"]
+    },
+    {
+      "description": "Keep v3 artifact fallback for GitHub Enterprise Server compatibility",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [
+        ".github/actions/artifact/action.yml",
+        ".github/workflows/test-changed-firestore.yml"
+      ],
+      "matchPackageNames": [
+        "actions/upload-artifact",
+        "actions/download-artifact"
+      ],
+      "matchCurrentVersion": "/^v?3(\\.|$)/",
+      "enabled": false
     }
   ],
   "ignoreDeps": [
