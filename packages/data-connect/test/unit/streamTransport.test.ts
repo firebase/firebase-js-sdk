@@ -1918,7 +1918,7 @@ describe('AbstractDataConnectStreamTransport', () => {
       transport.onStreamClose(1006, 'Abnormal Closure');
 
       await expect(mutationPromise).rejects.toThrow(
-        'Mutation aborted due to stream disconnect.'
+        'Stream disconnected before the mutation received a response. It may or may not have been applied, and it was not retried.'
       );
       expect(transport.activeInvokeMutationRequests.size).toBe(0);
     });

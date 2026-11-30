@@ -592,11 +592,15 @@ export abstract class AbstractDataConnectStreamTransport extends AbstractDataCon
   /**
    * Reject all mutation execute promises.
    * Clear active request tracking maps without cancelling or re-invoking any requests.
+   *
+   * @remarks
+   * A mutation may already have reached the server when the stream drops, so its outcome is
+   * unknown. It is never re-sent automatically; the error says so, and the caller decides.
    */
   private rejectAllMutationsOnReconnect(): void {
     const error = new DataConnectError(
       Code.OTHER,
-      'Mutation aborted due to stream disconnect.'
+      'Stream disconnected before the mutation received a response. It may or may not have been applied, and it was not retried.'
     );
     for (const [_, requests] of this.activeInvokeMutationRequests) {
       for (const request of requests) {
