@@ -865,10 +865,10 @@ toc:
     path: /docs/reference/js/sql.firebasesqlrpcoptions.md
   - title: InvalidMethodError
     path: /docs/reference/js/sql.invalidmethoderror.md
-  - title: OperationBase
-    path: /docs/reference/js/sql.operationbase.md
   - title: OperationFailure
     path: /docs/reference/js/sql.operationfailure.md
+  - title: OperationResultBase
+    path: /docs/reference/js/sql.operationresultbase.md
   - title: OperationSuccess
     path: /docs/reference/js/sql.operationsuccess.md
   - title: QueryBuilder

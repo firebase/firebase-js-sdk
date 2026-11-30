@@ -35,7 +35,7 @@ export declare class FirebaseSqlError extends FirebaseError
 |  [code](./sql.firebasesqlerror.md#firebasesqlerrorcode) |  | string | PostgREST/PostgreSQL wire code (<code>'23505'</code>, <code>'PGRST116'</code>, etc.) or [FirebaseSqlErrorCode](./sql.md#firebasesqlerrorcode)<!-- -->. |
 |  [details](./sql.firebasesqlerror.md#firebasesqlerrordetails) |  | string \| undefined | Optional diagnostic explanation (server-supplied, JSON-serialized structured payload, or client error stack / cause chain on <code>'sql-client'</code> errors). |
 |  [hint](./sql.firebasesqlerror.md#firebasesqlerrorhint) |  | string \| undefined | Optional actionable remediation hint (from PostgreSQL/PostgREST, or client-generated on <code>'sql-client'</code> errors). |
-|  [status](./sql.firebasesqlerror.md#firebasesqlerrorstatus) |  | number \| undefined | HTTP status code when an HTTP response was received (<code>undefined</code> for <code>'sql-client'</code> errors, where [OperationFailure.status](./sql.operationbase.md#operationbasestatus) is <code>0</code>). |
+|  [status](./sql.firebasesqlerror.md#firebasesqlerrorstatus) |  | number \| undefined | HTTP status code when an HTTP response was received (<code>undefined</code> for <code>'sql-client'</code> errors, where [OperationFailure.status](./sql.operationresultbase.md#operationresultbasestatus) is <code>0</code>). |
 
 ## Methods
 
@@ -106,7 +106,7 @@ readonly hint?: string | undefined;
 
 ## FirebaseSqlError.status
 
-HTTP status code when an HTTP response was received (`undefined` for `'sql-client'` errors, where [OperationFailure.status](./sql.operationbase.md#operationbasestatus) is `0`<!-- -->).
+HTTP status code when an HTTP response was received (`undefined` for `'sql-client'` errors, where [OperationFailure.status](./sql.operationresultbase.md#operationresultbasestatus) is `0`<!-- -->).
 
 <b>Signature:</b>
 

@@ -15,9 +15,9 @@ Successful response envelope resolved when awaiting a [Builder](./sql.builder.md
 <b>Signature:</b>
 
 ```typescript
-export interface OperationSuccess<T> extends OperationBase 
+export interface OperationSuccess<T> extends OperationResultBase 
 ```
-<b>Extends:</b> [OperationBase](./sql.operationbase.md#operationbase_interface)
+<b>Extends:</b> [OperationResultBase](./sql.operationresultbase.md#operationresultbase_interface)
 
 ## Properties
 
