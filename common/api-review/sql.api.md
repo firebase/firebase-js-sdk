@@ -225,13 +225,7 @@ export type NonIterable<T> = T & {
 };
 
 // @public
-export interface OperationBase {
-    status: number;
-    statusText: string;
-}
-
-// @public
-export interface OperationFailure extends OperationBase {
+export interface OperationFailure extends OperationResultBase {
     count: null;
     data: null;
     error: FirebaseSqlError;
@@ -245,10 +239,16 @@ export type OperationMaybeSingleResult<T> = OperationSingleResult<T | null>;
 export type OperationResult<T> = OperationSuccess<T> | OperationFailure;
 
 // @public
+export interface OperationResultBase {
+    status: number;
+    statusText: string;
+}
+
+// @public
 export type OperationSingleResult<T> = OperationResult<T>;
 
 // @public
-export interface OperationSuccess<T> extends OperationBase {
+export interface OperationSuccess<T> extends OperationResultBase {
     count: number | null;
     data: T;
     error: null;

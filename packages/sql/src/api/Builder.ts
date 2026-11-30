@@ -23,9 +23,9 @@ import type { FirebaseSqlError } from '../core/error';
  * @example
  * Log HTTP status metadata from any operation result:
  * ```ts
- * import type { OperationBase } from 'firebase/sql';
+ * import type { OperationResultBase } from 'firebase/sql';
  *
- * function logHttpStatus(meta: OperationBase): void {
+ * function logHttpStatus(meta: OperationResultBase): void {
  *   console.log(`HTTP ${meta.status}`);
  * }
  *
@@ -35,7 +35,7 @@ import type { FirebaseSqlError } from '../core/error';
  *
  * @public
  */
-export interface OperationBase {
+export interface OperationResultBase {
   /**
    * HTTP response status code (such as `200`, `201`, `204`, `406`, `409`), or `0` when the request
    * failed locally before receiving an HTTP response (network error, `AbortSignal`, circular JSON
@@ -79,7 +79,7 @@ export interface OperationBase {
  *
  * @public
  */
-export interface OperationSuccess<T> extends OperationBase {
+export interface OperationSuccess<T> extends OperationResultBase {
   /**
    * Discriminator literal `true` when no error was reported. Note that an HTTP `404` response with
    * an empty body (such as a `HEAD` request against a nonexistent table) is normalized to
@@ -117,7 +117,7 @@ export interface OperationSuccess<T> extends OperationBase {
  *
  * @public
  */
-export interface OperationFailure extends OperationBase {
+export interface OperationFailure extends OperationResultBase {
   /** Discriminator literal `false` indicating a client, platform, or PostgREST error occurred. */
   success: false;
   /** Structured {@link FirebaseSqlError} describing the failure origin (`category`), `code`, `details`, and `hint`. */
@@ -718,22 +718,24 @@ export interface Builder<
    * When to use: attaching per-request correlation, tracing, or custom application headers (see
    * {@link FirebaseSql.setHeaders} for client-wide static headers).
    *
-   * Do not use for authentication, App Check, or Firebase telemetry headers—passing any protected
-   * header name (matched case-insensitively after trimming: `'authorization'`,
-   * `'x-firebase-auth-token'`, `'x-firebase-appcheck'`, `'x-goog-api-client'`,
-   * `'x-client-version'`, `'x-firebase-gmpid'`, `'x-firebase-client'`,
-   * `'x-firebase-client-log-type'`, `'x-goog-request-params'`, `'x-firebase-sqlconnect-affinity'`)
+   * Do not use for authentication, impersonation, App Check, Firebase telemetry/routing, or
+   * PostgREST-managed headers—passing any protected header name (matched case-insensitively after
+   * trimming: `'authorization'`, `'x-firebase-auth-impersonate'`, `'x-firebase-auth-token'`,
+   * `'x-firebase-appcheck'`, `'x-goog-api-client'`, `'x-client-version'`, `'x-firebase-gmpid'`,
+   * `'x-firebase-client'`, `'x-firebase-client-log-type'`, `'x-goog-request-params'`,
+   * `'x-firebase-sqlconnect-affinity'`, `'accept-profile'`, `'content-profile'`,
+   * `'x-retry-count'`, `'prefer'`, `'accept'`, `'content-type'`, `'range'`, `'range-unit'`)
    * synchronously throws a {@link FirebaseSqlError}. Firebase Auth and App Check tokens are
    * injected automatically by the SDK transport.
    *
    * Behavior and side effects: clones this builder's internal `Headers` map, calls
    * `Headers.set(name, value)`, and returns `this` without network I/O.
    *
-   * @param name - Valid HTTP header token name (no spaces or control characters, and not a protected Firebase or `Authorization` header).
+   * @param name - Valid HTTP header token name (no spaces or control characters, and not a protected Firebase, `Authorization`, or PostgREST header).
    * @param value - Valid HTTP header ByteString value (Latin-1 characters with no CR or LF).
    * @returns This builder for continued chaining.
    *
-   * @throws {@link FirebaseSqlError} synchronously with `code: 'invalid-argument'` ({@link (Code:variable) | Code.INVALID_ARGUMENT}) and `category: 'sql-client'` if `name` is a protected Firebase or `Authorization` header.
+   * @throws {@link FirebaseSqlError} synchronously with `code: 'invalid-argument'` ({@link (Code:variable) | Code.INVALID_ARGUMENT}) and `category: 'sql-client'` if `name` is a protected Firebase, `Authorization`, or PostgREST header.
    * @throws `TypeError` synchronously if `name` or `value` is rejected by `Headers.set(name, value)` (for example, spaces in `name`, CR/LF, or non-Latin-1 characters).
    *
    * @example
