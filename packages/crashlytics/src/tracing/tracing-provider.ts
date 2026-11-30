@@ -192,7 +192,7 @@ export class OTLPTraceExporter
   extends OTLPExporterBase<ReadableSpan[]>
   implements SpanExporter
 {
-  private endpointUrl?: string;
+  private readonly endpointUrl?: string;
 
   constructor(
     config: OTLPExporterConfigBase = {},
