@@ -27,6 +27,7 @@ jobs:
   test:
     name: Test Firestore Integration If Changed
     runs-on: ubuntu-latest
+    if: github.server_url == 'https://github.com'
     env:
         run_terraform_steps: ${{ secrets.JSSDK_ACTIONS_SA_KEY != '' }}
 
