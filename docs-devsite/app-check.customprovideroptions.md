@@ -22,7 +22,18 @@ export interface CustomProviderOptions
 
 |  Property | Type | Description |
 |  --- | --- | --- |
+|  [getLimitedUseToken](./app-check.customprovideroptions.md#customprovideroptionsgetlimitedusetoken) | () =&gt; Promise&lt;[AppCheckToken](./app-check.appchecktoken.md#appchecktoken_interface)<!-- -->&gt; | Function to get an App Check token suitable for consumption in limited-use scenarios through a custom provider service. <br/> If you do not supply this method when constructing your custom provider, the [CustomProviderOptions.getToken](./app-check.customprovideroptions.md#customprovideroptionsgettoken) method will be invoked instead whenever a limited-use token is requested. |
 |  [getToken](./app-check.customprovideroptions.md#customprovideroptionsgettoken) | () =&gt; Promise&lt;[AppCheckToken](./app-check.appchecktoken.md#appchecktoken_interface)<!-- -->&gt; | Function to get an App Check token through a custom provider service. |
+
+## CustomProviderOptions.getLimitedUseToken
+
+Function to get an App Check token suitable for consumption in limited-use scenarios through a custom provider service. <br/> If you do not supply this method when constructing your custom provider, the [CustomProviderOptions.getToken](./app-check.customprovideroptions.md#customprovideroptionsgettoken) method will be invoked instead whenever a limited-use token is requested.
+
+<b>Signature:</b>
+
+```typescript
+getLimitedUseToken?: () => Promise<AppCheckToken>;
+```
 
 ## CustomProviderOptions.getToken
 
