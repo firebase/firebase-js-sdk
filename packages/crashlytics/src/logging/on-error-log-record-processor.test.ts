@@ -24,7 +24,7 @@ import {
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { OnErrorLogRecordProcessor } from './on-error-log-record-processor';
 import { LogAttributes } from '@opentelemetry/api-logs';
-import { TelemetryStore } from '../telemetry-store';
+import { LIMIT_LOG_BODY, TelemetryStore } from '../telemetry-store';
 
 class MockLogRecordExporter implements LogRecordExporter {
   exportedLogs: ReadableLogRecord[] = [];
@@ -120,6 +120,26 @@ describe('OnErrorLogRecordProcessor', () => {
     processor.onErrorOccurred();
     await processor.forceFlush();
     expect(mockExporter.exportedLogs).toEqual([needsImprovementLog, poorLog]);
+  });
+
+  it('should export the limit log when the buffer is full and the export queue is empty', async () => {
+    // Nothing can be buffered, so the log is dropped and replaced by the limit log on error.
+    processor = new OnErrorLogRecordProcessor(
+      mockExporter,
+      new TelemetryStore(0, 2)
+    );
+    const droppedLog = createMockLog('dropped', { 'session.id': 'session-1' });
+    processor.onEmit(droppedLog);
+
+    processor.onErrorOccurred();
+    await processor.forceFlush();
+
+    expect(mockExporter.exportedLogs).toHaveLength(1);
+    expect(mockExporter.exportedLogs[0]).toMatchObject({
+      body: LIMIT_LOG_BODY,
+      attributes: { 'session.id': 'session-1' },
+      resource: droppedLog.resource
+    });
   });
 
   describe('multi-error scenarios simulating SDK lifecycle', () => {
