@@ -42,7 +42,7 @@ export default [
       json(),
       resolve(),
       commonjs(),
-      terser()
+      terser({ format: { comments: false } })
     ]
   }
 ];

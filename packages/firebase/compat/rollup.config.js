@@ -40,6 +40,7 @@ const terserOptions = {
   },
   safari10: true,
   format: {
+    comments: false,
     webkit: true // Necessary to avoid https://bugs.webkit.org/show_bug.cgi?id=223533
   }
 };

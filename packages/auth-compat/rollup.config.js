@@ -129,7 +129,7 @@ const umdBuild = {
              );
            }`
   },
-  plugins: [...buildPlugins, terser()],
+  plugins: [...buildPlugins, terser({ format: { comments: false } })],
   external: ['@firebase/app-compat', '@firebase/app']
 };
 

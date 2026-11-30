@@ -50,7 +50,8 @@ const es6InputOptions = {
     json({ preferConst: true }),
     terser({
       format: {
-        ascii_only: true // escape unicode chars
+        ascii_only: true, // escape unicode chars
+        comments: false
       }
     })
   ]
