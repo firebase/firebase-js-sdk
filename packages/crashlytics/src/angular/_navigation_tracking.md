@@ -2,7 +2,7 @@
 
 This guide covers automatic route navigation tracking (screen views) for Angular applications in the Firebase Crashlytics Session Breadcrumbs & Logs private preview.
 
-Navigation tracking needs only `routeChanges()` in the `capture` list of `breadcrumbs()`, as the example below shows. Without it, no route changes are recorded. If you already capture other breadcrumbs, keep your existing list and make sure it includes `routeChanges()`; `all()` already does (see [Choose what to capture](../../docs/ADD_BREADCRUMBS.md#choose-what-to-capture)).
+Navigation tracking needs `routeChanges()` in the `capture` list of `breadcrumbs()`, as the example below shows. Without it, no route changes are recorded. If you already capture other breadcrumbs, keep your existing list and make sure it includes `routeChanges()`; `all()` already does (see [Choose what to capture](../../docs/ADD_BREADCRUMBS.md#choose-what-to-capture)).
 
 With `routeChanges()` captured, automatic route navigation tracking is enabled out of the box when you register Crashlytics using `provideCrashlytics()` in `src/app/app.config.ts`:
 

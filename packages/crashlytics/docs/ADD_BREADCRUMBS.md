@@ -41,7 +41,7 @@ npm install firebase
 
 ### Step 3: Add Breadcrumbs to your initialization
 
-Breadcrumbs are off by default. To turn them on, pass `features: [breadcrumbs({ capture: all() })]` in the `CrashlyticsOptions` when initializing Crashlytics. The `capture` option chooses what is recorded automatically, and `all()` selects everything. Follow the guide for your framework:
+Breadcrumbs are off by default. To turn them on, pass `features: [breadcrumbs({ capture: all() })]` in the `CrashlyticsOptions` when initializing Crashlytics. The `capture` option chooses what is recorded via auto instrumentation libraries. `all()` adds all available instrumentations. Follow the guide for your framework:
 
 - 🔺 [Next.js Setup Guide](../src/next/_enable_breadcrumbs.md)
 - ⚛️ [**React Setup Guide**](../src/react/_enable_breadcrumbs.md)
@@ -112,11 +112,13 @@ throw new Error('Testing Breadcrumbs');
 
 ### (Optional) Step 5: Setup Navigation Tracking&nbsp;
 
-With `capture: all()`, you get activities like network tracing, click tracking, and document load times automatically. Navigation tracking needs two things: `routeChanges()` in your `capture` list (`all()` includes it), and framework specific configuration.
+With `capture: all()`, you get activities like network tracing, click tracking, and document load times automatically. Navigation tracking needs two things:
 
-- 🔺 [Next.js Setup Guide](../src/next/_navigation_tracking.md)
-- 🛣️ [**React Router Setup Guide**](../src/react-router/_navigation_tracking.md)
-- 🅰️ [**Angular Setup Guide**](../src/angular/_navigation_tracking.md)
+- `routeChanges()` in your `capture` list (`all()` includes it).
+- Framework-specific configuration:
+  - 🔺 [Next.js Setup Guide](../src/next/_navigation_tracking.md)
+  - 🛣️ [**React Router Setup Guide**](../src/react-router/_navigation_tracking.md)
+  - 🅰️ [**Angular Setup Guide**](../src/angular/_navigation_tracking.md)
 
 Repeat Step 3\. You should now see navigation events like
 

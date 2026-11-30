@@ -2,11 +2,11 @@
 
 This guide covers the incremental steps to enable automatic route navigation tracking (screen views) for React Router (v6+) applications in the Firebase Crashlytics Session Breadcrumbs & Logs private preview.
 
-Navigation tracking needs only `routeChanges()` in the `capture` list of `breadcrumbs()`, as the example below shows. Without it, no route changes are recorded. If you already capture other breadcrumbs, keep your existing list and make sure it includes `routeChanges()`; `all()` already does (see [Choose what to capture](../../docs/ADD_BREADCRUMBS.md#choose-what-to-capture)).
+Navigation tracking needs `routeChanges()` in the `capture` list of `breadcrumbs()`, as the example below shows. Without it, no route changes are recorded. If you already capture other breadcrumbs, keep your existing list and make sure it includes `routeChanges()`; `all()` already does (see [Choose what to capture](../../docs/ADD_BREADCRUMBS.md#choose-what-to-capture)).
 
 ### Step 1: Replace `<Routes>` with `<CrashlyticsRoutes>`
 
-In your routing configuration (typically `src/App.tsx`), import `<CrashlyticsRoutes>` from `firebase/crashlytics/react-router` and use it in place of React Router's standard `<Routes>` component, passing `crashlyticsOptions` that capture `routeChanges()`:
+In your routing configuration (typically `src/App.tsx`), import `<CrashlyticsRoutes>` from `firebase/crashlytics/react-router` and use it in place of React Router's standard `<Routes>` component. Pass in `crashlyticsOptions` with `routeChanges()` specified:
 
 ```diff
 // src/App.tsx

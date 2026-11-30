@@ -2,7 +2,7 @@
 
 This guide covers the incremental steps to enable Session Breadcrumbs & Logs for Next.js App Router applications in the Firebase Crashlytics private preview.
 
-The examples below use `all()`, which records every automatic breadcrumb. To record only some of them, see [Choose what to capture](../../docs/ADD_BREADCRUMBS.md#choose-what-to-capture).
+The examples below use `all()` which records every automatic breadcrumb. To record only some of them, see [Choose what to capture](../../docs/ADD_BREADCRUMBS.md#choose-what-to-capture).
 
 ### Next.js 15.3+: Client Instrumentation (`instrumentation-client.ts`)
 

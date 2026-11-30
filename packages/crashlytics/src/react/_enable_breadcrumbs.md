@@ -2,7 +2,7 @@
 
 This guide covers the incremental steps to enable Session Breadcrumbs & Logs for React applications in the Firebase Crashlytics private preview.
 
-The example below uses `all()`, which records every automatic breadcrumb. To record only some of them, see [Choose what to capture](../../docs/ADD_BREADCRUMBS.md#choose-what-to-capture).
+The example below uses `all()` which records every automatic breadcrumb. To record only some of them, see [Choose what to capture](../../docs/ADD_BREADCRUMBS.md#choose-what-to-capture).
 
 In your root application component (typically `src/App.tsx`), define a `crashlyticsOptions` object with `features: [breadcrumbs({ capture: all() })]` and pass it to `<FirebaseCrashlytics>`:
 
