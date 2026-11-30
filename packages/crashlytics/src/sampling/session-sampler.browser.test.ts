@@ -363,12 +363,34 @@ describe('SessionSampler', () => {
   });
 
   describe('debug override', () => {
-    it('forces sampling even when there is no session id', () => {
+    it('does not force sampling when there is no session id, since the backend drops it', () => {
       (globalThis as Record<string, unknown>)[TELEMETRY_DEBUG_GLOBAL_FLAG] =
         true;
       const { sampler } = createSampler({ samplingRate: 0.5 }, undefined);
       expect(sampler.getDecision()).toEqual({
         sessionId: undefined,
+        sampled: false,
+        samplingRate: 0.5
+      });
+      const records = [{ attributes: { existing: 'value' } }];
+      expect(sampler.applySampling(records)).toBe(false);
+      expect(records).toEqual([{ attributes: { existing: 'value' } }]);
+      // Nothing is persisted without a session id.
+      expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it('forces sampling once a session id becomes available', () => {
+      (globalThis as Record<string, unknown>)[TELEMETRY_DEBUG_GLOBAL_FLAG] =
+        true;
+      const { sampler, attrs } = createSampler(
+        { samplingRate: 0.5 },
+        undefined
+      );
+      expect(sampler.getDecision().sampled).toBe(false);
+
+      attrs.setSessionId(SESSION_HIGH);
+      expect(sampler.getDecision()).toEqual({
+        sessionId: SESSION_HIGH,
         sampled: true,
         samplingRate: 1,
         forced: true
