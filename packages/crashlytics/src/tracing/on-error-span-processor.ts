@@ -102,8 +102,8 @@ export class OnErrorSpanProcessor implements SpanProcessor {
 
   private _exportBatch(spans: ReadableSpan[]): void {
     const exportPromise = new Promise<void>(resolve => {
-      context.with(suppressTracing(context.active()), () => {
-        try {
+      try {
+        context.with(suppressTracing(context.active()), () => {
           this._exporter.export(spans, result => {
             if (result.code === ExportResultCode.FAILED) {
               if (result.error) {
@@ -117,11 +117,11 @@ export class OnErrorSpanProcessor implements SpanProcessor {
             }
             resolve();
           });
-        } catch (error) {
-          diag.error('OnErrorSpanProcessor: span export failed', error);
-          resolve();
-        }
-      });
+        });
+      } catch (error) {
+        diag.error('OnErrorSpanProcessor: span export failed', error);
+        resolve();
+      }
     });
 
     this._pendingExports.add(exportPromise);
