@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+import type { MockInstance } from 'vitest';
 import {
   setTokenAutoRefreshEnabled,
   initializeAppCheck,
@@ -38,13 +39,23 @@ import {
 } from './state';
 import { logger } from './logger';
 import * as internalApi from './internal-api';
-import { deleteApp, FirebaseApp } from '@firebase/app';
+import {
+  _addOrOverwriteComponent,
+  _getProvider,
+  deleteApp,
+  FirebaseApp
+} from '@firebase/app';
+import {
+  Component,
+  ComponentType,
+  InstantiationMode
+} from '@firebase/component';
 import {
   CustomProvider,
   ReCaptchaEnterpriseProvider,
   ReCaptchaV3Provider
 } from './providers';
-import { AppCheckService } from './factory';
+import { AppCheckService, factory, internalFactory } from './factory';
 import { AppCheckToken } from './public-types';
 import { getDebugToken } from './debug';
 
@@ -66,8 +77,19 @@ vi.mock('./internal-api', { spy: true });
 describe('api', () => {
   let app: FirebaseApp;
 
-  function setRecaptchaSuccess(isSuccess: boolean = true): void {
-    getStateReference(app).reCAPTCHAState!.succeeded = isSuccess;
+  function stubGetRecaptchaToken(
+    token: string = 'fake-recaptcha-token',
+    isSuccess: boolean = true
+  ): MockInstance {
+    return vi.spyOn(recaptcha, 'getToken').mockImplementation(async () => {
+      const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
+      if (isSuccess) {
+        reCAPTCHAState.successCount = (reCAPTCHAState.successCount ?? 0) + 1;
+      } else {
+        reCAPTCHAState.errorCount = (reCAPTCHAState.errorCount ?? 0) + 1;
+      }
+      return token;
+    });
   }
 
   beforeEach(() => {
@@ -325,6 +347,68 @@ describe('api', () => {
       });
       expect(getStateReference(app).isTokenAutoRefreshEnabled).toBe(true);
     });
+
+    it('notifies product listeners registered via onInit before initializeAppCheck()', async () => {
+      _addOrOverwriteComponent(
+        app,
+        new Component(
+          'app-check',
+          container => {
+            const firebaseApp = container.getProvider('app').getImmediate();
+            const heartbeatServiceProvider = container.getProvider('heartbeat');
+            return factory(firebaseApp, heartbeatServiceProvider);
+          },
+          ComponentType.PUBLIC
+        )
+          .setInstantiationMode(InstantiationMode.EXPLICIT)
+          .setInstanceCreatedCallback(container => {
+            container.getProvider('app-check-internal').initialize();
+          }) as unknown as Component
+      );
+      _addOrOverwriteComponent(
+        app,
+        new Component(
+          'app-check-internal',
+          container => {
+            const appCheck = container.getProvider('app-check').getImmediate();
+            return internalFactory(appCheck);
+          },
+          ComponentType.PUBLIC
+        ).setInstantiationMode(
+          InstantiationMode.EXPLICIT
+        ) as unknown as Component
+      );
+
+      const productListener = vi.fn();
+      // Simulate another Firebase SDK (e.g. Firestore) instantiated before
+      // initializeAppCheck() is called.
+      _getProvider(app, 'app-check-internal').onInit(appCheckInternal => {
+        appCheckInternal.addTokenListener(productListener);
+      });
+
+      vi.spyOn(storage, 'readTokenFromStorage').mockResolvedValue({
+        token: 'cached-token',
+        issuedAtTimeMillis: 0,
+        expireTimeMillis: Date.now() + 60000
+      });
+
+      const appCheck = initializeAppCheck(app, {
+        provider: new CustomProvider({
+          getToken: () =>
+            Promise.resolve({
+              token: 'fresh-token',
+              expireTimeMillis: Date.now() + 60000
+            })
+        })
+      });
+
+      expect(getStateReference(app).tokenObservers.length).toBe(1);
+      await getStateReference(app).cachedTokenPromise;
+      expect(productListener).toHaveBeenCalledWith({ token: 'cached-token' });
+
+      await getToken(appCheck, true);
+      expect(productListener).toHaveBeenCalledWith({ token: 'fresh-token' });
+    });
   });
   describe('setTokenAutoRefreshEnabled()', () => {
     it('sets isTokenAutoRefreshEnabled correctly', () => {
@@ -383,8 +467,6 @@ describe('api', () => {
         isTokenAutoRefreshEnabled: true
       });
 
-      setRecaptchaSuccess(true);
-
       expect(getStateReference(app).tokenObservers.length).toBe(1);
 
       const fakeRecaptchaToken = 'fake-recaptcha-token';
@@ -393,7 +475,7 @@ describe('api', () => {
         expireTimeMillis: 123,
         issuedAtTimeMillis: 0
       };
-      vi.spyOn(recaptcha, 'getToken').mockResolvedValue(fakeRecaptchaToken);
+      stubGetRecaptchaToken(fakeRecaptchaToken);
       vi.spyOn(client, 'exchangeToken').mockResolvedValue(
         fakeRecaptchaAppCheckToken
       );
@@ -431,8 +513,6 @@ describe('api', () => {
         isTokenAutoRefreshEnabled: true
       });
 
-      setRecaptchaSuccess(true);
-
       expect(getStateReference(app).tokenObservers.length).toBe(1);
 
       const fakeRecaptchaToken = 'fake-recaptcha-token';
@@ -441,7 +521,7 @@ describe('api', () => {
         expireTimeMillis: 123,
         issuedAtTimeMillis: 0
       };
-      vi.spyOn(recaptcha, 'getToken').mockResolvedValue(fakeRecaptchaToken);
+      stubGetRecaptchaToken(fakeRecaptchaToken);
       vi.spyOn(client, 'exchangeToken').mockResolvedValue(
         fakeRecaptchaAppCheckToken
       );
@@ -490,12 +570,10 @@ describe('api', () => {
         isTokenAutoRefreshEnabled: false
       });
 
-      setRecaptchaSuccess(true);
-
       expect(getStateReference(app).tokenObservers.length).toBe(0);
 
       const fakeRecaptchaToken = 'fake-recaptcha-token';
-      vi.spyOn(recaptcha, 'getToken').mockResolvedValue(fakeRecaptchaToken);
+      stubGetRecaptchaToken(fakeRecaptchaToken);
       vi.spyOn(client, 'exchangeToken').mockRejectedValue(
         new Error('exchange error')
       );

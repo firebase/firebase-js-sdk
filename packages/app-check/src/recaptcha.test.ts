@@ -415,4 +415,185 @@ describe('recaptcha', () => {
       });
     });
   });
+
+  describe('script loading errors and successCount tracking', () => {
+    function getControlledProviderSetup(isEnterprise: boolean): {
+      fake: GreCAPTCHATopLevel;
+      executions: Array<Deferred<string>>;
+      getRenderParams: () => GreCAPTCHARenderOption;
+      provider: ReCaptchaV3Provider | ReCaptchaEnterpriseProvider;
+    } {
+      const fake = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+      const target = isEnterprise ? fake.enterprise : fake;
+      let renderParams: GreCAPTCHARenderOption | undefined;
+      vi.spyOn(target, 'render').mockImplementation((_container, params) => {
+        renderParams = params;
+        return 'fake_widget_1';
+      });
+      const executions: Array<Deferred<string>> = [];
+      vi.spyOn(target, 'execute').mockImplementation(() => {
+        const execution = new Deferred<string>();
+        executions.push(execution);
+        return execution.promise;
+      });
+      const provider = isEnterprise
+        ? new ReCaptchaEnterpriseProvider(FAKE_SITE_KEY)
+        : new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      return {
+        fake,
+        executions,
+        getRenderParams: () => renderParams!,
+        provider
+      };
+    }
+
+    async function until(condition: () => boolean): Promise<void> {
+      for (let i = 0; i < 100 && !condition(); i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      expect(condition()).toBe(true);
+    }
+
+    it.each([
+      { name: 'V3', init: initializeV3, isEnterprise: false },
+      { name: 'Enterprise', init: initializeEnterprise, isEnterprise: true }
+    ])(
+      'rejects on script.onerror and retries loading on a later getToken() ($name)',
+      async ({ init, isEnterprise }) => {
+        const fakeRecaptcha = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+        let recaptchaLoaded = false;
+        vi.spyOn(utils, 'getRecaptcha').mockImplementation(() =>
+          recaptchaLoaded
+            ? isEnterprise
+              ? fakeRecaptcha.enterprise
+              : fakeRecaptcha
+            : undefined
+        );
+
+        const appendedScripts: HTMLScriptElement[] = [];
+        const removeSpies: MockInstance[] = [];
+        const originalAppendChild = document.head.appendChild.bind(
+          document.head
+        );
+        vi.spyOn(document.head, 'appendChild').mockImplementation(
+          <T extends Node>(node: T): T => {
+            if (node instanceof HTMLScriptElement) {
+              appendedScripts.push(node);
+              removeSpies.push(vi.spyOn(node, 'remove'));
+              queueMicrotask(() => {
+                if (appendedScripts.length === 1) {
+                  node.onerror?.(new Event('error'));
+                } else {
+                  recaptchaLoaded = true;
+                  node.onload?.(new Event('load'));
+                }
+              });
+              return node;
+            }
+            return originalAppendChild(node);
+          }
+        );
+
+        await expect(init(app, FAKE_SITE_KEY)).rejects.toMatchObject({
+          code: 'appCheck/recaptcha-error'
+        });
+        expect(appendedScripts.length).toBe(1);
+        expect(removeSpies[0]).toHaveBeenCalledTimes(1);
+
+        // Concurrent getToken() calls after a failed load share a single retry.
+        setInitialState(app, { ...getStateReference(app), activated: true });
+        const [token1, token2] = await Promise.all([
+          getToken(app),
+          getToken(app)
+        ]);
+        expect(token1).toBe('fake_recaptcha_token');
+        expect(token2).toBe('fake_recaptcha_token');
+        expect(appendedScripts.length).toBe(2);
+      }
+    );
+
+    it.each([{ isEnterprise: false }, { isEnterprise: true }])(
+      'rejects a second execute() that returns a token without calling either callback (isEnterprise=$isEnterprise)',
+      async ({ isEnterprise }) => {
+        const { fake, executions, getRenderParams, provider } =
+          getControlledProviderSetup(isEnterprise);
+        self.grecaptcha = fake;
+        initializeAppCheck(app, { provider });
+        const fetchSpy = vi
+          .spyOn(window, 'fetch')
+          .mockImplementation(() =>
+            Promise.resolve(
+              new Response(
+                JSON.stringify({ token: 'app-check-token', ttl: '3600s' }),
+                { status: 200 }
+              )
+            )
+          );
+
+        // First call invokes `callback` and succeeds.
+        const first = provider.getToken();
+        await until(() => executions.length === 1);
+        getRenderParams().callback();
+        executions[0].resolve('attestation-1');
+        expect((await first).token).toBe('app-check-token');
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+        // Second call returns a token without calling `callback` or `error-callback`.
+        const second = provider.getToken();
+        await until(() => executions.length === 2);
+        executions[1].resolve('error-token-no-callbacks');
+        await expect(second).rejects.toMatchObject({
+          code: 'appCheck/recaptcha-error'
+        });
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+        // Third call invokes `callback` and is not throttled.
+        const third = provider.getToken();
+        await until(() => executions.length === 3);
+        getRenderParams().callback();
+        executions[2].resolve('attestation-3');
+        expect((await third).token).toBe('app-check-token');
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+      }
+    );
+
+    it.each([{ isEnterprise: false }, { isEnterprise: true }])(
+      'allows concurrent getToken() and limited-use getToken(true) calls when both succeed (isEnterprise=$isEnterprise)',
+      async ({ isEnterprise }) => {
+        const { fake, executions, getRenderParams, provider } =
+          getControlledProviderSetup(isEnterprise);
+        self.grecaptcha = fake;
+        initializeAppCheck(app, { provider });
+        const fetchSpy = vi
+          .spyOn(window, 'fetch')
+          .mockImplementation(() =>
+            Promise.resolve(
+              new Response(
+                JSON.stringify({ token: 'app-check-token', ttl: '3600s' }),
+                { status: 200 }
+              )
+            )
+          );
+
+        const standard = provider.getToken(false);
+        await until(() => executions.length === 1);
+        const limitedUse = provider.getToken(true);
+        await until(() => executions.length === 2);
+
+        // Both executions invoke `callback` and resolve.
+        getRenderParams().callback();
+        executions[1].resolve('attestation-limited');
+        getRenderParams().callback();
+        executions[0].resolve('attestation-standard');
+
+        const [standardToken, limitedToken] = await Promise.all([
+          standard,
+          limitedUse
+        ]);
+        expect(standardToken.token).toBe('app-check-token');
+        expect(limitedToken.token).toBe('app-check-token');
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+      }
+    );
+  });
 });
