@@ -39,22 +39,17 @@ export const enum Namespace {
 
 const FALLBACK_SYNC_KEY_SUFFIX = 'FallbackSync';
 
-interface FallbackSyncMarker extends PersistedBlob {
-  fallbackAuthoritative: true;
-}
-
 function isFallbackSyncMarker(
   value: PersistenceValue | null | undefined
-): value is FallbackSyncMarker {
+): boolean {
   return (
     typeof value === 'object' &&
     value !== null &&
-    (value as FallbackSyncMarker).fallbackAuthoritative === true
+    (value as PersistedBlob).fallbackAuthoritative === true
   );
 }
 
 export interface PersistenceMutationOptions {
-  isExplicitSignOut?: boolean;
   skipFallbackSync?: boolean;
 }
 
@@ -76,11 +71,9 @@ export class PersistenceUserManager {
     public persistence: PersistenceInternal,
     private readonly auth: AuthInternal,
     private readonly userKey: string,
-    private readonly shadowingPersistences: Set<PersistenceInternal> = new Set(),
-    private readonly lowerMigrationPersistences: Set<PersistenceInternal> = new Set(),
-    private lastAuthoritativeUid: string | null = null,
-    private hasUser: boolean = false,
-    private hasPendingFallbackMarker: boolean = false
+    private readonly persistenceHierarchy: PersistenceInternal[] = [],
+    private readonly uncleanedPersistences: Set<PersistenceInternal> = new Set(),
+    private lastAuthoritativeUid: string | null = null
   ) {
     const { config, name } = this.auth;
     this.fullUserKey = _persistenceKeyName(this.userKey, config.apiKey, name);
@@ -109,11 +102,9 @@ export class PersistenceUserManager {
     await this.persistence._set(this.fullUserKey, user.toJSON());
     const uidChanged = user.uid !== this.lastAuthoritativeUid;
     this.lastAuthoritativeUid = user.uid;
-    this.hasUser = true;
 
     if (!options?.skipFallbackSync && uidChanged) {
-      await this.syncShadowingPersistences();
-      await this.clearLowerMigrationFallbackMarkers();
+      await this.syncFallbackPersistences();
     }
   }
 
@@ -138,80 +129,79 @@ export class PersistenceUserManager {
 
   async removeCurrentUser(options?: PersistenceMutationOptions): Promise<void> {
     await this.persistence._remove(this.fullUserKey);
-    const shouldSync =
-      !options?.skipFallbackSync &&
-      (this.hasUser ||
-        Boolean(options?.isExplicitSignOut) ||
-        this.hasPendingFallbackMarker);
-    this.hasUser = false;
     this.lastAuthoritativeUid = null;
 
-    if (shouldSync) {
-      await this.syncShadowingPersistences();
-      await this.clearLowerMigrationFallbackMarkers();
+    if (!options?.skipFallbackSync) {
+      await this.syncFallbackPersistences();
     }
   }
 
-  private async syncShadowingPersistences(): Promise<void> {
-    if (this.shadowingPersistences.size === 0) {
-      return;
-    }
+  private async syncFallbackPersistences(): Promise<void> {
+    const chosenIndex = this.persistenceHierarchy.indexOf(this.persistence);
+    const higherLimit =
+      chosenIndex >= 0 ? chosenIndex : this.persistenceHierarchy.length;
 
-    let wroteMarker = false;
-    if (this.persistence._shouldAllowMigration) {
-      try {
-        await this.persistence._set(this.fullFallbackSyncKey, {
-          fallbackAuthoritative: true
-        });
-        wroteMarker = true;
-        this.hasPendingFallbackMarker = true;
-      } catch {
-        // Best effort; still try direct removal below.
-      }
+    const shadowing = new Set<PersistenceInternal>(this.uncleanedPersistences);
+    for (let i = 0; i < higherLimit; i++) {
+      shadowing.add(this.persistenceHierarchy[i]);
     }
+    shadowing.delete(this.persistence);
 
-    let allCleared = true;
-    await Promise.all(
-      Array.from(this.shadowingPersistences).map(async persistence => {
+    if (shadowing.size > 0) {
+      if (chosenIndex > 0 && this.persistence._shouldAllowMigration) {
         try {
-          if (persistence._fastRemove) {
-            await persistence._fastRemove(this.fullUserKey);
-          } else {
-            await persistence._remove(this.fullUserKey);
-          }
+          await this.persistence._set(this.fullFallbackSyncKey, {
+            fallbackAuthoritative: true
+          });
         } catch {
-          allCleared = false;
+          // Best effort; still try direct removal below.
         }
-      })
-    );
+      }
 
-    if (allCleared && (wroteMarker || this.hasPendingFallbackMarker)) {
-      this.hasPendingFallbackMarker = false;
-      if (this.persistence._shouldAllowMigration) {
-        try {
-          await this.persistence._remove(this.fullFallbackSyncKey);
-        } catch {}
+      let allCleared = true;
+      await Promise.all(
+        Array.from(shadowing).map(async persistence => {
+          try {
+            await (persistence._fastRemove?.(this.fullUserKey) ??
+              persistence._remove(this.fullUserKey));
+            this.uncleanedPersistences.delete(persistence);
+          } catch {
+            allCleared = false;
+            this.uncleanedPersistences.add(persistence);
+          }
+        })
+      );
+
+      if (allCleared) {
+        for (const persistence of [this.persistence, ...shadowing]) {
+          if (
+            persistence._shouldAllowMigration &&
+            this.persistenceHierarchy.indexOf(persistence) > 0
+          ) {
+            await persistence._remove(this.fullFallbackSyncKey).catch(() => {});
+          }
+        }
       }
     }
-  }
 
-  private async clearLowerMigrationFallbackMarkers(): Promise<void> {
-    if (this.lowerMigrationPersistences.size === 0) {
-      return;
-    }
-    await Promise.all(
-      Array.from(this.lowerMigrationPersistences).map(async persistence => {
-        try {
-          const marker = await persistence._get<PersistenceValue>(
-            this.fullFallbackSyncKey
-          );
-          if (isFallbackSyncMarker(marker)) {
-            await persistence._remove(this.fullFallbackSyncKey);
-            await persistence._remove(this.fullUserKey);
+    if (chosenIndex >= 0) {
+      await Promise.all(
+        this.persistenceHierarchy.slice(chosenIndex + 1).map(async p => {
+          if (!p._shouldAllowMigration) {
+            return;
           }
-        } catch {}
-      })
-    );
+          try {
+            const marker = await p._get<PersistenceValue>(
+              this.fullFallbackSyncKey
+            );
+            if (isFallbackSyncMarker(marker)) {
+              await p._remove(this.fullFallbackSyncKey);
+              await p._remove(this.fullUserKey);
+            }
+          } catch {}
+        })
+      );
+    }
   }
 
   savePersistenceForRedirect(): Promise<void> {
@@ -226,25 +216,13 @@ export class PersistenceUserManager {
       return;
     }
 
-    const previousPersistence = this.persistence;
     const currentUser = await this.getCurrentUser();
-    await this.removeCurrentUser();
+    await this.removeCurrentUser({ skipFallbackSync: !currentUser });
 
-    const wasShadowing = this.shadowingPersistences.delete(newPersistence);
     this.persistence = newPersistence;
 
     if (currentUser) {
-      await this.setCurrentUser(currentUser);
-      if (
-        wasShadowing &&
-        this.shadowingPersistences.size === 0 &&
-        previousPersistence._shouldAllowMigration
-      ) {
-        this.hasPendingFallbackMarker = false;
-        await previousPersistence
-          ._remove(this.fullFallbackSyncKey)
-          .catch(() => {});
-      }
+      return this.setCurrentUser(currentUser);
     }
   }
 
@@ -294,10 +272,11 @@ export class PersistenceUserManager {
       } catch {}
     }
 
-    const stalePersistences = new Set<PersistenceInternal>();
-    for (let i = 0; i < authoritativeIndex; i++) {
-      stalePersistences.add(persistenceHierarchy[i]);
-    }
+    const stalePersistences = new Set<PersistenceInternal>(
+      authoritativeIndex >= 0
+        ? persistenceHierarchy.slice(0, authoritativeIndex)
+        : []
+    );
 
     // Search for an existing user across all persistences before running `_isAvailable()`.
     // `_get` only opens a `readonly` transaction in IndexedDB, whereas `_isAvailable()` opens
@@ -308,12 +287,8 @@ export class PersistenceUserManager {
     let foundPersistence: PersistenceInternal | null = null;
     const unreadablePersistences = new Set<PersistenceInternal>();
     const searchStart = authoritativeIndex >= 0 ? authoritativeIndex : 0;
-    const searchEnd =
-      authoritativeIndex >= 0
-        ? authoritativeIndex + 1
-        : persistenceHierarchy.length;
 
-    for (let i = searchStart; i < searchEnd; i++) {
+    for (let i = searchStart; i < persistenceHierarchy.length; i++) {
       const persistence = persistenceHierarchy[i];
       let blob: PersistedBlob | string | null = null;
       try {
@@ -385,52 +360,18 @@ export class PersistenceUserManager {
       p => p._shouldAllowMigration
     );
 
-    const buildManager = (
-      chosen: PersistenceInternal,
-      extraUncleaned: Iterable<PersistenceInternal>,
-      keepFallbackMarker: boolean
-    ): PersistenceUserManager => {
-      const chosenIndex = persistenceHierarchy.indexOf(chosen);
-      const shadowing = new Set<PersistenceInternal>(extraUncleaned);
-      const limit =
-        chosenIndex >= 0 ? chosenIndex : persistenceHierarchy.length;
-      for (let i = 0; i < limit; i++) {
-        if (persistenceHierarchy[i] !== chosen) {
-          shadowing.add(persistenceHierarchy[i]);
-        }
-      }
-      shadowing.delete(chosen);
-
-      const lowerMigration = new Set<PersistenceInternal>();
-      if (chosenIndex >= 0) {
-        for (let i = chosenIndex + 1; i < persistenceHierarchy.length; i++) {
-          if (persistenceHierarchy[i]._shouldAllowMigration) {
-            lowerMigration.add(persistenceHierarchy[i]);
-          }
-        }
-      }
-
-      return new PersistenceUserManager(
-        chosen,
-        auth,
-        userKey,
-        shadowing,
-        lowerMigration,
-        foundUser?.uid ?? null,
-        foundUser !== null,
-        keepFallbackMarker
-      );
-    };
-
     // If the persistence does _not_ allow migration, just finish off here
     if (
       !selectedPersistence._shouldAllowMigration ||
       !migrationHierarchy.length
     ) {
-      return buildManager(
+      return new PersistenceUserManager(
         selectedPersistence,
+        auth,
+        userKey,
+        persistenceHierarchy,
         stalePersistences,
-        authoritativeIndex >= 0
+        foundUser?.uid ?? null
       );
     }
 
@@ -444,7 +385,8 @@ export class PersistenceUserManager {
       // A fallback store recorded an authoritative sign-out while this higher-priority
       // store was blocked. Clear the stale user before trusting selectedPersistence.
       try {
-        await selectedPersistence._remove(key);
+        await (selectedPersistence._fastRemove?.(key) ??
+          selectedPersistence._remove(key));
         stalePersistences.delete(selectedPersistence);
       } catch {
         unreadablePersistences.add(selectedPersistence);
@@ -485,29 +427,26 @@ export class PersistenceUserManager {
       })
     );
 
-    let keepFallbackMarker = false;
     if (authoritativeIndex >= 0) {
-      const authoritativePersistence = persistenceHierarchy[authoritativeIndex];
-      let higherStillUncleaned = false;
-      for (let i = 0; i < authoritativeIndex; i++) {
-        if (uncleanedPersistences.has(persistenceHierarchy[i])) {
-          higherStillUncleaned = true;
-          break;
-        }
-      }
-      if (higherStillUncleaned) {
-        keepFallbackMarker = true;
-      } else {
+      const higherUncleaned = persistenceHierarchy
+        .slice(0, authoritativeIndex)
+        .some(p => uncleanedPersistences.has(p));
+      if (!higherUncleaned) {
         try {
-          await authoritativePersistence._remove(fallbackSyncKey);
+          await persistenceHierarchy[authoritativeIndex]._remove(
+            fallbackSyncKey
+          );
         } catch {}
       }
     }
 
-    return buildManager(
+    return new PersistenceUserManager(
       selectedPersistence,
+      auth,
+      userKey,
+      persistenceHierarchy,
       uncleanedPersistences,
-      keepFallbackMarker
+      foundUser?.uid ?? null
     );
   }
 }

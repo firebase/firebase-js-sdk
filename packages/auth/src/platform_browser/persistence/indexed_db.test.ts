@@ -1220,5 +1220,34 @@ describe('platform_browser/persistence/indexed_db', () => {
       expect(await fallbackLocal._get(fallbackSyncKey)).toBeNull();
       await unloadPage(pageD);
     });
+
+    it('preserves IndexedDB session when startup _get throws transiently and user does not sign out', async () => {
+      const pageA = createAuth();
+      await pageA._initializeWithPersistence(defaultHierarchy);
+      await pageA._updateCurrentUser(
+        testUser(pageA, 'uid-10691', 'a@b.c', true)
+      );
+      await unloadPage(pageA);
+
+      vi.spyOn(persistence, '_get').mockRejectedValueOnce(
+        new Error('DB_TIMEOUT')
+      );
+      vi.spyOn(persistence, '_isAvailable').mockImplementationOnce(async () => {
+        persistence._lastProbeTimedOut = true;
+        return false;
+      });
+
+      const pageC = createAuth();
+      await pageC._initializeWithPersistence(defaultHierarchy);
+      expect(pageC.currentUser).toBeNull();
+      expect(await fallbackLocal._get(fallbackSyncKey)).toBeNull();
+      await unloadPage(pageC);
+      vi.restoreAllMocks();
+
+      const pageD = createAuth();
+      await pageD._initializeWithPersistence(defaultHierarchy);
+      expect(pageD.currentUser?.uid).toBe('uid-10691');
+      await unloadPage(pageD);
+    });
   });
 });

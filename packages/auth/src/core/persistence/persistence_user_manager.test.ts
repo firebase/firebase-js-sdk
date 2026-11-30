@@ -528,7 +528,7 @@ describe('core/persistence/persistence_user_manager', () => {
         expect(primary.store.has(userKey)).toBe(true);
 
         // Primary unblocks before sign-out
-        await manager.removeCurrentUser({ isExplicitSignOut: true });
+        await manager.removeCurrentUser();
         expect(fallback.store.size).toBe(0);
         expect(primary.store.size).toBe(0);
 
@@ -566,7 +566,7 @@ describe('core/persistence/persistence_user_manager', () => {
         expect(manager.persistence).toBe(fallback.persistence);
 
         // Sign out while primary is still blocked
-        await manager.removeCurrentUser({ isExplicitSignOut: true });
+        await manager.removeCurrentUser();
         expect(fallback.store.has(userKey)).toBe(false);
         expect(fallback.store.get(fallbackSyncKey)).toEqual({
           fallbackAuthoritative: true
@@ -660,8 +660,8 @@ describe('core/persistence/persistence_user_manager', () => {
         expect(manager.persistence).toBe(fallback.persistence);
         expect(await manager.getCurrentUser()).toBeNull();
 
-        // AuthImpl.initializeCurrentUser calls removeCurrentUser() with no explicit sign-out flag
-        await manager.removeCurrentUser();
+        // AuthImpl.initializeCurrentUser passes skipFallbackSync when no user was loaded
+        await manager.removeCurrentUser({ skipFallbackSync: true });
         expect(fallback.store.has(fallbackSyncKey)).toBe(false);
         expect(primary.store.has(userKey)).toBe(true);
 
@@ -695,6 +695,122 @@ describe('core/persistence/persistence_user_manager', () => {
         await manager.removeCurrentUser({ skipFallbackSync: true });
         expect(primary.store.has(userKey)).toBe(true);
         expect(fallback.store.has(fallbackSyncKey)).toBe(false);
+      });
+
+      it('preserves session user on reload after fallback followed by setPersistence(session)', async () => {
+        const primary = makeBackedPersistence(PersistenceType.LOCAL, true);
+        const fallback = makeBackedPersistence(PersistenceType.LOCAL, true);
+        const session = makeBackedPersistence(PersistenceType.SESSION, false);
+        const userA = testUser(auth, 'uid-a');
+        primary.store.set(userKey, userA.toJSON());
+
+        let primaryBlocked = true;
+        primary.stub._isAvailable.mockImplementation(async () => {
+          primary.persistence._lastProbeTimedOut = primaryBlocked;
+          return !primaryBlocked;
+        });
+        primary.stub._remove.mockImplementation(async (key: string) => {
+          if (primaryBlocked) {
+            throw new Error('DB_TIMEOUT');
+          }
+          primary.store.delete(key);
+        });
+
+        const manager = await PersistenceUserManager.create(auth, [
+          primary.persistence,
+          fallback.persistence,
+          session.persistence
+        ]);
+        expect(manager.persistence).toBe(fallback.persistence);
+
+        await manager.setPersistence(session.persistence);
+        expect(manager.persistence).toBe(session.persistence);
+        expect((await manager.getCurrentUser())?.uid).toBe('uid-a');
+
+        primaryBlocked = false;
+        const reloaded = await PersistenceUserManager.create(auth, [
+          primary.persistence,
+          fallback.persistence,
+          session.persistence
+        ]);
+        expect((await reloaded.getCurrentUser())?.uid).toBe('uid-a');
+      });
+
+      it('clears fallback marker when switching back to primary while signed out and then signing in', async () => {
+        const primary = makeBackedPersistence(PersistenceType.LOCAL, true);
+        const fallback = makeBackedPersistence(PersistenceType.LOCAL, true);
+        const userA = testUser(auth, 'uid-a');
+        const userB = testUser(auth, 'uid-b');
+        primary.store.set(userKey, userA.toJSON());
+
+        let primaryBlocked = true;
+        primary.stub._isAvailable.mockImplementation(async () => {
+          primary.persistence._lastProbeTimedOut = primaryBlocked;
+          return !primaryBlocked;
+        });
+        primary.stub._remove.mockImplementation(async (key: string) => {
+          if (primaryBlocked) {
+            throw new Error('DB_TIMEOUT');
+          }
+          primary.store.delete(key);
+        });
+
+        const manager = await PersistenceUserManager.create(auth, [
+          primary.persistence,
+          fallback.persistence
+        ]);
+        await manager.removeCurrentUser();
+        await manager.setPersistence(primary.persistence);
+
+        primaryBlocked = false;
+        await manager.setCurrentUser(userB);
+        expect(fallback.store.has(fallbackSyncKey)).toBe(false);
+
+        const reloaded = await PersistenceUserManager.create(auth, [
+          primary.persistence,
+          fallback.persistence
+        ]);
+        expect((await reloaded.getCurrentUser())?.uid).toBe('uid-b');
+      });
+
+      it('does not wipe another tab on primary when signed-out fallback tab calls setPersistence', async () => {
+        const primary = makeBackedPersistence(PersistenceType.LOCAL, true);
+        const fallback = makeBackedPersistence(PersistenceType.LOCAL, true);
+        const session = makeBackedPersistence(PersistenceType.SESSION, false);
+        const userA = testUser(auth, 'uid-a');
+        const userB = testUser(auth, 'uid-b');
+        primary.store.set(userKey, userA.toJSON());
+
+        let primaryBlocked = true;
+        primary.stub._isAvailable.mockImplementation(async () => {
+          primary.persistence._lastProbeTimedOut = primaryBlocked;
+          return !primaryBlocked;
+        });
+        primary.stub._remove.mockImplementation(async (key: string) => {
+          if (primaryBlocked) {
+            throw new Error('DB_TIMEOUT');
+          }
+          primary.store.delete(key);
+        });
+
+        const tab1 = await PersistenceUserManager.create(auth, [
+          primary.persistence,
+          fallback.persistence,
+          session.persistence
+        ]);
+        await tab1.removeCurrentUser();
+
+        primaryBlocked = false;
+        const tab2 = await PersistenceUserManager.create(auth, [
+          primary.persistence,
+          fallback.persistence,
+          session.persistence
+        ]);
+        await tab2.setCurrentUser(userB);
+        expect(fallback.store.has(fallbackSyncKey)).toBe(false);
+
+        await tab1.setPersistence(session.persistence);
+        expect((primary.store.get(userKey) as any)?.uid).toBe('uid-b');
       });
     });
   });

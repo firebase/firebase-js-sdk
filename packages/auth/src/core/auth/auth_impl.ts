@@ -308,9 +308,10 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       }
     }
 
-    // If no user in persistence, there is no current user. Set to null.
+    // If no user in persistence, there is no current user. Set to null without
+    // wiping an unreadable primary store (#10540 / #10691).
     if (!futureCurrentUser) {
-      return this.directlySetCurrentUser(null);
+      return this.directlySetCurrentUser(null, { skipFallbackSync: true });
     }
 
     if (!futureCurrentUser._redirectEventId) {
@@ -332,7 +333,7 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       if (futureCurrentUser) {
         return this.reloadAndSetCurrentUserOrClear(futureCurrentUser);
       } else {
-        return this.directlySetCurrentUser(null);
+        return this.directlySetCurrentUser(null, { skipFallbackSync: true });
       }
     }
 
@@ -431,11 +432,7 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
         AuthErrorCode.INVALID_AUTH
       );
     }
-    return this._updateCurrentUser(
-      user && user._clone(this),
-      false,
-      user === null ? { isExplicitSignOut: true } : undefined
-    );
+    return this._updateCurrentUser(user && user._clone(this));
   }
 
   async _updateCurrentUser(
@@ -482,9 +479,7 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
 
     // Prevent callbacks from being called again in _updateCurrentUser, as
     // they were already called in the first line.
-    return this._updateCurrentUser(null, /* skipBeforeStateCallbacks */ true, {
-      isExplicitSignOut: true
-    });
+    return this._updateCurrentUser(null, /* skipBeforeStateCallbacks */ true);
   }
 
   setPersistence(persistence: Persistence): Promise<void> {
