@@ -49,11 +49,7 @@ export class AIService implements AI, _FirebaseService {
       window?: Window,
       params?: OnDeviceParams
     ) => ChromeAdapter | undefined
-  ) {
-    this._auth = this._authProvider?.getImmediate({ optional: true }) || null;
-    this._appCheck =
-      this._appCheckProvider?.getImmediate({ optional: true }) || null;
-  }
+  ) {}
 
   get auth(): FirebaseAuthInternal | null {
     if (!this._auth && this._authProvider) {

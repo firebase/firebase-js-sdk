@@ -62,6 +62,7 @@ describe('AIService', () => {
   it('lazily resolves appCheck after app-check-internal is added and initialized', () => {
     const container = new ComponentContainer('test');
     const appCheckProvider = container.getProvider('app-check-internal');
+    const getImmediateSpy = vi.spyOn(appCheckProvider, 'getImmediate');
     const ai = new AIService(
       fakeApp,
       new AgentPlatformBackend(),
@@ -69,31 +70,36 @@ describe('AIService', () => {
       appCheckProvider
     );
 
+    expect(getImmediateSpy).not.toHaveBeenCalled();
     expect(ai.appCheck).toBeNull();
+    expect(getImmediateSpy).toHaveBeenCalledTimes(1);
 
     const fakeAppCheck = {
       getToken: vi.fn()
     } as unknown as FirebaseAppCheckInternal;
-    const factory = vi.fn(() => fakeAppCheck);
     container.addComponent(
       new Component(
         'app-check-internal',
-        factory,
+        () => fakeAppCheck,
         ComponentType.PUBLIC
       ).setInstantiationMode(InstantiationMode.EXPLICIT)
     );
 
     expect(ai.appCheck).toBeNull();
+    expect(getImmediateSpy).toHaveBeenCalledTimes(2);
 
     appCheckProvider.initialize();
     expect(ai.appCheck).toBe(fakeAppCheck);
+    expect(getImmediateSpy).toHaveBeenCalledTimes(3);
+    // Subsequent reads use the cached instance without calling getImmediate again.
     expect(ai.appCheck).toBe(fakeAppCheck);
-    expect(factory).toHaveBeenCalledTimes(1);
+    expect(getImmediateSpy).toHaveBeenCalledTimes(3);
   });
 
   it('lazily resolves auth after auth-internal is added and initialized', () => {
     const container = new ComponentContainer('test');
     const authProvider = container.getProvider('auth-internal');
+    const getImmediateSpy = vi.spyOn(authProvider, 'getImmediate');
     const ai = new AIService(
       fakeApp,
       new AgentPlatformBackend(),
@@ -101,25 +107,29 @@ describe('AIService', () => {
       undefined
     );
 
+    expect(getImmediateSpy).not.toHaveBeenCalled();
     expect(ai.auth).toBeNull();
+    expect(getImmediateSpy).toHaveBeenCalledTimes(1);
 
     const fakeAuth = {
       getToken: vi.fn()
     } as unknown as FirebaseAuthInternal;
-    const factory = vi.fn(() => fakeAuth);
     container.addComponent(
       new Component(
         'auth-internal',
-        factory,
+        () => fakeAuth,
         ComponentType.PRIVATE
       ).setInstantiationMode(InstantiationMode.EXPLICIT)
     );
 
     expect(ai.auth).toBeNull();
+    expect(getImmediateSpy).toHaveBeenCalledTimes(2);
 
     authProvider.initialize();
     expect(ai.auth).toBe(fakeAuth);
+    expect(getImmediateSpy).toHaveBeenCalledTimes(3);
+    // Subsequent reads use the cached instance without calling getImmediate again.
     expect(ai.auth).toBe(fakeAuth);
-    expect(factory).toHaveBeenCalledTimes(1);
+    expect(getImmediateSpy).toHaveBeenCalledTimes(3);
   });
 });
