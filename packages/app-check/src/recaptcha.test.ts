@@ -113,6 +113,25 @@ describe('recaptcha', () => {
         'fake_widget_1'
       );
     });
+
+    it('falls back to documentElement when document.body is null', async () => {
+      const divId = `fire_app_check_${app.name}`;
+      document.getElementById(divId)?.remove();
+      const bodySpy = vi
+        .spyOn(document, 'body', 'get')
+        .mockReturnValue(null as unknown as HTMLElement);
+      self.grecaptcha = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+
+      try {
+        await initializeV3(app, FAKE_SITE_KEY);
+      } finally {
+        bodySpy.mockRestore();
+      }
+
+      const createdDiv = document.getElementById(divId);
+      expect(createdDiv?.parentElement).toBe(document.documentElement);
+      createdDiv?.remove();
+    });
   });
 
   describe('initialize() - Enterprise', () => {
@@ -170,6 +189,25 @@ describe('recaptcha', () => {
       expect(getStateReference(app).reCAPTCHAState?.widgetId).toBe(
         'fake_widget_1'
       );
+    });
+
+    it('falls back to documentElement when document.body is null', async () => {
+      const divId = `fire_app_check_${app.name}`;
+      document.getElementById(divId)?.remove();
+      const bodySpy = vi
+        .spyOn(document, 'body', 'get')
+        .mockReturnValue(null as unknown as HTMLElement);
+      self.grecaptcha = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+
+      try {
+        await initializeEnterprise(app, FAKE_SITE_KEY);
+      } finally {
+        bodySpy.mockRestore();
+      }
+
+      const createdDiv = document.getElementById(divId);
+      expect(createdDiv?.parentElement).toBe(document.documentElement);
+      createdDiv?.remove();
     });
   });
 

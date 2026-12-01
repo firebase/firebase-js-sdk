@@ -129,7 +129,7 @@ function makeDiv(app: FirebaseApp): string {
     invisibleDiv.id = divId;
     invisibleDiv.style.display = 'none';
 
-    document.body.appendChild(invisibleDiv);
+    (document.body || document.documentElement).appendChild(invisibleDiv);
   }
   return divId;
 }
