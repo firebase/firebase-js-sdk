@@ -90,23 +90,25 @@ describe('proactive refresh', () => {
   });
 
   it('does not retry and stop refreshing on non-retriable errors', async () => {
+    vi.useFakeTimers();
     const waitTime = 10;
-    const retryCheck = new Deferred();
+    const operation = vi.fn(() => Promise.reject('non-retriable'));
     const refresher = new Refresher(
-      () => Promise.reject('non-retriable'),
-      error => {
-        retryCheck.resolve();
-        return (error as string).includes('Error but retriable');
-      },
+      operation,
+      error => (error as string).includes('Error but retriable'),
       () => waitTime,
       1,
       100
     );
 
     refresher.start();
-
-    await retryCheck.promise;
+    await vi.advanceTimersByTimeAsync(waitTime);
     expect(refresher.isRunning()).toBe(false);
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(refresher.isRunning()).toBe(false);
+    expect(operation).toHaveBeenCalledTimes(1);
   });
 
   it('backs off exponentially when retrying', async () => {
