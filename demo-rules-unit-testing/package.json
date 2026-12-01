@@ -1,0 +1,18 @@
+{
+  "name": "demo-rules-unit-testing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "mocha test/rules.test.mjs",
+    "test:emulators": "firebase --project=demo-rules-unit-testing emulators:exec 'yarn test'"
+  },
+  "dependencies": {
+    "@firebase/rules-unit-testing": "file:../packages/rules-unit-testing",
+    "firebase": "^13.0.0"
+  },
+  "devDependencies": {
+    "chai": "^4.3.10",
+    "mocha": "^10.8.2"
+  }
+}
