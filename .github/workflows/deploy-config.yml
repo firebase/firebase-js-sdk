@@ -30,7 +30,7 @@ jobs:
   test:
     name: Deploy Firebase Project Rules and Functions
     runs-on: ubuntu-latest
-    if: (github.actor != 'dependabot[bot]')
+    if: (github.actor != 'dependabot[bot]') && github.server_url == 'https://github.com'
 
     steps:
     - name: Checkout Repo
