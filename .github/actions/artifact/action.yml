@@ -1,5 +1,5 @@
-name: Dual-Host Artifact Upload/Download
-description: Uses upload-artifact@v7 / download-artifact@v8 on github.com and v3 on GitHub Enterprise Server.
+name: Enterprise Artifact Upload/Download
+description: Uses upload-artifact@v3 / download-artifact@v3 on GitHub Enterprise Server instances that do not support v4+.
 
 inputs:
   mode:
@@ -19,14 +19,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Upload artifact (github.com)
-      if: ${{ inputs.mode == 'upload' && github.server_url == 'https://github.com' }}
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # ratchet:actions/upload-artifact@v7
-      with:
-        name: ${{ inputs.name }}
-        path: ${{ inputs.path }}
-        retention-days: ${{ inputs.retention-days }}
-
     - name: Upload artifact (enterprise / self-hosted)
       if: ${{ inputs.mode == 'upload' && github.server_url != 'https://github.com' }}
       uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # ratchet:actions/upload-artifact@v3
@@ -34,13 +26,6 @@ runs:
         name: ${{ inputs.name }}
         path: ${{ inputs.path }}
         retention-days: ${{ inputs.retention-days }}
-
-    - name: Download artifact (github.com)
-      if: ${{ inputs.mode == 'download' && github.server_url == 'https://github.com' }}
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}
-        path: ${{ inputs.path }}
 
     - name: Download artifact (enterprise / self-hosted)
       if: ${{ inputs.mode == 'download' && github.server_url != 'https://github.com' }}

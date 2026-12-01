@@ -72,7 +72,14 @@ jobs:
           set -o pipefail
           tar --exclude=.git -cf - . | zstd -T0 -q -f -o "${{ runner.temp }}/build.tar.zst"
       - name: Upload build archive
-        if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' && github.server_url == 'https://github.com' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # ratchet:actions/upload-artifact@v7
+        with:
+          name: build.tar.zst
+          path: ${{ runner.temp }}/build.tar.zst
+          retention-days: ${{ env.artifactRetentionDays }}
+      - name: Upload build archive (enterprise / self-hosted)
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' && github.server_url != 'https://github.com' }}
         uses: ./.github/actions/artifact
         with:
           mode: upload
@@ -92,16 +99,25 @@ jobs:
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
-      - name: Download build archive (self-hosted)
+      - name: Checkout artifact action (enterprise / self-hosted)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
         with:
+          path: _ci_actions
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download build archive (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./_ci_actions/.github/actions/artifact
+        with:
+          mode: download
           name: build.tar.zst
           path: ${{ runner.temp }}
       - name: Unzip build artifact
         run: |
           set -o pipefail
           if [ "${{ github.server_url }}" != "https://github.com" ]; then
+            rm -rf _ci_actions
             command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
           fi
           zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
@@ -131,16 +147,25 @@ jobs:
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
-      - name: Download build archive (self-hosted)
+      - name: Checkout artifact action (enterprise / self-hosted)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
         with:
+          path: _ci_actions
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download build archive (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./_ci_actions/.github/actions/artifact
+        with:
+          mode: download
           name: build.tar.zst
           path: ${{ runner.temp }}
       - name: Unzip build artifact
         run: |
           set -o pipefail
           if [ "${{ github.server_url }}" != "https://github.com" ]; then
+            rm -rf _ci_actions
             command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
           fi
           zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
@@ -204,16 +229,25 @@ jobs:
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
-      - name: Download build archive (self-hosted)
+      - name: Checkout artifact action (enterprise / self-hosted)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
         with:
+          path: _ci_actions
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download build archive (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./_ci_actions/.github/actions/artifact
+        with:
+          mode: download
           name: build.tar.zst
           path: ${{ runner.temp }}
       - name: Unzip build artifact
         run: |
           set -o pipefail
           if [ "${{ github.server_url }}" != "https://github.com" ]; then
+            rm -rf _ci_actions
             command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
           fi
           zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
@@ -245,16 +279,25 @@ jobs:
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
-      - name: Download build archive (self-hosted)
+      - name: Checkout artifact action (enterprise / self-hosted)
         if: ${{ github.server_url != 'https://github.com' }}
-        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
         with:
+          path: _ci_actions
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download build archive (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./_ci_actions/.github/actions/artifact
+        with:
+          mode: download
           name: build.tar.zst
           path: ${{ runner.temp }}
       - name: Unzip build artifact
         run: |
           set -o pipefail
           if [ "${{ github.server_url }}" != "https://github.com" ]; then
+            rm -rf _ci_actions
             command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
           fi
           zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -

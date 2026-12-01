@@ -12,10 +12,7 @@
     {
       "description": "Keep v3 artifact fallback for GitHub Enterprise Server compatibility",
       "matchManagers": ["github-actions"],
-      "matchFileNames": [
-        ".github/actions/artifact/action.yml",
-        ".github/workflows/test-changed-firestore.yml"
-      ],
+      "matchFileNames": [".github/actions/artifact/action.yml"],
       "matchPackageNames": [
         "actions/upload-artifact",
         "actions/download-artifact"
