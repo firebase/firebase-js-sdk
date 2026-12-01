@@ -15,8 +15,6 @@
  * limitations under the License.
  */
 
-import { Deferred } from '@firebase/util';
-
 /**
  * Port from auth proactiverefresh.js
  *
@@ -24,7 +22,6 @@ import { Deferred } from '@firebase/util';
 // TODO: move it to @firebase/util?
 // TODO: allow to config whether refresh should happen in the background
 export class Refresher {
-  private pending: Deferred<unknown> | null = null;
   private nextErrorWaitInterval: number;
   private generation = 0;
   private running = false;
@@ -49,10 +46,7 @@ export class Refresher {
     this.stop();
     this.nextErrorWaitInterval = this.lowerBound;
     this.running = true;
-    const runGeneration = this.generation;
-    this.process(true, runGeneration).catch(() => {
-      /* we don't care about the result */
-    });
+    this.schedule(true, this.generation);
   }
 
   stop(): void {
@@ -61,10 +55,6 @@ export class Refresher {
     if (this.timeoutId !== null) {
       clearTimeout(this.timeoutId);
       this.timeoutId = null;
-    }
-    if (this.pending) {
-      this.pending.reject('cancelled');
-      this.pending = null;
     }
   }
 
@@ -76,60 +66,33 @@ export class Refresher {
     return this.running && runGeneration === this.generation;
   }
 
-  private sleep(ms: number): Promise<void> {
-    return new Promise<void>(resolve => {
-      this.timeoutId = setTimeout(() => {
-        this.timeoutId = null;
-        resolve();
-      }, ms);
-    });
-  }
-
-  private async process(
-    hasSucceeded: boolean,
-    runGeneration: number
-  ): Promise<void> {
+  private schedule(hasSucceeded: boolean, runGeneration: number): void {
     if (!this.isCurrentRun(runGeneration)) {
       return;
     }
-    const pending = new Deferred<unknown>();
-    pending.promise.catch(_e => {
-      /* ignore */
-    });
-    this.pending = pending;
-
-    try {
-      const waitDuration = this.getNextRun(hasSucceeded);
-      if (!this.isCurrentRun(runGeneration)) {
-        return;
-      }
-      await Promise.race([this.sleep(waitDuration), pending.promise]);
-      if (!this.isCurrentRun(runGeneration)) {
-        return;
-      }
-
-      await Promise.race([this.operation(), pending.promise]);
-      if (!this.isCurrentRun(runGeneration)) {
-        return;
-      }
-
-      this.process(true, runGeneration).catch(() => {
-        /* we don't care about the result */
-      });
-    } catch (error) {
-      if (!this.isCurrentRun(runGeneration)) {
-        return;
-      }
-      if (this.retryPolicy(error) && this.isCurrentRun(runGeneration)) {
-        this.process(false, runGeneration).catch(() => {
-          /* we don't care about the result */
-        });
-      } else if (runGeneration === this.generation) {
-        this.stop();
-      }
-    } finally {
-      pending.resolve();
+    const waitDuration = this.getNextRun(hasSucceeded);
+    if (!this.isCurrentRun(runGeneration)) {
+      return;
     }
+    this.timeoutId = setTimeout(async () => {
+      this.timeoutId = null;
+      if (!this.isCurrentRun(runGeneration)) {
+        return;
+      }
+      try {
+        await this.operation();
+        this.schedule(true, runGeneration);
+      } catch (error) {
+        if (!this.isCurrentRun(runGeneration)) {
+          return;
+        }
+        if (this.retryPolicy(error)) {
+          this.schedule(false, runGeneration);
+        } else if (runGeneration === this.generation) {
+          this.stop();
+        }
+      }
+    }, waitDuration);
   }
 
   private getNextRun(hasSucceeded: boolean): number {

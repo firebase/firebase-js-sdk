@@ -157,7 +157,11 @@ export async function getToken(
   const recaptcha = await reCAPTCHAState.initialized.promise;
   throwIfGivenUp(signal);
 
-  return new Promise((resolve, reject) => {
+  const stateBefore = getStateReference(app).reCAPTCHAState!;
+  const successCountBefore = stateBefore.successCount ?? 0;
+  const errorCountBefore = stateBefore.errorCount ?? 0;
+
+  const token = await new Promise<string>((resolve, reject) => {
     // Updated after initialization is complete.
     const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
     recaptcha.ready(() => {
@@ -165,14 +169,44 @@ export async function getToken(
         reject(exchangeTimeoutError());
         return;
       }
-      resolve(
-        // widgetId is guaranteed to be available if reCAPTCHAState.initialized.promise resolved.
-        recaptcha.execute(reCAPTCHAState.widgetId!, {
+      // widgetId is guaranteed to be available if reCAPTCHAState.initialized.promise resolved.
+      recaptcha
+        .execute(reCAPTCHAState.widgetId!, {
           action: 'fire_app_check'
         })
-      );
+        .then(resolve, _e => {
+          // grecaptcha.execute() rejects with null, which is not very descriptive.
+          reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
+        });
     });
   });
+
+  /**
+   * `grecaptcha.render()` only exposes widget-wide `callback` and
+   * `error-callback` handlers rather than per-call status, and an `execute()`
+   * call has three possible outcomes inside the reCAPTCHA client:
+   * 1. Attestation succeeds: `callback` fires (`successCount` increases) and
+   *    `execute()` resolves with a valid token.
+   * 2. Network/iframe error: `error-callback` fires (`errorCount` increases).
+   * 3. Silent client-side failure ("no response" from callbacks, e.g. in a
+   *    throttled background tab): neither `callback` nor `error-callback`
+   *    fires (`successCount` and `errorCount` stay unchanged), yet `execute()`
+   *    still resolves with a client-generated error token.
+   *
+   * Tracking both counters is necessary to detect case (3) ("no response" from
+   * either callback) after an earlier success without a shared boolean getting
+   * clobbered by concurrent `getToken()` / `getLimitedUseToken()` calls, while
+   * also rejecting case (2) if an overlapping call's `callback` fired.
+   */
+  const stateAfter = getStateReference(app).reCAPTCHAState;
+  if (
+    (stateAfter?.successCount ?? 0) <= successCountBefore ||
+    (stateAfter?.errorCount ?? 0) !== errorCountBefore
+  ) {
+    throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
+  }
+
+  return token;
 }
 
 /**

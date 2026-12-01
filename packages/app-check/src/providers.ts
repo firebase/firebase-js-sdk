@@ -35,7 +35,6 @@ import {
   initializeV3 as initializeRecaptchaV3,
   initializeEnterprise as initializeRecaptchaEnterprise
 } from './recaptcha';
-import { getStateReference } from './state';
 import { AppCheckProvider, AppCheckTokenInternal, ThrottleData } from './types';
 import { getDurationString, throwIfGivenUp } from './util';
 
@@ -71,10 +70,7 @@ export class ReCaptchaV3Provider implements AppCheckProvider {
 
     // Top-level `getToken()` has already checked that App Check is initialized
     // and therefore this._app and this._heartbeatServiceProvider are available.
-    const attestedClaimsToken = await getAttestedClaimsToken(
-      this._app!,
-      signal
-    );
+    const attestedClaimsToken = await getReCAPTCHAToken(this._app!, signal);
     throwIfGivenUp(signal);
     let result;
     try {
@@ -171,10 +167,7 @@ export class ReCaptchaEnterpriseProvider implements AppCheckProvider {
     throwIfThrottled(this._throttleData);
     // Top-level `getToken()` has already checked that App Check is initialized
     // and therefore this._app and this._heartbeatServiceProvider are available.
-    const attestedClaimsToken = await getAttestedClaimsToken(
-      this._app!,
-      signal
-    );
+    const attestedClaimsToken = await getReCAPTCHAToken(this._app!, signal);
     throwIfGivenUp(signal);
     let result;
     try {
@@ -290,32 +283,6 @@ export class CustomProvider implements AppCheckProvider {
       return false;
     }
   }
-}
-
-async function getAttestedClaimsToken(
-  app: FirebaseApp,
-  signal?: AbortSignal
-): Promise<string> {
-  const stateBefore = getStateReference(app).reCAPTCHAState;
-  const successCountBefore = stateBefore?.successCount ?? 0;
-  const errorCountBefore = stateBefore?.errorCount ?? 0;
-  const attestedClaimsToken = await getReCAPTCHAToken(app, signal).catch(_e => {
-    // reCaptcha.execute() throws null which is not very descriptive.
-    throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-  });
-  // Check that the recaptcha widget fired its success `callback` and did not
-  // fire `error-callback` during this execution. Comparing per-call counters
-  // keeps concurrent getToken() and getLimitedUseToken() calls independent and
-  // rejects executions that return an error token without invoking either
-  // callback after an earlier success.
-  const reCAPTCHAState = getStateReference(app).reCAPTCHAState;
-  if (
-    (reCAPTCHAState?.successCount ?? 0) <= successCountBefore ||
-    (reCAPTCHAState?.errorCount ?? 0) !== errorCountBefore
-  ) {
-    throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-  }
-  return attestedClaimsToken;
 }
 
 /**

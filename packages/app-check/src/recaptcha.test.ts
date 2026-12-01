@@ -182,9 +182,7 @@ describe('recaptcha', () => {
 
     it('calls recaptcha.execute with correct widgetId', async () => {
       const grecaptchaFake = getFakeGreCAPTCHA();
-      const executeStub = vi
-        .spyOn(grecaptchaFake, 'execute')
-        .mockResolvedValue('fake-recaptcha-token');
+      const executeStub = vi.spyOn(grecaptchaFake, 'execute');
       self.grecaptcha = grecaptchaFake as GreCAPTCHATopLevel;
       initializeAppCheck(app, {
         provider: new ReCaptchaV3Provider(FAKE_SITE_KEY)
@@ -198,25 +196,20 @@ describe('recaptcha', () => {
 
     it('resolves with token returned by recaptcha.execute', async () => {
       const grecaptchaFake = getFakeGreCAPTCHA();
-      vi.spyOn(grecaptchaFake, 'execute').mockResolvedValue(
-        'fake-recaptcha-token'
-      );
       self.grecaptcha = grecaptchaFake as GreCAPTCHATopLevel;
       initializeAppCheck(app, {
         provider: new ReCaptchaV3Provider(FAKE_SITE_KEY)
       });
       const token = await getToken(app);
 
-      expect(token).toBe('fake-recaptcha-token');
+      expect(token).toBe('fake_recaptcha_token');
     });
   });
 
   describe('getToken() - Enterprise', () => {
     it('calls recaptcha.execute with correct widgetId', async () => {
       const grecaptchaFake = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
-      const executeStub = vi
-        .spyOn(grecaptchaFake.enterprise, 'execute')
-        .mockResolvedValue('fake-recaptcha-token');
+      const executeStub = vi.spyOn(grecaptchaFake.enterprise, 'execute');
       self.grecaptcha = grecaptchaFake;
       initializeAppCheck(app, {
         provider: new ReCaptchaEnterpriseProvider(FAKE_SITE_KEY)
@@ -230,16 +223,13 @@ describe('recaptcha', () => {
 
     it('resolves with token returned by recaptcha.execute', async () => {
       const grecaptchaFake = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
-      vi.spyOn(grecaptchaFake.enterprise, 'execute').mockResolvedValue(
-        'fake-recaptcha-token'
-      );
       self.grecaptcha = grecaptchaFake;
       initializeAppCheck(app, {
         provider: new ReCaptchaEnterpriseProvider(FAKE_SITE_KEY)
       });
       const token = await getToken(app);
 
-      expect(token).toBe('fake-recaptcha-token');
+      expect(token).toBe('fake_recaptcha_token');
     });
   });
 

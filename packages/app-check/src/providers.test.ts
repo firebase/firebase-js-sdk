@@ -15,17 +15,11 @@
  * limitations under the License.
  */
 
-import type { MockInstance } from 'vitest';
 import { getFakeGreCAPTCHA, getFullApp } from '../test/util';
 import { Deferred, FirebaseError } from '@firebase/util';
 import { AppCheckError } from './errors';
 import { AppCheckTokenInternal } from './types';
-import {
-  clearState,
-  DEFAULT_STATE,
-  getStateReference,
-  setInitialState
-} from './state';
+import { clearState, DEFAULT_STATE, setInitialState } from './state';
 import { deleteApp, FirebaseApp } from '@firebase/app';
 
 import * as client from './client';
@@ -41,26 +35,15 @@ const fakeToken: AppCheckTokenInternal = {
   expireTimeMillis: 10
 };
 
-function stubRecaptchaSuccess(app: FirebaseApp): MockInstance {
-  return vi.spyOn(recaptcha, 'getToken').mockImplementation(async () => {
-    const reCAPTCHAState = getStateReference(app).reCAPTCHAState;
-    if (reCAPTCHAState) {
-      reCAPTCHAState.successCount = (reCAPTCHAState.successCount ?? 0) + 1;
-    }
-    return 'fake-recaptcha-token';
-  });
-}
-
 describe('ReCaptchaV3Provider', () => {
   let app: FirebaseApp;
-  let attestationSpy: MockInstance;
 
   beforeEach(() => {
     vi.useFakeTimers({ now: 0 });
     app = getFullApp();
     setInitialState(app, { ...DEFAULT_STATE });
     self.grecaptcha = getFakeGreCAPTCHA() as any;
-    attestationSpy = stubRecaptchaSuccess(app);
+    vi.spyOn(recaptcha, 'getToken').mockResolvedValue('fake-recaptcha-token');
   });
 
   afterEach(() => {
@@ -168,6 +151,9 @@ describe('ReCaptchaV3Provider', () => {
 
   it('getToken() passes the signal to the attestation and the exchange', async () => {
     const provider = new ReCaptchaV3Provider('fake-site-key');
+    const attestationSpy = vi
+      .spyOn(recaptcha, 'getToken')
+      .mockResolvedValue('fake-recaptcha-token');
     const exchangeTokenStub = vi
       .spyOn(client, 'exchangeToken')
       .mockResolvedValue(fakeToken);
@@ -193,8 +179,6 @@ describe('ReCaptchaV3Provider', () => {
 
     const result = provider.getToken(false, controller.signal);
     controller.abort();
-    getStateReference(app).reCAPTCHAState!.successCount =
-      (getStateReference(app).reCAPTCHAState!.successCount ?? 0) + 1;
     attestation.resolve('fake-recaptcha-token');
 
     await expect(result).rejects.toMatchObject({
@@ -258,14 +242,13 @@ describe('ReCaptchaV3Provider', () => {
 
 describe('ReCaptchaEnterpriseProvider', () => {
   let app: FirebaseApp;
-  let attestationSpy: MockInstance;
 
   beforeEach(() => {
     vi.useFakeTimers({ now: 0 });
     app = getFullApp();
     setInitialState(app, { ...DEFAULT_STATE });
     self.grecaptcha = getFakeGreCAPTCHA() as any;
-    attestationSpy = stubRecaptchaSuccess(app);
+    vi.spyOn(recaptcha, 'getToken').mockResolvedValue('fake-recaptcha-token');
   });
 
   afterEach(() => {
@@ -377,6 +360,9 @@ describe('ReCaptchaEnterpriseProvider', () => {
 
   it('getToken() passes the signal to the attestation and the exchange', async () => {
     const provider = new ReCaptchaEnterpriseProvider('fake-site-key');
+    const attestationSpy = vi
+      .spyOn(recaptcha, 'getToken')
+      .mockResolvedValue('fake-recaptcha-token');
     const exchangeTokenStub = vi
       .spyOn(client, 'exchangeToken')
       .mockResolvedValue(fakeToken);
@@ -402,8 +388,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
 
     const result = provider.getToken(false, controller.signal);
     controller.abort();
-    getStateReference(app).reCAPTCHAState!.successCount =
-      (getStateReference(app).reCAPTCHAState!.successCount ?? 0) + 1;
     attestation.resolve('fake-recaptcha-token');
 
     await expect(result).rejects.toMatchObject({

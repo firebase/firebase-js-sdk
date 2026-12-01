@@ -15,7 +15,6 @@
  * limitations under the License.
  */
 
-import type { MockInstance } from 'vitest';
 import {
   setTokenAutoRefreshEnabled,
   initializeAppCheck,
@@ -76,21 +75,6 @@ vi.mock('./internal-api', { spy: true });
 
 describe('api', () => {
   let app: FirebaseApp;
-
-  function stubGetRecaptchaToken(
-    token: string = 'fake-recaptcha-token',
-    isSuccess: boolean = true
-  ): MockInstance {
-    return vi.spyOn(recaptcha, 'getToken').mockImplementation(async () => {
-      const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
-      if (isSuccess) {
-        reCAPTCHAState.successCount = (reCAPTCHAState.successCount ?? 0) + 1;
-      } else {
-        reCAPTCHAState.errorCount = (reCAPTCHAState.errorCount ?? 0) + 1;
-      }
-      return token;
-    });
-  }
 
   beforeEach(() => {
     app = getFullApp();
@@ -475,7 +459,7 @@ describe('api', () => {
         expireTimeMillis: 123,
         issuedAtTimeMillis: 0
       };
-      stubGetRecaptchaToken(fakeRecaptchaToken);
+      vi.spyOn(recaptcha, 'getToken').mockResolvedValue(fakeRecaptchaToken);
       vi.spyOn(client, 'exchangeToken').mockResolvedValue(
         fakeRecaptchaAppCheckToken
       );
@@ -521,7 +505,7 @@ describe('api', () => {
         expireTimeMillis: 123,
         issuedAtTimeMillis: 0
       };
-      stubGetRecaptchaToken(fakeRecaptchaToken);
+      vi.spyOn(recaptcha, 'getToken').mockResolvedValue(fakeRecaptchaToken);
       vi.spyOn(client, 'exchangeToken').mockResolvedValue(
         fakeRecaptchaAppCheckToken
       );
@@ -573,7 +557,7 @@ describe('api', () => {
       expect(getStateReference(app).tokenObservers.length).toBe(0);
 
       const fakeRecaptchaToken = 'fake-recaptcha-token';
-      stubGetRecaptchaToken(fakeRecaptchaToken);
+      vi.spyOn(recaptcha, 'getToken').mockResolvedValue(fakeRecaptchaToken);
       vi.spyOn(client, 'exchangeToken').mockRejectedValue(
         new Error('exchange error')
       );

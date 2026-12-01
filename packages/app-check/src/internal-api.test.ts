@@ -88,15 +88,12 @@ describe('internal api', () => {
     token: string = fakeRecaptchaToken,
     isSuccess: boolean = true
   ): MockInstance {
-    return vi.spyOn(recaptcha, 'getToken').mockImplementation(async () => {
-      const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
-      if (isSuccess) {
-        reCAPTCHAState.successCount = (reCAPTCHAState.successCount ?? 0) + 1;
-      } else {
-        reCAPTCHAState.errorCount = (reCAPTCHAState.errorCount ?? 0) + 1;
-      }
-      return token;
-    });
+    if (!isSuccess) {
+      return vi
+        .spyOn(recaptcha, 'getToken')
+        .mockRejectedValue(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
+    }
+    return vi.spyOn(recaptcha, 'getToken').mockResolvedValue(token);
   }
 
   beforeEach(() => {
@@ -1063,8 +1060,6 @@ describe('internal api', () => {
             started.resolve();
             return new Promise(() => {});
           }
-          const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
-          reCAPTCHAState.successCount = (reCAPTCHAState.successCount ?? 0) + 1;
           return Promise.resolve(fakeRecaptchaToken);
         });
         const exchangeSpy = vi
