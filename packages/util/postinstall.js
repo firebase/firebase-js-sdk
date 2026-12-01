@@ -111,6 +111,13 @@ async function getFinalConfig(partialConfig) {
   }
 }
 
+async function writeFileIfChanged(filePath, contents) {
+  const existing = await readFile(filePath, 'utf-8').catch(() => undefined);
+  if (existing !== contents) {
+    await writeFile(filePath, contents);
+  }
+}
+
 function handleUnexpectedError(e) {
   console.warn(
     `Unexpected error encountered in @firebase/util postinstall script, ignoring \$${ENV_VARIABLE}.`
@@ -135,13 +142,13 @@ getPartialConfig()
     };
 
     await Promise.all([
-      writeFile(
+      writeFileIfChanged(
         join(__dirname, 'dist', 'postinstall.js'),
         `'use strict';
 Object.defineProperty(exports, '__esModule', { value: true });
 exports.getDefaultsFromPostinstall = () => (${JSON.stringify(defaults)});`
       ),
-      writeFile(
+      writeFileIfChanged(
         join(__dirname, 'dist', 'postinstall.mjs'),
         `const getDefaultsFromPostinstall = () => (${JSON.stringify(defaults)});
 export { getDefaultsFromPostinstall };`
