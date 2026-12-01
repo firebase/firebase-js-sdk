@@ -56,9 +56,16 @@ runs:
         java-version: ${{ inputs.java-version }}
 
     - name: Ensure zstd is installed
-      if: ${{ github.server_url != 'https://github.com' && inputs.zstd == 'true' }}
+      if: ${{ github.server_url != 'https://github.com' && inputs.zstd == 'true' && runner.os == 'Linux' }}
       shell: bash
-      run: command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+      run: |
+        if ! command -v zstd >/dev/null 2>&1; then
+          if command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq zstd
+          else
+            echo "::warning::zstd is not installed and apt-get is unavailable on this runner"
+          fi
+        fi
 
     - name: Ensure xvfb-run shim when missing
       if: ${{ github.server_url != 'https://github.com' && runner.os == 'Linux' }}
@@ -86,7 +93,11 @@ runs:
       shell: bash
       run: |
         if [ "${{ github.server_url }}" != "https://github.com" ]; then
-          npx playwright install --with-deps "${{ inputs.browser }}"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            npx playwright install --with-deps "${{ inputs.browser }}"
+          else
+            npx playwright install "${{ inputs.browser }}"
+          fi
         elif [ "${{ inputs.browser }}" != "chromium" ]; then
           npx playwright install "${{ inputs.browser }}"
         fi
