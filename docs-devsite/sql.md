@@ -14,11 +14,11 @@ PostgREST-compatible SQL client SDK (`firebase/sql`<!-- -->) for querying Postgr
 
 Application import path: install `firebase` and import from `firebase/sql` (do not import `@firebase/sql` directly in application code).
 
-Builder state machine and chain order: queries and mutations progress through five stages (the entry client and four lazy TypeScript builder interfaces): (1) [FirebaseSql](./sql.firebasesql.md#firebasesql_class)<!-- -->, the entry client exposing `sql.from(table)`<!-- -->, `sql.rpc(fn, params, options)`<!-- -->, and client-wide header setup via `sql.setHeaders(headers)` (while `sql.isMutable` is `true`<!-- -->); (2) [QueryBuilder](./sql.querybuilder.md#querybuilder_interface)<!-- -->, the SQL table verb selector (`select`<!-- -->, `insert`<!-- -->, `upsert`<!-- -->, `update`<!-- -->, `delete`<!-- -->); (3) [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface)<!-- -->, row filters (`eq`<!-- -->, `in`<!-- -->, `gte`<!-- -->, `contains`<!-- -->, `or`<!-- -->, `not`<!-- -->, and related operators); (4) [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface)<!-- -->, ordering, pagination, post-mutation `select()`<!-- -->, server preferences (`maxAffected`<!-- -->, `rollback`<!-- -->), cancellation (`abortSignal`<!-- -->), full-type narrowing (`returns`<!-- -->), and cardinality/format modifiers (`single`<!-- -->, `maybeSingle`<!-- -->, `csv`<!-- -->, `geojson`<!-- -->, `explain`<!-- -->); and (5) [Builder](./sql.builder.md#builder_interface)<!-- -->, static result-type overrides (`returns`<!-- -->, `overrideTypes`<!-- -->), `stripNulls`<!-- -->, `setHeader`<!-- -->, `retry`<!-- -->, `throwOnError`<!-- -->, and `PromiseLike` execution (`await`<!-- -->).
+Builder state machine and chain order: queries and mutations progress through five stages (the entry client and four lazy TypeScript builder interfaces): (1) [FirebaseSql](./sql.firebasesql.md#firebasesql_class)<!-- -->, the entry client exposing `sql.from(table)` and `sql.rpc(fn, params, options)` (with optional client-wide static headers configured at initialization via [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->); (2) [QueryBuilder](./sql.querybuilder.md#querybuilder_interface)<!-- -->, the SQL table verb selector (`select`<!-- -->, `insert`<!-- -->, `upsert`<!-- -->, `update`<!-- -->, `delete`<!-- -->); (3) [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface)<!-- -->, row filters (`eq`<!-- -->, `in`<!-- -->, `gte`<!-- -->, `contains`<!-- -->, `or`<!-- -->, `not`<!-- -->, and related operators); (4) [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface)<!-- -->, ordering, pagination, post-mutation `select()`<!-- -->, server preferences (`maxAffected`<!-- -->, `rollback`<!-- -->), cancellation (`abortSignal`<!-- -->), full-type narrowing (`returns`<!-- -->), and cardinality/format modifiers (`single`<!-- -->, `maybeSingle`<!-- -->, `csv`<!-- -->, `geojson`<!-- -->, `explain`<!-- -->); and (5) [Builder](./sql.builder.md#builder_interface)<!-- -->, static result-type overrides (`returns`<!-- -->, `overrideTypes`<!-- -->), `stripNulls`<!-- -->, `setHeader`<!-- -->, `retry`<!-- -->, `throwOnError`<!-- -->, and `PromiseLike` execution (`await`<!-- -->).
 
 Always apply [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface) predicates before calling `.returns()`<!-- -->, and apply all [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface) and [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface) methods before calling `.single()`<!-- -->, `.maybeSingle()`<!-- -->, `.csv()`<!-- -->, `.geojson()`<!-- -->, `.explain()`<!-- -->, or `.overrideTypes()`<!-- -->, because those methods narrow the static return type to [Builder](./sql.builder.md#builder_interface)<!-- -->. Each `await` or `.then()` sends a new HTTP request (results are never cached), so await each mutation builder at most once.
 
-Untyped defaults and type narrowing: [getSql()](./sql.md#getsql_b956f3d) and [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) do not accept `<Database>` or `<Row>` generics, and there is no `sql.schema()` method (pass `schemaName` in [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface) to [getSql()](./sql.md#getsql_b956f3d) instead). Table `select()` defaults `data` to `Array<Record<string, unknown>>`<!-- -->; `insert()`<!-- -->, `upsert()`<!-- -->, `update()`<!-- -->, and `delete()` default `data` to `null` unless `.select()` is chained; and `rpc()` defaults `data` to `unknown` (its `<Args>` generic types input parameters only). Chain `.returns<Row[]>()` (or `.single().returns<Row>()` / `.returns<T>()` on `rpc()`<!-- -->) to assign a full static TypeScript type to `data`<!-- -->, and use `.overrideTypes<PartialRow>()` when partially overriding or refining specific fields on an already-typed builder.
+Untyped defaults and type narrowing: [getSql()](./sql.md#getsql_9d41308) and [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) do not accept `<Database>` or `<Row>` generics, and there is no `sql.schema()` method (pass `schemaName` in [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface) to [getSql()](./sql.md#getsql_9d41308) instead). Table `select()` defaults `data` to `Array<Record<string, unknown>>`<!-- -->; `insert()`<!-- -->, `upsert()`<!-- -->, `update()`<!-- -->, and `delete()` default `data` to `null` unless `.select()` is chained; and `rpc()` defaults `data` to `unknown` (its `<Args>` generic types input parameters only). Chain `.returns<Row[]>()` (or `.single().returns<Row>()` / `.returns<T>()` on `rpc()`<!-- -->) to assign a full static TypeScript type to `data`<!-- -->, and use `.overrideTypes<PartialRow>()` when partially overriding or refining specific fields on an already-typed builder.
 
 Result envelope vs. throwing mode: by default, `await builder` resolves to [OperationResult](./sql.md#operationresult) (`{ success: true, data, count, error: null, status, statusText }` or `{ success: false, data: null, count: null, error: FirebaseSqlError, status, statusText }`<!-- -->) for HTTP, PostgREST, platform, and network failures (note that a `serviceConfig.schemaName` containing invalid HTTP header characters rejects with a `TypeError` when setting the profile header). Narrow via `if (!res.success)` or `const { data, error } = await ...; if (error)`<!-- -->—never narrow with `if (!data)` when `data` can legitimately be `null` (such as `.maybeSingle()`<!-- -->, `head: true`<!-- -->, or mutations without `.select()`<!-- -->). Chain [.throwOnError()](./sql.builder.md#builderthrowonerror) to reject with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) on failure and narrow the resolved envelope to [OperationSuccess](./sql.operationsuccess.md#operationsuccess_interface) (still destructure `const { data } = await query.throwOnError()`<!-- -->, as it resolves `{ data, count, status, statusText, success: true, error: null }`<!-- -->, not raw `T`<!-- -->).
 
@@ -29,9 +29,13 @@ Example conventions and reference schema: code examples across this package assu
 |  Function | Description |
 |  --- | --- |
 |  <b>function(app, ...)</b> |
-|  [getSql(app, serviceConfig)](./sql.md#getsql_38182ec) | Returns the cached or newly initialized [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client bound to the given [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) and [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->. |
+|  [getSql(app, serviceConfig)](./sql.md#getsql_3128311) | Returns the cached [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance for <code>app</code> and <code>serviceConfig</code>, or creates one with default settings (<code>{}</code>) if none exists. |
+|  [initializeSql(app, serviceConfig, settings)](./sql.md#initializesql_07e2879) | Initializes a new [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance for <code>app</code> and <code>serviceConfig</code> with the provided [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->. |
+|  <b>function(left, ...)</b> |
+|  [sqlSettingsEqual(left, right)](./sql.md#sqlsettingsequal_d95f691) | Returns <code>true</code> if <code>left</code> and <code>right</code> represent equivalent [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface) under the exact deep-equality semantics used by [initializeSql()](./sql.md#initializesql_382bb17) to decide whether to return a cached [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance. |
 |  <b>function(serviceConfig, ...)</b> |
-|  [getSql(serviceConfig)](./sql.md#getsql_b956f3d) | Returns the cached or newly initialized [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client bound to the default [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) and the specified [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->. |
+|  [getSql(serviceConfig)](./sql.md#getsql_9d41308) | Returns the cached [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance for the default [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) and <code>serviceConfig</code>, or creates one with default settings (<code>{}</code>) if none exists. |
+|  [initializeSql(serviceConfig, settings)](./sql.md#initializesql_382bb17) | Calls [initializeSql()](./sql.md#initializesql_07e2879) with the default <code>FirebaseApp</code> returned from <code>getApp()</code>, along with the given <code>serviceConfig</code> and <code>settings</code>. |
 |  <b>function(sql, ...)</b> |
 |  [terminate(sql)](./sql.md#terminate_bc2cb94) | Terminates a [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client, aborts any in-flight HTTP requests, cancels pending Auth and App Check initialization subscriptions, and evicts the instance from its <code>FirebaseApp</code> component cache. |
 
@@ -51,6 +55,7 @@ Example conventions and reference schema: code examples across this package assu
 |  [FilterOrOptions](./sql.filteroroptions.md#filteroroptions_interface) | Embedded-relation targeting options for [FilterBuilder.or()](./sql.filterbuilder.md#filterbuilderor)<!-- -->. |
 |  [FilterTextSearchOptions](./sql.filtertextsearchoptions.md#filtertextsearchoptions_interface) | Full-text search configuration and parser options for [FilterBuilder.textSearch()](./sql.filterbuilder.md#filterbuildertextsearch)<!-- -->. |
 |  [FirebaseSqlRpcOptions](./sql.firebasesqlrpcoptions.md#firebasesqlrpcoptions_interface) | HTTP method and row-counting options for [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->. |
+|  [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface) | Initialization-time settings for a [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client passed to [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->. |
 |  [InvalidMethodError](./sql.invalidmethoderror.md#invalidmethoderror_interface) | Compile-time sentinel type returned instead of a valid builder when a method is chained onto an incompatible HTTP verb (for example, calling [TransformBuilder.maxAffected()](./sql.transformbuilder.md#transformbuildermaxaffected) on a <code>select()</code> or <code>insert()</code> builder). |
 |  [OperationFailure](./sql.operationfailure.md#operationfailure_interface) | Failure response envelope resolved when awaiting a [Builder](./sql.builder.md#builder_interface) in default (<code>ThrowOnError = false</code>) mode. |
 |  [OperationResultBase](./sql.operationresultbase.md#operationresultbase_interface) | HTTP status metadata shared by both [OperationSuccess](./sql.operationsuccess.md#operationsuccess_interface) and [OperationFailure](./sql.operationfailure.md#operationfailure_interface)<!-- -->. |
@@ -62,7 +67,7 @@ Example conventions and reference schema: code examples across this package assu
 |  [QueryUpdateOptions](./sql.queryupdateoptions.md#queryupdateoptions_interface) | Execution options for [QueryBuilder.update()](./sql.querybuilder.md#querybuilderupdate)<!-- -->. |
 |  [QueryUpsertOptions](./sql.queryupsertoptions.md#queryupsertoptions_interface) | Conflict-resolution and execution options for [QueryBuilder.upsert()](./sql.querybuilder.md#querybuilderupsert)<!-- -->. |
 |  [SerializedFirebaseSqlError](./sql.serializedfirebasesqlerror.md#serializedfirebasesqlerror_interface) | Plain JSON-serializable object returned by [FirebaseSqlError.toJSON()](./sql.firebasesqlerror.md#firebasesqlerrortojson)<!-- -->. |
-|  [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface) | Connection and routing configuration for a [FirebaseSql](./sql.firebasesql.md#firebasesql_class) service client instance initialized via [getSql()](./sql.md#getsql_b956f3d)<!-- -->. |
+|  [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface) | Connection and routing configuration for a [FirebaseSql](./sql.firebasesql.md#firebasesql_class) service client instance initialized via [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->. |
 |  [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface) | Lazy PostgREST result-shaping builder supporting post-mutation projection (<code>select</code>), ordering, pagination (<code>limit</code>, <code>range</code>), server preferences (<code>maxAffected</code>, <code>rollback</code>), client fetch cancellation (<code>abortSignal</code>), and cardinality/format narrowing (<code>single</code>, <code>maybeSingle</code>, <code>csv</code>, <code>geojson</code>, <code>explain</code>). |
 |  [TransformExplainOptions](./sql.transformexplainoptions.md#transformexplainoptions_interface) | PostgreSQL <code>EXPLAIN</code> execution flags and output format options for [TransformBuilder.explain()](./sql.transformbuilder.md#transformbuilderexplain)<!-- -->. |
 |  [TransformLimitOptions](./sql.transformlimitoptions.md#transformlimitoptions_interface) | Embedded-table targeting options for [TransformBuilder.limit()](./sql.transformbuilder.md#transformbuilderlimit)<!-- -->. |
@@ -103,20 +108,20 @@ Example conventions and reference schema: code examples across this package assu
 
 ## function(app, ...)
 
-### getSql(app, serviceConfig) {:#getsql_38182ec}
+### getSql(app, serviceConfig) {:#getsql_3128311}
 
-Returns the cached or newly initialized [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client bound to the given [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) and [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->.
+Returns the cached [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance for `app` and `serviceConfig`<!-- -->, or creates one with default settings (`{}`<!-- -->) if none exists.
 
 When to use: binding to a specific `FirebaseApp` instance (including named secondary apps or `FirebaseServerApp` instances created via `initializeServerApp`<!-- -->) or maintaining explicit dependency injection of `app`<!-- -->.
 
 Preconditions: `app.options.projectId` must be a non-empty string.
 
-Behavior and side effects: synchronous, performs no network I/O, copies and freezes `serviceConfig`<!-- -->, and caches the [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance on `app` keyed by `(restUrl, schemaName)`<!-- -->. Repeated calls with the same resolved endpoint and `schemaName` return the shared cached instance, sharing its [FirebaseSql.isMutable](./sql.firebasesql.md#firebasesqlismutable) and [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders) state—if the cached instance has already been used, `isMutable` is `false`<!-- -->; use [Builder.setHeader()](./sql.builder.md#buildersetheader) for per-operation headers, or call [terminate()](./sql.md#terminate_bc2cb94) to evict the cached instance and obtain a fresh mutable client. Note that passing a scheme or path in `serviceConfig.host` does not throw and silently produces a wrong endpoint (for example, `'http://example.com'` resolves to hostname `'http'`<!-- -->).
+Behavior and side effects: synchronous, performs no network I/O, copies and freezes `serviceConfig`<!-- -->, and caches the [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance on `app` keyed by `(restUrl, schemaName)`<!-- -->. Repeated calls with the same resolved endpoint and `schemaName` return the shared cached instance (including an instance previously created via [initializeSql()](./sql.md#initializesql_07e2879)<!-- -->). When creating a new instance, it is initialized with default settings (`{}`<!-- -->); use [initializeSql()](./sql.md#initializesql_07e2879) to configure client-wide static headers at initialization time, or [Builder.setHeader()](./sql.builder.md#buildersetheader) for per-operation headers. Note that passing a scheme or path in `serviceConfig.host` does not throw and silently produces a wrong endpoint (for example, `'http://example.com'` resolves to hostname `'http'`<!-- -->).
 
 <b>Signature:</b>
 
 ```typescript
-export declare function getSql(app: FirebaseApp, serviceConfig: ServiceConfig): FirebaseSql;
+export declare function getSql(app: FirebaseApp, serviceConfig: Readonly<ServiceConfig>): FirebaseSql;
 ```
 
 #### Parameters
@@ -124,7 +129,7 @@ export declare function getSql(app: FirebaseApp, serviceConfig: ServiceConfig): 
 |  Parameter | Type | Description |
 |  --- | --- | --- |
 |  app | [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) | The [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) instance whose <code>projectId</code>, Auth, and App Check providers will be used. |
-|  serviceConfig | [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface) | Required service connection configuration (<code>serviceId</code> and <code>location</code> are mandatory). See [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->. |
+|  serviceConfig | Readonly&lt;[ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->&gt; | Required service connection configuration (<code>serviceId</code> and <code>location</code> are mandatory). See [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->. |
 
 <b>Returns:</b>
 
@@ -177,31 +182,114 @@ const analyticsSql = getSql(app, {
 
 ```
 
-## function(serviceConfig, ...)
+### initializeSql(app, serviceConfig, settings) {:#initializesql_07e2879}
 
-### getSql(serviceConfig) {:#getsql_b956f3d}
+Initializes a new [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance for `app` and `serviceConfig` with the provided [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->.
 
-Returns the cached or newly initialized [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client bound to the default [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) and the specified [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->.
-
-When to use: standard single-app setups where `initializeApp({ projectId, ... })` has already been called for the default Firebase app.
-
-Do not use in multi-app environments targeting a named secondary `FirebaseApp` (pass `app` explicitly via [getSql(app, serviceConfig)](./sql.md#getsql_38182ec)<!-- -->).
-
-Preconditions: the default `FirebaseApp` must be initialized via `initializeApp(...)` with a non-empty `options.projectId`<!-- -->.
-
-Behavior and side effects: synchronous, performs no network I/O, copies and freezes `serviceConfig`<!-- -->, and caches the resulting [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance on the default app keyed by `(restUrl, schemaName)`<!-- -->. Repeated calls with the same resolved endpoint and `schemaName` return the shared cached instance, including its [FirebaseSql.isMutable](./sql.firebasesql.md#firebasesqlismutable) and [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders) state—if the cached instance has already been used, `isMutable` is `false`<!-- -->; use [Builder.setHeader()](./sql.builder.md#buildersetheader) for per-request headers or call [terminate()](./sql.md#terminate_bc2cb94) first to obtain a fresh mutable client. Note that if `serviceConfig.host` contains a scheme or path (such as `'http://example.com'`<!-- -->), it does not throw—it resolves to the unintended hostname `'http'` and overwrites the path, so always pass a bare hostname.
+- Idempotent when called again for the same `(app, restUrl, schemaName)` with equal settings (as determined by [sqlSettingsEqual()](./sql.md#sqlsettingsequal_d95f691)<!-- -->), returning the cached instance. - Defensively copies `serviceConfig` and `settings` so mutating caller-owned objects, arrays, or `Headers` instances after initialization has no effect.
 
 <b>Signature:</b>
 
 ```typescript
-export declare function getSql(serviceConfig: ServiceConfig): FirebaseSql;
+export declare function initializeSql(app: FirebaseApp, serviceConfig: Readonly<ServiceConfig>, settings: Readonly<FirebaseSqlSettings>): FirebaseSql;
 ```
 
 #### Parameters
 
 |  Parameter | Type | Description |
 |  --- | --- | --- |
-|  serviceConfig | [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface) | Required service connection configuration (<code>serviceId</code> and <code>location</code> are mandatory). See [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->. |
+|  app | [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) | The [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) instance whose <code>projectId</code>, Auth, and App Check providers will be used. |
+|  serviceConfig | Readonly&lt;[ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->&gt; | Required service connection configuration (<code>serviceId</code> and <code>location</code> are mandatory). See [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->. |
+|  settings | Readonly&lt;[FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->&gt; | Initialization-time client settings (such as client-wide static <code>headers</code>). See [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->. |
+
+<b>Returns:</b>
+
+[FirebaseSql](./sql.firebasesql.md#firebasesql_class)
+
+The newly created or matching cached [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client instance for `app`<!-- -->.
+
+#### Exceptions
+
+`TypeError` Thrown synchronously if `serviceConfig.host` cannot be parsed as a valid URL host, or if `settings.headers` is a malformed `HeadersInit` or contains invalid HTTP header names or values rejected by the Fetch `Headers` constructor (for example, spaces in header names, CR/LF, or non-Latin-1 characters). Evaluated before checking whether an instance is already cached.
+
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if `app` is invalid, `app.options.projectId` is missing/empty, `serviceConfig` is invalid, `settings` is not an object, or any header name in `settings.headers` (trimmed, case-insensitive) matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed header. Evaluated before checking whether an instance is already cached.
+
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`already-initialized`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if an instance for the same `(app, restUrl, schemaName)` already exists with different settings (as determined by [sqlSettingsEqual()](./sql.md#sqlsettingsequal_d95f691)<!-- -->).
+
+### Example
+
+Initialize Firebase SQL with an explicit `FirebaseApp` and static headers:
+
+```ts
+import { initializeApp } from 'firebase/app';
+import { initializeSql } from 'firebase/sql';
+
+const app = initializeApp({
+  apiKey: 'YOUR_API_KEY',
+  appId: 'YOUR_APP_ID',
+  projectId: 'my-firebase-project'
+});
+
+const sql = initializeSql(
+  app,
+  { serviceId: 'events-db', location: 'us-central1' },
+  { headers: { 'x-app-locale': 'en-US' } }
+);
+
+```
+
+## function(left, ...)
+
+### sqlSettingsEqual(left, right) {:#sqlsettingsequal_d95f691}
+
+Returns `true` if `left` and `right` represent equivalent [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface) under the exact deep-equality semantics used by [initializeSql()](./sql.md#initializesql_382bb17) to decide whether to return a cached [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance.
+
+- Does \*\*not\*\* normalize `headers` via `new Headers(...)` and does \*\*not\*\* throw `TypeError` or reject protected/reserved header names. - Requires matching `headers` representations: for example, a `Headers` instance, a `[string, string][]` tuple array, and a `Record<string, string>` plain object always compare unequal to one another regardless of their contents. - Compares matching representations directly (entries for two `Headers` instances, ordered elements for two arrays, own keys and values for two plain objects), and treats `{}` and `{ headers: undefined }` as equal.
+
+<b>Signature:</b>
+
+```typescript
+export declare function sqlSettingsEqual(left: Readonly<FirebaseSqlSettings>, right: Readonly<FirebaseSqlSettings>): boolean;
+```
+
+#### Parameters
+
+|  Parameter | Type | Description |
+|  --- | --- | --- |
+|  left | Readonly&lt;[FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->&gt; | First [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface) object to compare. |
+|  right | Readonly&lt;[FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->&gt; | Second [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface) object to compare. |
+
+<b>Returns:</b>
+
+boolean
+
+`true` if `left` and `right` are equivalent under `initializeSql()` equality semantics; otherwise `false`<!-- -->.
+
+## function(serviceConfig, ...)
+
+### getSql(serviceConfig) {:#getsql_9d41308}
+
+Returns the cached [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance for the default [FirebaseApp](./app.firebaseapp.md#firebaseapp_interface) and `serviceConfig`<!-- -->, or creates one with default settings (`{}`<!-- -->) if none exists.
+
+When to use: standard single-app setups where `initializeApp({ projectId, ... })` has already been called for the default Firebase app.
+
+Do not use in multi-app environments targeting a named secondary `FirebaseApp` (pass `app` explicitly via [getSql(app, serviceConfig)](./sql.md#getsql_3128311)<!-- -->).
+
+Preconditions: the default `FirebaseApp` must be initialized via `initializeApp(...)` with a non-empty `options.projectId`<!-- -->.
+
+Behavior and side effects: synchronous, performs no network I/O, copies and freezes `serviceConfig`<!-- -->, and caches the resulting [FirebaseSql](./sql.firebasesql.md#firebasesql_class) instance on the default app keyed by `(restUrl, schemaName)`<!-- -->. Repeated calls with the same resolved endpoint and `schemaName` return the shared cached instance (including an instance previously created via [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->). When creating a new instance, it is initialized with default settings (`{}`<!-- -->); use [initializeSql()](./sql.md#initializesql_382bb17) to configure client-wide static headers at initialization time, or [Builder.setHeader()](./sql.builder.md#buildersetheader) for per-request headers. Note that if `serviceConfig.host` contains a scheme or path (such as `'http://example.com'`<!-- -->), it does not throw—it resolves to the unintended hostname `'http'` and overwrites the path, so always pass a bare hostname.
+
+<b>Signature:</b>
+
+```typescript
+export declare function getSql(serviceConfig: Readonly<ServiceConfig>): FirebaseSql;
+```
+
+#### Parameters
+
+|  Parameter | Type | Description |
+|  --- | --- | --- |
+|  serviceConfig | Readonly&lt;[ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->&gt; | Required service connection configuration (<code>serviceId</code> and <code>location</code> are mandatory). See [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->. |
 
 <b>Returns:</b>
 
@@ -253,17 +341,75 @@ const analyticsSql = getSql({
 
 ```
 
+### initializeSql(serviceConfig, settings) {:#initializesql_382bb17}
+
+Calls [initializeSql()](./sql.md#initializesql_07e2879) with the default `FirebaseApp` returned from `getApp()`<!-- -->, along with the given `serviceConfig` and `settings`<!-- -->.
+
+When to use: standard single-app setups where `initializeApp({ projectId, ... })` has already been called for the default Firebase app and you want to provide initialization-time [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface) (such as client-wide static HTTP headers).
+
+Do not use in multi-app environments targeting a named secondary `FirebaseApp` (pass `app` explicitly via [initializeSql(app, serviceConfig, settings)](./sql.md#initializesql_07e2879)<!-- -->).
+
+<b>Signature:</b>
+
+```typescript
+export declare function initializeSql(serviceConfig: Readonly<ServiceConfig>, settings: Readonly<FirebaseSqlSettings>): FirebaseSql;
+```
+
+#### Parameters
+
+|  Parameter | Type | Description |
+|  --- | --- | --- |
+|  serviceConfig | Readonly&lt;[ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->&gt; | Required service connection configuration (<code>serviceId</code> and <code>location</code> are mandatory). See [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface)<!-- -->. |
+|  settings | Readonly&lt;[FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->&gt; | Initialization-time client settings (such as client-wide static <code>headers</code>). See [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->. |
+
+<b>Returns:</b>
+
+[FirebaseSql](./sql.firebasesql.md#firebasesql_class)
+
+The newly created or matching cached [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client instance.
+
+#### Exceptions
+
+`FirebaseError` (`app/no-app`<!-- -->) Thrown when no default `FirebaseApp` has been initialized.
+
+`TypeError` Thrown synchronously if `serviceConfig.host` cannot be parsed as a valid URL host, or if `settings.headers` is a malformed `HeadersInit` or contains invalid HTTP header names or values rejected by the Fetch `Headers` constructor. Evaluated before checking whether an instance is already cached.
+
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if `serviceConfig` is invalid, `app.options.projectId` is missing/empty, `settings` is not an object, or any header name in `settings.headers` (trimmed, case-insensitive) matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed header. Evaluated before checking whether an instance is already cached.
+
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`already-initialized`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if an instance for the same `(app, restUrl, schemaName)` already exists with different settings (as determined by [sqlSettingsEqual()](./sql.md#sqlsettingsequal_d95f691)<!-- -->).
+
+### Example
+
+Initialize Firebase SQL with client-wide headers on the default app:
+
+```ts
+import { initializeApp } from 'firebase/app';
+import { initializeSql } from 'firebase/sql';
+
+initializeApp({
+  apiKey: 'YOUR_API_KEY',
+  appId: 'YOUR_APP_ID',
+  projectId: 'my-firebase-project'
+});
+
+const sql = initializeSql(
+  { serviceId: 'events-db', location: 'us-central1' },
+  { headers: { 'x-app-locale': 'en-US' } }
+);
+
+```
+
 ## function(sql, ...)
 
 ### terminate(sql) {:#terminate_bc2cb94}
 
 Terminates a [FirebaseSql](./sql.firebasesql.md#firebasesql_class) client, aborts any in-flight HTTP requests, cancels pending Auth and App Check initialization subscriptions, and evicts the instance from its `FirebaseApp` component cache.
 
-When to use: tearing down a client during test cleanup, user session isolation, or evicting a used client so a subsequent [getSql()](./sql.md#getsql_b956f3d) call creates a fresh client with [FirebaseSql.isMutable](./sql.firebasesql.md#firebasesqlismutable) equal to `true` (for example, to call [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders) again after queries have started).
+When to use: tearing down a client during test cleanup, user session isolation, or evicting a client so a subsequent [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308) call creates a fresh instance (for example, with new [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface)<!-- -->).
 
-Behavior and side effects: idempotent—calling `terminate(sql)` repeatedly on an already-terminated instance resolves immediately without side effects and will not evict a newer client created afterward via [getSql()](./sql.md#getsql_b956f3d)<!-- -->.
+Behavior and side effects: idempotent—calling `terminate(sql)` repeatedly on an already-terminated instance resolves immediately without side effects and will not evict a newer client created afterward via [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->.
 
-After termination, calling [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom)<!-- -->, [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->, or [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders) (after header syntax and protected-header validation) throws [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`not-initialized`<!-- -->, category `'sql-client'`<!-- -->) synchronously. Pre-existing builders created before `terminate(sql)` continue chaining synchronously without throwing, but awaiting them (or any request already in flight) settles with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`not-initialized`<!-- -->, category `'sql-client'`<!-- -->).
+After termination, calling [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) or [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc) throws [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`not-initialized`<!-- -->, category `'sql-client'`<!-- -->) synchronously. Pre-existing builders created before `terminate(sql)` continue chaining synchronously without throwing, but awaiting them (or any request already in flight) settles with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`not-initialized`<!-- -->, category `'sql-client'`<!-- -->).
 
 <b>Signature:</b>
 
@@ -323,9 +469,9 @@ Frozen map of canonical client and platform error code constants.
 
 Compare against `error.code` when handling `'sql-client'` and `'sql-platform'` errors.
 
-`Code.INVALID_ARGUMENT` (`'invalid-argument'`<!-- -->): missing `projectId`<!-- -->, `serviceId`<!-- -->, or `location` (in [getSql()](./sql.md#getsql_b956f3d)<!-- -->), invalid `port`<!-- -->, dot-segment resource name (`'.'` or `'..'`<!-- -->, in [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) or [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->), disallowed HTTP header (in [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders) or [Builder.setHeader()](./sql.builder.md#buildersetheader)<!-- -->), or HTTP 400 non-PostgREST gateway rejection.
+`Code.INVALID_ARGUMENT` (`'invalid-argument'`<!-- -->): missing `projectId`<!-- -->, `serviceId`<!-- -->, or `location` (in [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->), invalid `port`<!-- -->, dot-segment resource name (`'.'` or `'..'`<!-- -->, in [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) or [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->), disallowed HTTP header (in [initializeSql()](./sql.md#initializesql_382bb17) or [Builder.setHeader()](./sql.builder.md#buildersetheader)<!-- -->), or HTTP 400 non-PostgREST gateway rejection.
 
-`Code.NOT_INITIALIZED` (`'not-initialized'`<!-- -->): client method ([FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders)<!-- -->, [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom)<!-- -->, [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->) or builder operation called or settled after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()`<!-- -->.
+`Code.NOT_INITIALIZED` (`'not-initialized'`<!-- -->): client method ([FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom)<!-- -->, [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->) or builder operation called or settled after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()`<!-- -->.
 
 `Code.NOT_SUPPORTED` (`'not-supported'`<!-- -->): global `fetch` unavailable in runtime (`'sql-client'`<!-- -->), or HTTP 501 / `UNIMPLEMENTED` gateway rejection (`'sql-platform'`<!-- -->).
 
@@ -333,7 +479,7 @@ Compare against `error.code` when handling `'sql-client'` and `'sql-platform'` e
 
 `Code.OTHER` (`'other'`<!-- -->): network failure, aborted request, circular JSON request body, client-side Auth token retrieval failure (`res.status === 0`<!-- -->, `'sql-client'`<!-- -->), or unmapped `'sql-platform'` response (such as HTTP 502/504 or unparseable 2xx body).
 
-`Code.ALREADY_INITIALIZED` (`'already-initialized'`<!-- -->): thrown synchronously by [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders) (`category: 'sql-client'`<!-- -->) when called after the client has transitioned to [FirebaseSql.isMutable](./sql.firebasesql.md#firebasesqlismutable) === false (i.e., after the first [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) or [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc) call).
+`Code.ALREADY_INITIALIZED` (`'already-initialized'`<!-- -->): thrown synchronously by [initializeSql()](./sql.md#initializesql_382bb17) (`category: 'sql-client'`<!-- -->) when an instance for the same `(app, restUrl, schemaName)` has already been initialized with different [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface) (as determined by [sqlSettingsEqual()](./sql.md#sqlsettingsequal_d95f691)<!-- -->).
 
 `Code.PARTIAL_ERROR` (`'partial-error'`<!-- -->): reserved error code.
 
@@ -563,7 +709,7 @@ Origin tier discriminator identifying which layer produced a [FirebaseSqlError](
 
 [FirebaseSqlError.category](./sql.firebasesqlerror.md#firebasesqlerrorcategory) is typed as `string` at compile time, while SDK-generated errors emit one of three values.
 
-`'sql-client'`<!-- -->: local SDK validation or client-state errors (in [getSql()](./sql.md#getsql_b956f3d)<!-- -->, [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders)<!-- -->, [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom)<!-- -->, [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->, or [Builder.setHeader()](./sql.builder.md#buildersetheader)<!-- -->), missing `fetch`<!-- -->, network drop, `AbortSignal` cancellation, circular JSON body, Auth `getToken()` rejection, or terminated client (`error.status` is `undefined`<!-- -->, while [OperationFailure.status](./sql.operationresultbase.md#operationresultbasestatus) is `0`<!-- -->).
+`'sql-client'`<!-- -->: local SDK validation or client-state errors (in [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->, [getSql()](./sql.md#getsql_9d41308)<!-- -->, [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom)<!-- -->, [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->, or [Builder.setHeader()](./sql.builder.md#buildersetheader)<!-- -->), missing `fetch`<!-- -->, network drop, `AbortSignal` cancellation, circular JSON body, Auth `getToken()` rejection, or terminated client (`error.status` is `undefined`<!-- -->, while [OperationFailure.status](./sql.operationresultbase.md#operationresultbasestatus) is `0`<!-- -->).
 
 `'sql-platform'`<!-- -->: any HTTP failure response whose body is not a PostgREST error envelope—typically a Google Cloud gateway, IAM, or App Check rejection, but also proxy or gateway errors (such as HTTP 502 or 504), body-less `HEAD` failures, or `2xx` responses with unparseable JSON bodies. Do not assume the request had no effect on the server.
 

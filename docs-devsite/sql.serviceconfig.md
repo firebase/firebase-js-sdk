@@ -10,11 +10,11 @@ https://github.com/firebase/firebase-js-sdk
 {% endcomment %}
 
 # ServiceConfig interface
-Connection and routing configuration for a [FirebaseSql](./sql.firebasesql.md#firebasesql_class) service client instance initialized via [getSql()](./sql.md#getsql_b956f3d)<!-- -->.
+Connection and routing configuration for a [FirebaseSql](./sql.firebasesql.md#firebasesql_class) service client instance initialized via [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->.
 
-Passed to [getSql()](./sql.md#getsql_b956f3d)<!-- -->, which validates `serviceId`<!-- -->, `location`<!-- -->, and `port`<!-- -->, creates a shallow frozen copy, and resolves the PostgREST endpoint URL as `{http|https}://{host}[:{port}]/v1/projects/{projectId}/locations/{location}/services/{serviceId}/postgrest`<!-- -->.
+Passed to [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->, which validates `serviceId`<!-- -->, `location`<!-- -->, and `port`<!-- -->, creates a shallow frozen copy, and resolves the PostgREST endpoint URL as `{http|https}://{host}[:{port}]/v1/projects/{projectId}/locations/{location}/services/{serviceId}/postgrest`<!-- -->.
 
-Instance caching and HTTP headers: [getSql()](./sql.md#getsql_b956f3d) deduplicates instances by `(app, restUrl, schemaName)`<!-- -->. Use [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders) to configure client-wide static headers while [FirebaseSql.isMutable](./sql.firebasesql.md#firebasesqlismutable) is `true`<!-- -->, and use [Builder.setHeader()](./sql.builder.md#buildersetheader) for per-request header overrides. See [getSql()](./sql.md#getsql_b956f3d) for client initialization and error rules.
+Instance caching and HTTP headers: [initializeSql()](./sql.md#initializesql_382bb17) and [getSql()](./sql.md#getsql_9d41308) deduplicate instances by `(app, restUrl, schemaName)`<!-- -->. Use [FirebaseSqlSettings.headers](./sql.firebasesqlsettings.md#firebasesqlsettingsheaders) with [initializeSql()](./sql.md#initializesql_382bb17) to configure client-wide static headers, and use [Builder.setHeader()](./sql.builder.md#buildersetheader) for per-request header overrides. See [initializeSql()](./sql.md#initializesql_382bb17) and [getSql()](./sql.md#getsql_9d41308) for client initialization and error rules.
 
 <b>Signature:</b>
 
@@ -37,7 +37,7 @@ export interface ServiceConfig
 
 Custom endpoint hostname (without protocol or path) overriding the default Firebase SQL service host.
 
-Defaults to `'firebasedataconnect.googleapis.com'`<!-- -->. Must be a bare hostname (optionally `host:port`<!-- -->) with no scheme or path. Only values rejected by the WHATWG `URL` parser when prefixed with `https://` (such as `''`<!-- -->) cause [getSql()](./sql.md#getsql_b956f3d) to throw a `TypeError`<!-- -->; passing a scheme or path is not rejected and silently produces a wrong endpoint (for example, `'http://example.com'` resolves to hostname `'http'`<!-- -->, and any path segment is overwritten).
+Defaults to `'firebasedataconnect.googleapis.com'`<!-- -->. Must be a bare hostname (optionally `host:port`<!-- -->) with no scheme or path. Only values rejected by the WHATWG `URL` parser when prefixed with `https://` (such as `''`<!-- -->) cause [getSql()](./sql.md#getsql_9d41308) to throw a `TypeError`<!-- -->; passing a scheme or path is not rejected and silently produces a wrong endpoint (for example, `'http://example.com'` resolves to hostname `'http'`<!-- -->, and any path segment is overwritten).
 
 <b>Signature:</b>
 
@@ -49,7 +49,7 @@ host?: string | undefined;
 
 Non-empty Google Cloud region hosting the Firebase SQL service (for example, `'us-central1'`<!-- -->).
 
-Required. Passing an empty string causes [getSql()](./sql.md#getsql_b956f3d) to throw [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->). Percent-encoded when constructing the `/locations/{location}/` URL path.
+Required. Passing an empty string causes [getSql()](./sql.md#getsql_9d41308) to throw [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->). Percent-encoded when constructing the `/locations/{location}/` URL path.
 
 <b>Signature:</b>
 
@@ -61,7 +61,7 @@ location: string;
 
 Custom TCP port number appended to the resolved service endpoint URL.
 
-Defaults to `undefined`<!-- -->. When provided, must be an integer between `1` and `65535` inclusive; non-integers or out-of-range values cause [getSql()](./sql.md#getsql_b956f3d) to throw [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->).
+Defaults to `undefined`<!-- -->. When provided, must be an integer between `1` and `65535` inclusive; non-integers or out-of-range values cause [getSql()](./sql.md#getsql_9d41308) to throw [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->).
 
 <b>Signature:</b>
 
@@ -87,7 +87,7 @@ schemaName?: string | undefined;
 
 Non-empty Firebase SQL service identifier within the Firebase project (for example, `'events-db'`<!-- -->).
 
-Required. Passing an empty string causes [getSql()](./sql.md#getsql_b956f3d) to throw [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->). Percent-encoded when constructing the `/services/{serviceId}/postgrest` URL path.
+Required. Passing an empty string causes [getSql()](./sql.md#getsql_9d41308) to throw [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->). Percent-encoded when constructing the `/services/{serviceId}/postgrest` URL path.
 
 <b>Signature:</b>
 

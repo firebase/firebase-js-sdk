@@ -790,8 +790,7 @@ export function initializeSql(
 export function initializeSql(
   appOrServiceConfig: FirebaseApp | Readonly<ServiceConfig>,
   serviceConfigOrSettings:
-    | Readonly<ServiceConfig>
-    | Readonly<FirebaseSqlSettings>,
+    Readonly<ServiceConfig> | Readonly<FirebaseSqlSettings>,
   settings?: Readonly<FirebaseSqlSettings>
 ): FirebaseSql {
   let app: FirebaseApp;

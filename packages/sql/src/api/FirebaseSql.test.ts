@@ -55,8 +55,7 @@ const defaultServiceConfig: ServiceConfig = {
 
 interface FirebaseSqlWithInternals {
   _state:
-    | { name: 'active'; context: FirebaseSqlContext }
-    | { name: 'terminated' };
+    { name: 'active'; context: FirebaseSqlContext } | { name: 'terminated' };
 }
 
 describe('FirebaseSql', () => {
@@ -275,12 +274,12 @@ describe('FirebaseSql', () => {
   describe('sqlSettingsEqual()', () => {
     it('treats {} and { headers: undefined } as equal, but unequal to { headers: {} }', () => {
       expect(FirebaseSql.sqlSettingsEqual({}, {})).toBe(true);
-      expect(
-        FirebaseSql.sqlSettingsEqual({}, { headers: undefined })
-      ).toBe(true);
-      expect(
-        FirebaseSql.sqlSettingsEqual({ headers: undefined }, {})
-      ).toBe(true);
+      expect(FirebaseSql.sqlSettingsEqual({}, { headers: undefined })).toBe(
+        true
+      );
+      expect(FirebaseSql.sqlSettingsEqual({ headers: undefined }, {})).toBe(
+        true
+      );
       expect(
         FirebaseSql.sqlSettingsEqual(
           { headers: undefined },
@@ -290,9 +289,9 @@ describe('FirebaseSql', () => {
 
       expect(FirebaseSql.sqlSettingsEqual({}, { headers: {} })).toBe(false);
       expect(FirebaseSql.sqlSettingsEqual({}, { headers: [] })).toBe(false);
-      expect(
-        FirebaseSql.sqlSettingsEqual({}, { headers: new Headers() })
-      ).toBe(false);
+      expect(FirebaseSql.sqlSettingsEqual({}, { headers: new Headers() })).toBe(
+        false
+      );
     });
 
     it('requires matching headers representations regardless of contents', () => {
@@ -472,9 +471,9 @@ describe('FirebaseSql', () => {
     });
 
     it('supports both overloads (default app and explicit app) and validates app/settings arguments', async () => {
-      expect(() =>
-        FirebaseSql.initializeSql(defaultServiceConfig, {})
-      ).toThrow(/no-app/);
+      expect(() => FirebaseSql.initializeSql(defaultServiceConfig, {})).toThrow(
+        /no-app/
+      );
 
       const defaultApp = initializeApp({ projectId: 'proj-default' });
       const fromDefault = FirebaseSql.initializeSql(defaultServiceConfig, {

@@ -127,6 +127,7 @@ export class FirebaseSql {
         app: FirebaseApp;
         serviceConfig: ServiceConfig;
         instanceIdentifier: string;
+        headers: Headers;
         authProvider: Provider<FirebaseAuthInternalName>;
         appCheckProvider: Provider<AppCheckInternalComponentName>;
     });
@@ -134,7 +135,6 @@ export class FirebaseSql {
     // @internal
     _delete(): Promise<void>;
     from(table: string): QueryBuilder;
-    get isMutable(): boolean;
     readonly restUrl: string;
     rpc<Args extends object & {
         readonly [K in keyof Args]: unknown;
@@ -142,7 +142,6 @@ export class FirebaseSql {
         readonly [Symbol.iterator]?: never;
     } = Record<string, unknown>>(fn: string, params?: Args | undefined, options?: Readonly<FirebaseSqlRpcOptions> | undefined): FilterBuilder<unknown, 'RPC'>;
     readonly schemaName: string | undefined;
-    setHeaders(headers: HeadersInit): void;
 }
 
 // @public
@@ -181,10 +180,21 @@ export interface FirebaseSqlRpcOptions {
 }
 
 // @public
-export function getSql(serviceConfig: ServiceConfig): FirebaseSql;
+export interface FirebaseSqlSettings {
+    headers?: HeadersInit | undefined;
+}
 
 // @public
-export function getSql(app: FirebaseApp, serviceConfig: ServiceConfig): FirebaseSql;
+export function getSql(serviceConfig: Readonly<ServiceConfig>): FirebaseSql;
+
+// @public
+export function getSql(app: FirebaseApp, serviceConfig: Readonly<ServiceConfig>): FirebaseSql;
+
+// @public
+export function initializeSql(serviceConfig: Readonly<ServiceConfig>, settings: Readonly<FirebaseSqlSettings>): FirebaseSql;
+
+// @public
+export function initializeSql(app: FirebaseApp, serviceConfig: Readonly<ServiceConfig>, settings: Readonly<FirebaseSqlSettings>): FirebaseSql;
 
 // @public
 export interface InvalidMethodError<S extends string> {
@@ -328,6 +338,9 @@ export interface ServiceConfig {
 export type Simplify<T> = T extends object ? {
     [K in keyof T]: T[K];
 } : T;
+
+// @public
+export function sqlSettingsEqual(left: Readonly<FirebaseSqlSettings>, right: Readonly<FirebaseSqlSettings>): boolean;
 
 // @public
 export function terminate(sql: FirebaseSql): Promise<void>;
