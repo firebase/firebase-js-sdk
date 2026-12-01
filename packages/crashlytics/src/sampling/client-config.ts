@@ -22,11 +22,9 @@ import {
   CLIENT_CONFIG_FETCH_TIMEOUT_MS,
   CLIENT_CONFIG_MAX_REFRESH_INTERVAL_MS,
   CLIENT_CONFIG_MIN_REFRESH_INTERVAL_MS,
-  CLIENT_CONFIG_REUSE_WINDOW_MS,
-  TELEMETRY_CONFIG_NOT_FOUND_REASON
+  CLIENT_CONFIG_REUSE_WINDOW_MS
 } from '../constants';
 import { isPageHidden } from '../helpers';
-import { isTelemetryDebugEnabled } from './debug-override';
 
 /**
  * Operational telemetry configuration for a Firebase app, as served by the Firebase Telemetry
@@ -53,81 +51,8 @@ const DEFAULT_CLIENT_CONFIG: ClientConfig = Object.freeze({
   enabled: true
 });
 
-/**
- * Configuration used after `GetClientConfig` definitively rejects the app (see
- * {@link isDefinitiveFailure}): the backend rejects all of its telemetry, so nothing is collected.
- */
-const UNAVAILABLE_CLIENT_CONFIG: ClientConfig = Object.freeze({
-  samplingRate: 0,
-  enabled: false
-});
-
 /** Enablement state enum values as serialized by the `ClientConfig` proto. */
 const ENABLEMENT_STATE_DISABLED = 'TELEMETRY_ENABLEMENT_STATE_DISABLED';
-
-/** `@type` of a `google.rpc.ErrorInfo` entry in a Google API error response's `details`. */
-const ERROR_INFO_TYPE = 'type.googleapis.com/google.rpc.ErrorInfo';
-
-/**
- * Whether a failed `GetClientConfig` response is a definitive answer rather than a transient
- * failure. The backend rejects the app's telemetry in all of these cases, so collecting it would
- * only waste the user's bandwidth and the backend's capacity:
- * - 404: the app has no telemetry configuration (it hasn't been onboarded) or isn't active.
- * - 403: the request was denied, e.g. the API key doesn't allow the Firebase Telemetry API.
- * - 400: the request is invalid, e.g. a malformed app ID.
- *
- * Every other failure (network errors, timeouts, 429, 5xx) is treated as transient.
- */
-function isDefinitiveFailure(status: number): boolean {
-  return status === 400 || status === 403 || status === 404;
-}
-
-/** The parts of a Google API error response body (`google.rpc.Status` as JSON) the SDK reads. */
-interface ApiError {
-  message?: string;
-  reason?: string;
-}
-
-/**
- * Reads the error `message` and the `google.rpc.ErrorInfo` `reason` from a failed response's JSON
- * body. Returns an empty object if the body isn't a Google API error.
- */
-async function readApiError(response: Response): Promise<ApiError> {
-  try {
-    const body = (await response.json()) as {
-      error?: { message?: unknown; details?: unknown };
-    } | null;
-    const error = body?.error;
-    const message =
-      typeof error?.message === 'string' ? error.message : undefined;
-    const details = Array.isArray(error?.details) ? error.details : [];
-    const errorInfo = details.find(
-      (detail: unknown): detail is { reason?: unknown } =>
-        typeof detail === 'object' &&
-        detail !== null &&
-        (detail as Record<string, unknown>)['@type'] === ERROR_INFO_TYPE
-    );
-    const reason =
-      typeof errorInfo?.reason === 'string' ? errorInfo.reason : undefined;
-    return { message, reason };
-  } catch (e) {
-    return {};
-  }
-}
-
-/** Developer-facing explanation of why telemetry isn't collected after a definitive failure. */
-function unavailableMessage(status: number, apiError: ApiError): string {
-  const prefix =
-    'Firebase Crashlytics: telemetry is not collected for this app';
-  if (apiError.reason === TELEMETRY_CONFIG_NOT_FOUND_REASON) {
-    return `${prefix} because it is not set up yet. Finish onboarding the app in the Firebase console.`;
-  }
-  const detail = apiError.message ? `: ${apiError.message}` : '.';
-  if (status === 403) {
-    return `${prefix} because the client config request was denied (HTTP 403). Check that the app is active and that the API key allows the Firebase Telemetry API${detail}`;
-  }
-  return `${prefix} because the client config request failed with HTTP ${status}${detail}`;
-}
 
 /**
  * Returns `rate` if it is a valid session sampling rate in `[0.0, 1.0]`, otherwise `1.0`
@@ -211,18 +136,9 @@ function getRefreshIntervalMs(cacheControl: string | null): number {
  * server's `Cache-Control` and `Age` headers, so a fetch never returns a configuration older than
  * one cache lifetime (16 minutes by default) and repeated fetches are cheap.
  *
- * Failed fetches are handled by kind:
- * - **Definitive** (HTTP 400, 403, 404; see {@link isDefinitiveFailure}): the backend rejects the
- *   app's telemetry, e.g. because the app hasn't been onboarded, so
- *   {@link UNAVAILABLE_CLIENT_CONFIG} (collect nothing) takes effect for this page. It isn't
- *   cached: the next page load starts from the cached or default configuration and fetches again.
- *   In debug mode (see {@link isTelemetryDebugEnabled}), a console warning explains why.
- * - **Transient** (network errors, timeouts, 429, 5xx): the previous configuration stays in
- *   effect (the cached one, else the default) and telemetry continues to flow; the server
- *   re-samples it with the current rate.
- *
- * Failed fetches are not retried early, because error responses are never cached and every retry
- * would reach the backend.
+ * Fetch failures are swallowed: the
+ * previous configuration stays in effect and telemetry continues to flow. They are not retried
+ * early, because error responses are never cached and every retry would reach the backend.
  *
  * @internal
  */
@@ -352,10 +268,9 @@ export class ClientConfigStore {
   }
 
   /**
-   * Fetches `GetClientConfig` and updates the in-memory configuration: with the served
-   * configuration on success (also cached locally), or with {@link UNAVAILABLE_CLIENT_CONFIG} on a
-   * definitive failure (not cached). Resolves with the delay until the next periodic refresh, or
-   * `undefined` when the configuration can't be fetched at all. Never rejects.
+   * Fetches `GetClientConfig` and, on success, updates the in-memory configuration and the local
+   * cache. Resolves with the delay until the next periodic refresh, or `undefined` when the
+   * configuration can't be fetched at all. Never rejects.
    */
   private async _fetchAndStore(): Promise<number | undefined> {
     if (!this._canFetch()) {
@@ -380,23 +295,19 @@ export class ClientConfigStore {
             signal: abortController.signal
           })
       );
+      if (response.status === 404 || response.status === 403) {
+        // App not onboarded or inactive: the backend rejects all exports, so don't collect on
+        // this page. Not cached: the next page load fetches again.
+        diag.debug(
+          `Firebase Crashlytics: client config fetch failed with status ${response.status}, not collecting telemetry`
+        );
+        this._config = { samplingRate: 0, enabled: false };
+        return CLIENT_CONFIG_FALLBACK_REFRESH_INTERVAL_MS;
+      }
       if (!response.ok) {
-        if (isDefinitiveFailure(response.status)) {
-          this._config = UNAVAILABLE_CLIENT_CONFIG;
-          const message = unavailableMessage(
-            response.status,
-            await readApiError(response)
-          );
-          if (isTelemetryDebugEnabled()) {
-            console.warn(message);
-          } else {
-            diag.debug(message);
-          }
-        } else {
-          diag.debug(
-            `Firebase Crashlytics: client config fetch failed with status ${response.status}`
-          );
-        }
+        diag.debug(
+          `Firebase Crashlytics: client config fetch failed with status ${response.status}`
+        );
         return CLIENT_CONFIG_FALLBACK_REFRESH_INTERVAL_MS;
       }
       const body: unknown = await response.json();
