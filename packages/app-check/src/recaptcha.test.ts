@@ -623,5 +623,38 @@ describe('recaptcha', () => {
         expect(fetchSpy).toHaveBeenCalledTimes(2);
       }
     );
+
+    it.each([
+      { isEnterprise: false, asyncReady: false },
+      { isEnterprise: false, asyncReady: true },
+      { isEnterprise: true, asyncReady: false },
+      { isEnterprise: true, asyncReady: true }
+    ])(
+      'wraps synchronous execute() throws in recaptcha-error (isEnterprise=$isEnterprise, asyncReady=$asyncReady)',
+      async ({ isEnterprise, asyncReady }) => {
+        const fake = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+        const target = isEnterprise ? fake.enterprise : fake;
+        vi.spyOn(target, 'ready').mockImplementation((cb: () => void) => {
+          if (asyncReady) {
+            setTimeout(cb, 0);
+          } else {
+            cb();
+          }
+        });
+        vi.spyOn(target, 'execute').mockImplementation(() => {
+          throw new Error('Invalid reCAPTCHA client id');
+        });
+        self.grecaptcha = fake;
+
+        const provider = isEnterprise
+          ? new ReCaptchaEnterpriseProvider(FAKE_SITE_KEY)
+          : new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        initializeAppCheck(app, { provider });
+
+        await expect(provider.getToken()).rejects.toMatchObject({
+          code: 'appCheck/recaptcha-error'
+        });
+      }
+    );
   });
 });
