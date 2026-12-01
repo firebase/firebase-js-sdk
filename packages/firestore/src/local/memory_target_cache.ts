@@ -57,8 +57,6 @@ export class MemoryTargetCache implements TargetCache {
    */
   private references = new ReferenceSet();
 
-  private targetCount = 0;
-
   private targetIdGenerator = TargetIdGenerator.forTargetCache();
 
   constructor(private readonly persistence: Persistence) {}
@@ -125,7 +123,6 @@ export class MemoryTargetCache implements TargetCache {
       'Adding a target that already exists'
     );
     this.saveTargetData(targetData);
-    this.targetCount += 1;
     return PersistencePromise.resolve();
   }
 
@@ -145,14 +142,16 @@ export class MemoryTargetCache implements TargetCache {
     transaction: PersistenceTransaction,
     targetData: TargetData
   ): PersistencePromise<void> {
-    debugAssert(this.targetCount > 0, 'Removing a target from an empty cache');
+    debugAssert(
+      this.targets.size() > 0,
+      'Removing a target from an empty cache'
+    );
     debugAssert(
       this.targets.has(targetData.target),
       'Removing a nonexistent target from the cache'
     );
     this.targets.delete(targetData.target);
     this.references.removeReferencesForId(targetData.targetId);
-    this.targetCount -= 1;
     return PersistencePromise.resolve();
   }
 
@@ -179,7 +178,7 @@ export class MemoryTargetCache implements TargetCache {
   getTargetCount(
     transaction: PersistenceTransaction
   ): PersistencePromise<number> {
-    return PersistencePromise.resolve(this.targetCount);
+    return PersistencePromise.resolve(this.targets.size());
   }
 
   getTargetData(

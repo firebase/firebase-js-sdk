@@ -215,11 +215,11 @@ export function memoryEagerGarbageCollector(): MemoryEagerGarbageCollector {
 /**
  * Creates an instance of `MemoryLruGarbageCollector`. This is also the
  * default garbage collector for `MemoryLocalCache` unless it is explicitly
- * specified otherwise.<br/>
- * A target size can be specified as part of the setting parameter. The
- * collector will start deleting documents once the cache size exceeds
- * the given size, or can be set to `CACHE_SIZE_UNLIMITED` to disable
- * garbage collection. The default cache size is 40MB (40 * 1024 * 1024 bytes).
+ * specified otherwise. A target size can be specified as part of the setting
+ * parameter. The collector will start deleting documents once the cache size
+ * exceeds the given size. Set `cacheSizeBytes` to `CACHE_SIZE_UNLIMITED` to
+ * disable garbage collection. The default cache size is 40MB (40 * 1024 *
+ * 1024 bytes).
  */
 export function memoryLruGarbageCollector(settings?: {
   cacheSizeBytes?: number;

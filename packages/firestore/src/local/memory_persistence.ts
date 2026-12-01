@@ -443,10 +443,15 @@ export class MemoryLruDelegate implements ReferenceDelegate, LruDelegate {
     txn: PersistenceTransaction,
     upperBound: ListenSequenceNumber
   ): PersistencePromise<number> {
+    if (upperBound === ListenSequence.INVALID) {
+      return PersistencePromise.resolve(0);
+    }
     let count = 0;
     const cache = this.persistence.getRemoteDocumentCache();
     const changeBuffer = cache.newChangeBuffer();
+    const visitedKeys = new Set<string>();
     const p = cache.forEachDocumentKey(txn, key => {
+      visitedKeys.add(encodeResourcePath(key.path));
       return this.isPinned(txn, key, upperBound).next(isPinned => {
         if (!isPinned) {
           count++;
@@ -461,8 +466,14 @@ export class MemoryLruDelegate implements ReferenceDelegate, LruDelegate {
         PersistencePromise.forEach(
           this.orphanedSequenceNumbers,
           (key, sequenceNumber) => {
-            if (sequenceNumber <= upperBound) {
-              return this.isPinned(txn, key, upperBound).next(isPinned => {
+            if (
+              sequenceNumber <= upperBound &&
+              !visitedKeys.has(encodeResourcePath(key.path))
+            ) {
+              return PersistencePromise.or([
+                () => this.persistence.mutationQueuesContainKey(txn, key),
+                () => this.persistence.getTargetCache().containsKey(txn, key)
+              ]).next(isPinned => {
                 if (!isPinned) {
                   keysToDelete.push(key);
                 }

@@ -199,7 +199,7 @@ class LruGarbageCollectorImpl implements LruGarbageCollector {
     txn: PersistenceTransaction,
     n: number
   ): PersistencePromise<ListenSequenceNumber> {
-    if (n === 0) {
+    if (n <= 0) {
       return PersistencePromise.resolve(ListenSequence.INVALID);
     }
 
@@ -286,47 +286,60 @@ class LruGarbageCollectorImpl implements LruGarbageCollector {
         }
         countedTargetsTs = Date.now();
 
+        if (sequenceNumbersToCollect <= 0) {
+          return PersistencePromise.resolve(ListenSequence.INVALID);
+        }
+
         return this.nthSequenceNumber(txn, sequenceNumbersToCollect);
       })
       .next(upperBound => {
         upperBoundSequenceNumber = upperBound;
         foundUpperBoundTs = Date.now();
 
+        if (upperBoundSequenceNumber === ListenSequence.INVALID) {
+          return PersistencePromise.resolve<LruResults>({
+            didRun: true,
+            sequenceNumbersCollected: 0,
+            targetsRemoved: 0,
+            documentsRemoved: 0
+          });
+        }
+
         return this.removeTargets(
           txn,
           upperBoundSequenceNumber,
           activeTargetIds
-        );
-      })
-      .next(numTargetsRemoved => {
-        targetsRemoved = numTargetsRemoved;
-        removedTargetsTs = Date.now();
+        )
+          .next(numTargetsRemoved => {
+            targetsRemoved = numTargetsRemoved;
+            removedTargetsTs = Date.now();
 
-        return this.removeOrphanedDocuments(txn, upperBoundSequenceNumber);
-      })
-      .next(documentsRemoved => {
-        removedDocumentsTs = Date.now();
+            return this.removeOrphanedDocuments(txn, upperBoundSequenceNumber);
+          })
+          .next(documentsRemoved => {
+            removedDocumentsTs = Date.now();
 
-        if (getLogLevel() <= LogLevel.DEBUG) {
-          const desc =
-            'LRU Garbage Collection\n' +
-            `\tCounted targets in ${countedTargetsTs - startTs}ms\n` +
-            `\tDetermined least recently used ${sequenceNumbersToCollect} in ` +
-            `${foundUpperBoundTs - countedTargetsTs}ms\n` +
-            `\tRemoved ${targetsRemoved} targets in ` +
-            `${removedTargetsTs - foundUpperBoundTs}ms\n` +
-            `\tRemoved ${documentsRemoved} documents in ` +
-            `${removedDocumentsTs - removedTargetsTs}ms\n` +
-            `Total Duration: ${removedDocumentsTs - startTs}ms`;
-          logDebug('LruGarbageCollector', desc);
-        }
+            if (getLogLevel() <= LogLevel.DEBUG) {
+              const desc =
+                'LRU Garbage Collection\n' +
+                `\tCounted targets in ${countedTargetsTs - startTs}ms\n` +
+                `\tDetermined least recently used ${sequenceNumbersToCollect} in ` +
+                `${foundUpperBoundTs - countedTargetsTs}ms\n` +
+                `\tRemoved ${targetsRemoved} targets in ` +
+                `${removedTargetsTs - foundUpperBoundTs}ms\n` +
+                `\tRemoved ${documentsRemoved} documents in ` +
+                `${removedDocumentsTs - removedTargetsTs}ms\n` +
+                `Total Duration: ${removedDocumentsTs - startTs}ms`;
+              logDebug('LruGarbageCollector', desc);
+            }
 
-        return PersistencePromise.resolve<LruResults>({
-          didRun: true,
-          sequenceNumbersCollected: sequenceNumbersToCollect,
-          targetsRemoved,
-          documentsRemoved
-        });
+            return PersistencePromise.resolve<LruResults>({
+              didRun: true,
+              sequenceNumbersCollected: sequenceNumbersToCollect,
+              targetsRemoved,
+              documentsRemoved
+            });
+          });
       });
   }
 }
