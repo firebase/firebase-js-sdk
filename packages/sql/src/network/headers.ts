@@ -52,7 +52,7 @@ export const FirebaseHeaders = Object.freeze({
 
 /**
  * Lowercased HTTP header keys forbidden on the wire for FSQL SDK.
- * Stripped in `resolveRequestHeaders()` and rejected in `setHeaders()` / `setHeader()`.
+ * Stripped in `resolveRequestHeaders()` and rejected in `initializeSql()` / `setHeader()`.
  * Keep in sync with go/firebasesql:sdk:headers.
  */
 const FORBIDDEN_HEADERS = [
@@ -66,7 +66,7 @@ const FORBIDDEN_HEADERS = [
 
 /**
  * Lowercased PostgREST-managed HTTP header keys reserved for internal SDK use.
- * Rejected in `setHeaders()` / `setHeader()`, but NOT stripped in `resolveRequestHeaders()`
+ * Rejected in `initializeSql()` / `setHeader()`, but NOT stripped in `resolveRequestHeaders()`
  * because `@supabase/postgrest-js` attaches them before invoking transport `fetch`.
  * Keep in sync with go/firebasesql:sdk:headers.
  */

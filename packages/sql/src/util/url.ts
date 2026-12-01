@@ -28,7 +28,7 @@ export const PROD_HOST = 'firebasedataconnect.googleapis.com';
  * @internal
  */
 export function resolvePostgrestUrl(
-  serviceConfig: ServiceConfig,
+  serviceConfig: Readonly<ServiceConfig>,
   projectId: string
 ): string {
   const protocol = serviceConfig.sslEnabled === false ? 'http' : 'https';

@@ -55,7 +55,10 @@ export type {
 export {
   FirebaseSql,
   type FirebaseSqlRpcOptions,
+  type FirebaseSqlSettings,
   getSql,
+  initializeSql,
+  sqlSettingsEqual,
   terminate
 } from './FirebaseSql';
 
