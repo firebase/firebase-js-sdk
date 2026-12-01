@@ -418,10 +418,12 @@ function objectEquals(
 /** Returns true if the ArrayValue contains the specified element. */
 export function arrayValueContains(
   haystack: ArrayValue,
-  needle: Value
+  needle: Value,
+  options?: EqualOptions
 ): boolean {
   return (
-    (haystack.values || []).find(v => valueEquals(v, needle)) !== undefined
+    (haystack.values || []).find(v => valueEquals(v, needle, options)) !==
+    undefined
   );
 }
 
