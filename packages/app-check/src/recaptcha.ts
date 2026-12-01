@@ -169,15 +169,19 @@ export async function getToken(
         reject(exchangeTimeoutError());
         return;
       }
-      // widgetId is guaranteed to be available if reCAPTCHAState.initialized.promise resolved.
-      recaptcha
-        .execute(reCAPTCHAState.widgetId!, {
-          action: 'fire_app_check'
-        })
-        .then(resolve, _e => {
-          // grecaptcha.execute() rejects with null, which is not very descriptive.
-          reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
-        });
+      try {
+        // widgetId is guaranteed to be available if reCAPTCHAState.initialized.promise resolved.
+        recaptcha
+          .execute(reCAPTCHAState.widgetId!, {
+            action: 'fire_app_check'
+          })
+          .then(resolve, _e => {
+            // grecaptcha.execute() rejects with null, which is not very descriptive.
+            reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
+          });
+      } catch (_e) {
+        reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
+      }
     });
   });
 
