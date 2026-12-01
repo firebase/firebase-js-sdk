@@ -939,6 +939,60 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       ]).toHaveLength(12);
     });
 
+    it('exposes the runtime httpMethod on Builder across table verbs, RPC modes, and terminal modifiers', () => {
+      const h = createHarness();
+      const qb = h.queryBuilder('users');
+
+      expect(qb.select().httpMethod).toBe('GET');
+      expect(qb.select('*', { head: true }).httpMethod).toBe('HEAD');
+      expect(qb.select().single().httpMethod).toBe('GET');
+      expect(qb.select().maybeSingle().httpMethod).toBe('GET');
+      expect(qb.select().csv().httpMethod).toBe('GET');
+      expect(qb.select().geojson().httpMethod).toBe('GET');
+      expect(qb.select().explain().httpMethod).toBe('GET');
+      expect(qb.select().returns<Array<{ id: number }>>().httpMethod).toBe(
+        'GET'
+      );
+      expect(
+        qb.select().overrideTypes<Array<{ id: number }>>().httpMethod
+      ).toBe('GET');
+      expect(qb.select().throwOnError().httpMethod).toBe('GET');
+
+      expect(qb.insert({ name: 'Ada' }).httpMethod).toBe('POST');
+      expect(qb.insert({ name: 'Ada' }).select().single().httpMethod).toBe(
+        'POST'
+      );
+      expect(qb.upsert({ name: 'Ada' }).httpMethod).toBe('POST');
+      expect(qb.update({ name: 'Ada' }).httpMethod).toBe('PATCH');
+      expect(qb.delete().httpMethod).toBe('DELETE');
+
+      const postgrestClient = new PostgrestClient<
+        UntypedDatabase,
+        UntypedClientOptions,
+        'public',
+        UntypedSchema
+      >('https://sql.example.test/v1');
+      const wrapRpc = (
+        params?: Record<string, unknown>,
+        options?: { get?: boolean; head?: boolean }
+      ): FilterBuilder<unknown, 'RPC'> =>
+        new FilterBuilderImpl<unknown, 'RPC'>(
+          postgrestClient.rpc('compute_stats', params, options),
+          h.context,
+          () => () => Promise.reject(new Error('unused')),
+          () => {
+            throw new Error('unused');
+          }
+        );
+
+      expect(wrapRpc().httpMethod).toBe('POST');
+      expect(wrapRpc({ id: 1 }, { get: true }).httpMethod).toBe('GET');
+      expect(wrapRpc({ id: 1 }, { head: true }).httpMethod).toBe('HEAD');
+      expect(wrapRpc({ nested: { id: 1 } }, { head: true }).httpMethod).toBe(
+        'POST'
+      );
+    });
+
     it('preserves PostgREST 404 semantics (empty -> 204, [] -> 200, JSON error -> mapped failure)', async () => {
       const h = createHarness();
       const qb = h.queryBuilder('users');

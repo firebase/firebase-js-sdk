@@ -23,6 +23,12 @@ export interface Builder<T, out Method = unknown, ThrowOnError extends boolean =
 ```
 <b>Extends:</b> PromiseLike&lt;ThrowOnError extends true ? [OperationSuccess](./sql.operationsuccess.md#operationsuccess_interface)<!-- -->&lt;T&gt; : [OperationResult](./sql.md#operationresult)<!-- -->&lt;T&gt;&gt;
 
+## Properties
+
+|  Property | Type | Description |
+|  --- | --- | --- |
+|  [httpMethod](./sql.builder.md#builderhttpmethod) | 'GET' \| 'HEAD' \| 'POST' \| 'PATCH' \| 'DELETE' | HTTP request method (<code>'GET'</code>, <code>'HEAD'</code>, <code>'POST'</code>, <code>'PATCH'</code>, or <code>'DELETE'</code>) that will be sent when this builder executes. |
+
 ## Methods
 
 |  Method | Description |
@@ -33,6 +39,16 @@ export interface Builder<T, out Method = unknown, ThrowOnError extends boolean =
 |  [setHeader(name, value)](./sql.builder.md#buildersetheader) | Sets a custom HTTP header on this single request, overriding any client-level header of the same name configured via [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders)<!-- -->. |
 |  [stripNulls()](./sql.builder.md#builderstripnulls) | Instructs PostgREST to omit keys whose value is <code>null</code> from returned JSON row objects (<code>Accept: application/vnd.pgrst.array+json;nulls=stripped</code> or <code>application/vnd.pgrst.object+json;nulls=stripped</code>). |
 |  [throwOnError()](./sql.builder.md#builderthrowonerror) | Configures this builder to reject its promise with a [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) on HTTP, PostgREST, platform, or network failures instead of resolving an [OperationFailure](./sql.operationfailure.md#operationfailure_interface)<!-- -->, narrowing the resolved envelope to [OperationSuccess](./sql.operationsuccess.md#operationsuccess_interface)<!-- -->. |
+
+## Builder.httpMethod
+
+HTTP request method (`'GET'`<!-- -->, `'HEAD'`<!-- -->, `'POST'`<!-- -->, `'PATCH'`<!-- -->, or `'DELETE'`<!-- -->) that will be sent when this builder executes.
+
+<b>Signature:</b>
+
+```typescript
+readonly httpMethod: 'GET' | 'HEAD' | 'POST' | 'PATCH' | 'DELETE';
+```
 
 ## Builder.overrideTypes()
 

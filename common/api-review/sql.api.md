@@ -12,6 +12,7 @@ import { Provider } from '@firebase/component';
 
 // @public
 export interface Builder<T, out Method = unknown, ThrowOnError extends boolean = false> extends PromiseLike<ThrowOnError extends true ? OperationSuccess<T> : OperationResult<T>> {
+    readonly httpMethod: 'GET' | 'HEAD' | 'POST' | 'PATCH' | 'DELETE';
     overrideTypes<NewResult, Options extends {
         merge?: boolean | undefined;
     } = {

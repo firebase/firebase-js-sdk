@@ -536,6 +536,13 @@ export interface Builder<
   ThrowOnError extends true ? OperationSuccess<T> : OperationResult<T>
 > {
   /**
+   * HTTP request method (`'GET'`, `'HEAD'`, `'POST'`, `'PATCH'`, or `'DELETE'`) that will be sent when this builder executes.
+   *
+   * @public
+   */
+  readonly httpMethod: 'GET' | 'HEAD' | 'POST' | 'PATCH' | 'DELETE';
+
+  /**
    * Configures this builder to reject its promise with a {@link FirebaseSqlError} on HTTP,
    * PostgREST, platform, or network failures instead of resolving an {@link OperationFailure},
    * narrowing the resolved envelope to {@link OperationSuccess}.

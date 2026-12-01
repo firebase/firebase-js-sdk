@@ -97,6 +97,11 @@ export class FilterBuilderImpl<T, Method = unknown> implements FilterBuilder<
     this._mapError = mapError;
   }
 
+  get httpMethod(): 'GET' | 'HEAD' | 'POST' | 'PATCH' | 'DELETE' {
+    return Reflect.get(this._delegate, 'method') as
+      'GET' | 'HEAD' | 'POST' | 'PATCH' | 'DELETE';
+  }
+
   throwOnError(): FilterBuilder<T, Method, true> {
     // Keep _delegate in its default shouldThrowOnError = false mode so `await this._delegate`
     // always resolves with HTTP status/statusText intact instead of throwing a PostgrestError
