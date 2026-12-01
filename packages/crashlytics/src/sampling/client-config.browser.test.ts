@@ -19,7 +19,9 @@ import {
   CLIENT_CONFIG_FALLBACK_REFRESH_INTERVAL_MS,
   CLIENT_CONFIG_MAX_REFRESH_INTERVAL_MS,
   CLIENT_CONFIG_MIN_REFRESH_INTERVAL_MS,
-  CLIENT_CONFIG_REUSE_WINDOW_MS
+  CLIENT_CONFIG_REUSE_WINDOW_MS,
+  TELEMETRY_CONFIG_NOT_FOUND_REASON,
+  TELEMETRY_DEBUG_GLOBAL_FLAG
 } from '../constants';
 import { ClientConfig, ClientConfigStore } from './client-config';
 
@@ -28,6 +30,7 @@ const URL =
 const STORAGE_KEY = 'firebasecrashlytics.clientconfig:test';
 
 const DEFAULT_CONFIG: ClientConfig = { samplingRate: 1, enabled: true };
+const UNAVAILABLE_CONFIG: ClientConfig = { samplingRate: 0, enabled: false };
 
 /** The `Cache-Control` header the server sends by default. */
 const DEFAULT_CACHE_CONTROL = 'public, max-age=900, stale-while-revalidate=60';
@@ -148,13 +151,134 @@ describe('ClientConfigStore', () => {
     expect(store.config.samplingRate).toBe(0.4);
   });
 
-  it('keeps the previous config on a non-2xx response', async () => {
-    fetchStub.mockResolvedValue(jsonResponse({ error: {} }, 404));
+  it('keeps the previous config on a transient (429 or 5xx) response', async () => {
+    for (const status of [429, 500, 503]) {
+      localStorage.clear();
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ samplingRate: 0.4, enabled: true })
+      );
+      fetchStub.mockResolvedValue(jsonResponse({ error: {} }, status));
+      const store = createStore();
+      store.start();
+      await store.refreshIfStale();
+      expect(store.config).toEqual({ samplingRate: 0.4, enabled: true });
+    }
+  });
+
+  it('keeps the default config on a transient response when nothing is cached', async () => {
+    fetchStub.mockResolvedValue(jsonResponse({ error: {} }, 503));
     const store = createStore();
     store.start();
     await store.refreshIfStale();
     expect(store.config).toEqual(DEFAULT_CONFIG);
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  describe('definitive failures (HTTP 400, 403, 404)', () => {
+    /** The error body `GetClientConfig` returns for an app that isn't onboarded. */
+    const NOT_ONBOARDED_ERROR = {
+      error: {
+        code: 404,
+        message:
+          'Telemetry is not set up for app 1:123:web:abc. Finish onboarding the app in the Firebase console to start collecting telemetry.',
+        status: 'NOT_FOUND',
+        details: [
+          {
+            '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+            reason: TELEMETRY_CONFIG_NOT_FOUND_REASON,
+            domain: 'firebasetelemetry.googleapis.com',
+            metadata: { appId: '1:123:web:abc' }
+          }
+        ]
+      }
+    };
+
+    afterEach(() => {
+      delete (globalThis as Record<string, unknown>)[
+        TELEMETRY_DEBUG_GLOBAL_FLAG
+      ];
+    });
+
+    it('stops collecting without caching the result when the app is not onboarded', async () => {
+      const cached = { samplingRate: 0.4, enabled: true };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
+      fetchStub.mockResolvedValue(jsonResponse(NOT_ONBOARDED_ERROR, 404));
+      const store = createStore();
+      store.start();
+      await store.refreshIfStale();
+
+      expect(store.config).toEqual(UNAVAILABLE_CONFIG);
+      // The failure isn't cached: the stored config is left as it was.
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(cached);
+    });
+
+    it('stops collecting on any 400, 403 or 404, with or without an ErrorInfo', async () => {
+      for (const status of [400, 403, 404]) {
+        localStorage.clear();
+        fetchStub.mockResolvedValue(new Response('not json', { status }));
+        const store = createStore();
+        store.start();
+        await store.refreshIfStale();
+        expect(store.config).toEqual(UNAVAILABLE_CONFIG);
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+      }
+    });
+
+    it('fetches again on the next page load and picks up the config once the app is onboarded', async () => {
+      fetchStub.mockResolvedValue(jsonResponse(NOT_ONBOARDED_ERROR, 404));
+      const firstPage = createStore();
+      firstPage.start();
+      await firstPage.refreshIfStale();
+      firstPage.stop();
+      expect(firstPage.config).toEqual(UNAVAILABLE_CONFIG);
+
+      respondWith({ samplingRate: 0.5 });
+      const nextPage = createStore();
+      nextPage.start();
+      await nextPage.refreshIfStale();
+      expect(fetchStub).toHaveBeenCalledTimes(2);
+      expect(nextPage.config).toEqual({ samplingRate: 0.5, enabled: true });
+    });
+
+    it('warns in debug mode that the app needs to be onboarded', async () => {
+      (globalThis as Record<string, unknown>)[TELEMETRY_DEBUG_GLOBAL_FLAG] =
+        true;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchStub.mockResolvedValue(jsonResponse(NOT_ONBOARDED_ERROR, 404));
+      const store = createStore();
+      await store.refreshIfStale();
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('not set up yet');
+      expect(warn.mock.calls[0][0]).toContain('Finish onboarding');
+    });
+
+    it('warns in debug mode with the server message for other rejections', async () => {
+      (globalThis as Record<string, unknown>)[TELEMETRY_DEBUG_GLOBAL_FLAG] =
+        true;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchStub.mockResolvedValue(
+        jsonResponse(
+          { error: { code: 403, message: 'API key not valid.' } },
+          403
+        )
+      );
+      const store = createStore();
+      await store.refreshIfStale();
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('HTTP 403');
+      expect(warn.mock.calls[0][0]).toContain('API key not valid.');
+    });
+
+    it('does not warn outside debug mode', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchStub.mockResolvedValue(jsonResponse(NOT_ONBOARDED_ERROR, 404));
+      const store = createStore();
+      await store.refreshIfStale();
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps the previous config on a malformed body', async () => {

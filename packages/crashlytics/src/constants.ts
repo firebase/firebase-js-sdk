@@ -63,6 +63,12 @@ export const CLIENT_CONFIG_REUSE_WINDOW_MS = 60 * 1000;
 /** Timeout for a single `GetClientConfig` fetch. */
 export const CLIENT_CONFIG_FETCH_TIMEOUT_MS = 5000;
 
+/**
+ * `google.rpc.ErrorInfo.reason` that `GetClientConfig` returns with HTTP 404 when the app has no
+ * telemetry configuration, i.e. it hasn't been onboarded.
+ */
+export const TELEMETRY_CONFIG_NOT_FOUND_REASON = 'TELEMETRY_CONFIG_NOT_FOUND';
+
 /** localStorage key prefix for the cached client telemetry configuration (per app and region). */
 export const LOCAL_STORAGE_CLIENT_CONFIG_KEY_PREFIX =
   'firebasecrashlytics.clientconfig';
