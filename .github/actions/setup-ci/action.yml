@@ -94,7 +94,7 @@ runs:
       run: |
         if [ "${{ github.server_url }}" != "https://github.com" ]; then
           if [ "${{ runner.os }}" = "Linux" ]; then
-            npx playwright install --with-deps "${{ inputs.browser }}"
+            npx playwright install --with-deps chromium "${{ inputs.browser }}"
           else
             npx playwright install "${{ inputs.browser }}"
           fi
