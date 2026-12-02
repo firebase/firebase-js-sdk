@@ -41,6 +41,7 @@ import {
   getStateReference,
   setInitialState
 } from './state';
+import { RECAPTCHA_INIT_TIMEOUT } from './constants';
 import { initializeAppCheck } from './api';
 import { ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from './providers';
 
@@ -656,5 +657,356 @@ describe('recaptcha', () => {
         });
       }
     );
+  });
+
+  describe('two-stage loader and init deadline', () => {
+    function installStubGrecaptcha(
+      isEnterprise: boolean,
+      queued: Array<() => void>
+    ): void {
+      const stub = {
+        ready: (cb: () => void) => {
+          queued.push(cb);
+        }
+      };
+      if (isEnterprise) {
+        const current = (self.grecaptcha ?? {}) as Record<string, unknown>;
+        self.grecaptcha = {
+          ...current,
+          enterprise: current.enterprise ?? stub
+        } as unknown as GreCAPTCHATopLevel;
+      } else if (
+        typeof (self.grecaptcha as { ready?: unknown } | undefined)?.ready !==
+        'function'
+      ) {
+        self.grecaptcha = {
+          ...(self.grecaptcha as Record<string, unknown> | undefined),
+          ...stub
+        } as unknown as GreCAPTCHATopLevel;
+      }
+    }
+
+    function installFullClientFromStub(
+      isEnterprise: boolean,
+      queued: Array<() => void>,
+      fullClient: GreCAPTCHATopLevel,
+      mutateInPlace: boolean
+    ): void {
+      if (mutateInPlace) {
+        const stubTarget = (isEnterprise
+          ? self.grecaptcha!.enterprise
+          : self.grecaptcha!) as unknown as Record<string, unknown>;
+        const fullTarget = isEnterprise ? fullClient.enterprise : fullClient;
+        stubTarget.ready = (cb: () => void) => fullTarget.ready(cb);
+        stubTarget.render = fullTarget.render.bind(fullTarget);
+        stubTarget.execute = fullTarget.execute.bind(fullTarget);
+      } else {
+        self.grecaptcha = fullClient;
+      }
+      queued.splice(0).forEach(cb => cb());
+    }
+
+    beforeAll(async () => {
+      // Earlier tests in this file ("loads reCAPTCHA script if it was not
+      // loaded already") inject real api.js/enterprise.js scripts whose
+      // background gstatic.com script can finish loading during later tests
+      // and overwrite self.grecaptcha. Wait for any in-flight ones first.
+      const pending = Array.from(
+        document.querySelectorAll<HTMLScriptElement>(
+          'script[src^="https://www.gstatic.com/recaptcha/"]'
+        )
+      );
+      await Promise.all(
+        pending.map(
+          s =>
+            new Promise<void>(resolve => {
+              s.addEventListener('load', () => resolve(), { once: true });
+              s.addEventListener('error', () => resolve(), { once: true });
+              setTimeout(resolve, 2000);
+            })
+        )
+      );
+      pending.forEach(s => s.remove());
+      self.grecaptcha = undefined;
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      document
+        .querySelectorAll('script[src^="https://www.gstatic.com/recaptcha/"]')
+        .forEach(s => s.remove());
+    });
+
+    it.each([
+      { name: 'V3', init: initializeV3, isEnterprise: false },
+      { name: 'Enterprise', init: initializeEnterprise, isEnterprise: true }
+    ])(
+      'times out when hop 2 stalls, reloads on retry, and ignores stale ready() callbacks ($name)',
+      async ({ init, isEnterprise }) => {
+        vi.useFakeTimers();
+        const queued: Array<() => void> = [];
+        const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+        const target = isEnterprise ? fullClient.enterprise : fullClient;
+        const renderSpy = vi.spyOn(target, 'render');
+
+        let appended = 0;
+        const removeSpies: MockInstance[] = [];
+        const originalAppendChild = document.head.appendChild.bind(
+          document.head
+        );
+        vi.spyOn(document.head, 'appendChild').mockImplementation(
+          <T extends Node>(node: T): T => {
+            if (node instanceof HTMLScriptElement) {
+              appended++;
+              const attempt = appended;
+              removeSpies.push(vi.spyOn(node, 'remove'));
+              queueMicrotask(() => {
+                // Hop 1 (api.js / enterprise.js) loads and installs only the
+                // { ready } stub; hop 2 only loads on attempt 2.
+                installStubGrecaptcha(isEnterprise, queued);
+                node.onload?.(new Event('load'));
+                if (attempt === 2) {
+                  queueMicrotask(() => {
+                    installFullClientFromStub(
+                      isEnterprise,
+                      queued,
+                      fullClient,
+                      /* mutateInPlace= */ true
+                    );
+                  });
+                }
+              });
+              return node;
+            }
+            return originalAppendChild(node);
+          }
+        );
+
+        const initPromise = init(app, FAKE_SITE_KEY);
+        const initOutcome = initPromise.then(
+          () => 'ok',
+          (err: { code?: string }) => err.code
+        );
+
+        await vi.advanceTimersByTimeAsync(RECAPTCHA_INIT_TIMEOUT - 1);
+        expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await initOutcome).toBe('appCheck/recaptcha-error');
+        expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(true);
+        expect(removeSpies[0]).toHaveBeenCalledTimes(1);
+        expect(queued.length).toBe(1);
+
+        // Retry from getToken() must re-inject the loader script despite the
+        // existing { ready } stub, and must not render twice when both queued
+        // callbacks drain.
+        setInitialState(app, { ...getStateReference(app), activated: true });
+        const tokenPromise = getToken(app);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await tokenPromise).toBe('fake_recaptcha_token');
+        expect(appended).toBe(2);
+        expect(queued.length).toBe(0);
+        expect(renderSpy).toHaveBeenCalledTimes(1);
+        expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
+      }
+    );
+
+    it.each([
+      { name: 'V3', init: initializeV3, isEnterprise: false },
+      { name: 'Enterprise', init: initializeEnterprise, isEnterprise: true }
+    ])(
+      'reloads on retry when a pre-existing host-page stub fails hop 2 ($name)',
+      async ({ init, isEnterprise }) => {
+        vi.useFakeTimers();
+        const queued: Array<() => void> = [];
+        // Simulate a host-page <script> that ran api.js / enterprise.js before
+        // App Check initialized, leaving only the { ready } stub.
+        installStubGrecaptcha(isEnterprise, queued);
+
+        const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+        const target = isEnterprise ? fullClient.enterprise : fullClient;
+        const renderSpy = vi.spyOn(target, 'render');
+
+        let appended = 0;
+        const originalAppendChild = document.head.appendChild.bind(
+          document.head
+        );
+        vi.spyOn(document.head, 'appendChild').mockImplementation(
+          <T extends Node>(node: T): T => {
+            if (node instanceof HTMLScriptElement) {
+              appended++;
+              queueMicrotask(() => {
+                installStubGrecaptcha(isEnterprise, queued);
+                node.onload?.(new Event('load'));
+                queueMicrotask(() => {
+                  // Also exercise replacing self.grecaptcha rather than mutating
+                  // the stub in place.
+                  installFullClientFromStub(
+                    isEnterprise,
+                    queued,
+                    fullClient,
+                    /* mutateInPlace= */ false
+                  );
+                });
+              });
+              return node;
+            }
+            return originalAppendChild(node);
+          }
+        );
+
+        const initOutcome = init(app, FAKE_SITE_KEY).then(
+          () => 'ok',
+          (err: { code?: string }) => err.code
+        );
+        // No duplicate script is injected on the initial attempt.
+        expect(appended).toBe(0);
+
+        await vi.advanceTimersByTimeAsync(RECAPTCHA_INIT_TIMEOUT);
+        expect(await initOutcome).toBe('appCheck/recaptcha-error');
+        expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(true);
+
+        setInitialState(app, { ...getStateReference(app), activated: true });
+        const tokenPromise = getToken(app);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await tokenPromise).toBe('fake_recaptcha_token');
+        expect(appended).toBe(1);
+        expect(renderSpy).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it('reuses a slow hop-2 client that arrives after timeout without reloading', async () => {
+      vi.useFakeTimers();
+      const queued: Array<() => void> = [];
+      const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+      const renderSpy = vi.spyOn(fullClient, 'render');
+
+      let appended = 0;
+      const originalAppendChild = document.head.appendChild.bind(document.head);
+      vi.spyOn(document.head, 'appendChild').mockImplementation(
+        <T extends Node>(node: T): T => {
+          if (node instanceof HTMLScriptElement) {
+            appended++;
+            queueMicrotask(() => {
+              installStubGrecaptcha(false, queued);
+              node.onload?.(new Event('load'));
+            });
+            return node;
+          }
+          return originalAppendChild(node);
+        }
+      );
+
+      const initOutcome = initializeV3(app, FAKE_SITE_KEY).then(
+        () => 'ok',
+        (err: { code?: string }) => err.code
+      );
+      await vi.advanceTimersByTimeAsync(RECAPTCHA_INIT_TIMEOUT);
+      expect(await initOutcome).toBe('appCheck/recaptcha-error');
+
+      // Slow hop 2 finally lands before the next getToken() call. The timed-out
+      // attempt's callback must be a no-op so render() isn't called early.
+      installFullClientFromStub(
+        false,
+        queued,
+        fullClient,
+        /* mutateInPlace= */ true
+      );
+      expect(renderSpy).not.toHaveBeenCalled();
+
+      setInitialState(app, { ...getStateReference(app), activated: true });
+      const token = await getToken(app);
+      expect(token).toBe('fake_recaptcha_token');
+      expect(appended).toBe(1);
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails fast when the injected gstatic client script emits an error event', async () => {
+      const queued: Array<() => void> = [];
+      const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+      let appended = 0;
+      const originalAppendChild = document.head.appendChild.bind(document.head);
+      vi.spyOn(document.head, 'appendChild').mockImplementation(
+        <T extends Node>(node: T): T => {
+          if (node instanceof HTMLScriptElement) {
+            appended++;
+            const attempt = appended;
+            queueMicrotask(() => {
+              installStubGrecaptcha(false, queued);
+              const secondHop = document.createElement('script');
+              vi.spyOn(secondHop, 'src', 'get').mockReturnValue(
+                'https://www.gstatic.com/recaptcha/releases/test/recaptcha__en.js'
+              );
+              originalAppendChild(secondHop);
+              node.onload?.(new Event('load'));
+
+              queueMicrotask(() => {
+                if (attempt === 1) {
+                  secondHop.dispatchEvent(new Event('error'));
+                } else {
+                  installFullClientFromStub(
+                    false,
+                    queued,
+                    fullClient,
+                    /* mutateInPlace= */ true
+                  );
+                }
+              });
+            });
+            return node;
+          }
+          return originalAppendChild(node);
+        }
+      );
+
+      // Rejects immediately on hop-2 error (no 20s wait).
+      await expect(initializeV3(app, FAKE_SITE_KEY)).rejects.toMatchObject({
+        code: 'appCheck/recaptcha-error'
+      });
+      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(true);
+      expect(
+        document.querySelectorAll(
+          'script[src^="https://www.gstatic.com/recaptcha/"]'
+        ).length
+      ).toBe(0);
+
+      setInitialState(app, { ...getStateReference(app), activated: true });
+      expect(await getToken(app)).toBe('fake_recaptcha_token');
+      expect(appended).toBe(2);
+    });
+
+    it('releases an aborted getToken() call while initialized is still pending without failing other callers', async () => {
+      const queued: Array<() => void> = [];
+      installStubGrecaptcha(false, queued);
+      const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+      setInitialState(app, { ...getStateReference(app), activated: true });
+      void initializeV3(app, FAKE_SITE_KEY);
+
+      const controller = new AbortController();
+      const timedOutCaller = getToken(app, controller.signal);
+      const healthyCaller = getToken(app);
+
+      controller.abort();
+      await expect(timedOutCaller).rejects.toMatchObject({
+        code: 'appCheck/exchange-timeout'
+      });
+      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
+
+      installFullClientFromStub(
+        false,
+        queued,
+        fullClient,
+        /* mutateInPlace= */ true
+      );
+      expect(await healthyCaller).toBe('fake_recaptcha_token');
+    });
+
+    it('getRecaptcha(false) ignores an enterprise-only stub object on self.grecaptcha', () => {
+      self.grecaptcha = {
+        enterprise: { ready: () => {} }
+      } as unknown as GreCAPTCHATopLevel;
+      expect(utils.getRecaptcha(false)).toBeUndefined();
+      expect(utils.getRecaptcha(true)).toBe(self.grecaptcha.enterprise);
+    });
   });
 });

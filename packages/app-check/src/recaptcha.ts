@@ -19,8 +19,10 @@ import { FirebaseApp, _setTrustedScriptSrc } from '@firebase/app';
 import { getStateReference } from './state';
 import { Deferred } from '@firebase/util';
 import { AppCheckError, ERROR_FACTORY } from './errors';
+import { RECAPTCHA_INIT_TIMEOUT } from './constants';
 import {
   getRecaptcha,
+  isRecaptchaClientLoaded,
   ensureActivated,
   exchangeTimeoutError,
   throwIfGivenUp
@@ -29,6 +31,7 @@ import {
 export const RECAPTCHA_URL = 'https://www.google.com/recaptcha/api.js';
 export const RECAPTCHA_ENTERPRISE_URL =
   'https://www.google.com/recaptcha/enterprise.js';
+const RECAPTCHA_CLIENT_SCRIPT_ORIGIN = 'https://www.gstatic.com/recaptcha/';
 
 export function initializeV3(
   app: FirebaseApp,
@@ -47,9 +50,13 @@ export function initializeEnterprise(
 function initialize(
   app: FirebaseApp,
   siteKey: string,
-  isEnterprise: boolean
+  isEnterprise: boolean,
+  isRetry: boolean = false
 ): Promise<GreCAPTCHA> {
   const initialized = new Deferred<GreCAPTCHA>();
+  // Attach a no-op handler so an ignored background init failure (e.g. from
+  // RECAPTCHA_INIT_TIMEOUT) does not trigger an unhandled rejection.
+  void initialized.promise.catch(() => {});
 
   const state = getStateReference(app);
   state.reCAPTCHAState = {
@@ -61,31 +68,116 @@ function initialize(
     initFailed: false
   };
 
+  let settled = false;
+  let initTimer: ReturnType<typeof setTimeout> | undefined;
+  let apiScript: HTMLScriptElement | undefined;
+  let clientScript: HTMLScriptElement | undefined;
+  let onClientScriptError: (() => void) | undefined;
+
+  const cleanup = (): void => {
+    settled = true;
+    if (initTimer !== undefined) {
+      clearTimeout(initTimer);
+      initTimer = undefined;
+    }
+    if (clientScript && onClientScriptError) {
+      clientScript.removeEventListener('error', onClientScriptError);
+      onClientScriptError = undefined;
+    }
+  };
+
+  const fail = (removeApiScript: boolean): void => {
+    cleanup();
+    if (getStateReference(app).reCAPTCHAState?.initialized === initialized) {
+      if (removeApiScript) {
+        apiScript?.remove();
+      }
+      clientScript?.remove();
+    }
+    apiScript = undefined;
+    clientScript = undefined;
+    failInitialization(app, initialized);
+  };
+
   const divId = makeDiv(app);
 
   const grecaptcha = getRecaptcha(isEnterprise);
-  if (!grecaptcha) {
+  // On a retry after init failure, only skip reloading if the full client
+  // (render + execute) has loaded, not just the loader's { ready } stub.
+  const canUseExisting = isRetry
+    ? isRecaptchaClientLoaded(grecaptcha)
+    : Boolean(grecaptcha);
+
+  if (!canUseExisting) {
     const scriptUrl = isEnterprise
       ? // This param is required when we plan to render a widget explicitly.
         RECAPTCHA_ENTERPRISE_URL + '?render=explicit'
       : RECAPTCHA_URL;
-    loadReCAPTCHAScript(
+    const scriptsBefore = new Set(Array.from(document.scripts));
+    apiScript = loadReCAPTCHAScript(
       scriptUrl,
       () => {
-        const loadedGrecaptcha = getRecaptcha(isEnterprise);
-        if (!loadedGrecaptcha) {
-          failInitialization(app, initialized);
+        if (
+          getStateReference(app).reCAPTCHAState?.initialized !== initialized ||
+          getStateReference(app).reCAPTCHAState?.initFailed
+        ) {
+          cleanup();
           return;
         }
-        queueWidgetRender(app, siteKey, loadedGrecaptcha, divId, initialized);
+        const loadedGrecaptcha = getRecaptcha(isEnterprise);
+        if (!loadedGrecaptcha) {
+          fail(true);
+          return;
+        }
+        if (!isRecaptchaClientLoaded(loadedGrecaptcha)) {
+          // api.js / enterprise.js only installs a { ready } stub and injects
+          // the real client script from gstatic.com; fail fast if that second
+          // script errors instead of waiting for RECAPTCHA_INIT_TIMEOUT.
+          clientScript = Array.from(document.scripts).find(
+            script =>
+              !scriptsBefore.has(script) &&
+              script !== apiScript &&
+              script.src.startsWith(RECAPTCHA_CLIENT_SCRIPT_ORIGIN)
+          );
+          if (clientScript) {
+            onClientScriptError = () => {
+              fail(true);
+            };
+            clientScript.addEventListener('error', onClientScriptError, {
+              once: true
+            });
+          }
+        }
+        queueWidgetRender(
+          app,
+          siteKey,
+          isEnterprise,
+          loadedGrecaptcha,
+          divId,
+          initialized,
+          cleanup
+        );
       },
       () => {
-        failInitialization(app, initialized);
+        fail(false);
       }
     );
   } else {
-    queueWidgetRender(app, siteKey, grecaptcha, divId, initialized);
+    queueWidgetRender(
+      app,
+      siteKey,
+      isEnterprise,
+      grecaptcha!,
+      divId,
+      initialized,
+      cleanup
+    );
   }
+
+  if (!settled) {
+    initTimer = setTimeout(() => fail(true), RECAPTCHA_INIT_TIMEOUT);
+  }
+
   return initialized.promise;
 }
 
@@ -107,15 +199,63 @@ function failInitialization(
 function queueWidgetRender(
   app: FirebaseApp,
   siteKey: string,
+  isEnterprise: boolean,
   grecaptcha: GreCAPTCHA,
   container: string,
-  initialized: Deferred<GreCAPTCHA>
+  initialized: Deferred<GreCAPTCHA>,
+  onSettled: () => void
 ): void {
   grecaptcha.ready(() => {
-    // Invisible widgets allow us to set a different siteKey for each widget,
-    // so we use them to support multiple apps
-    renderInvisibleWidget(app, siteKey, grecaptcha, container);
-    initialized.resolve(grecaptcha);
+    // Ignore stale ready() callbacks from an attempt that already timed out or
+    // was superseded by a retry so we don't render twice into the same div.
+    const currentState = getStateReference(app).reCAPTCHAState;
+    if (currentState?.initialized !== initialized || currentState.initFailed) {
+      return;
+    }
+    onSettled();
+    const activeGrecaptcha = isRecaptchaClientLoaded(grecaptcha)
+      ? grecaptcha
+      : (getRecaptcha(isEnterprise) ?? grecaptcha);
+    if (!isRecaptchaClientLoaded(activeGrecaptcha)) {
+      failInitialization(app, initialized);
+      return;
+    }
+    try {
+      // Invisible widgets allow us to set a different siteKey for each widget,
+      // so we use them to support multiple apps
+      renderInvisibleWidget(app, siteKey, activeGrecaptcha, container);
+      initialized.resolve(activeGrecaptcha);
+    } catch (_e) {
+      failInitialization(app, initialized);
+    }
+  });
+}
+
+function awaitWithSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    return Promise.reject(exchangeTimeoutError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(exchangeTimeoutError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      err => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
   });
 }
 
@@ -148,13 +288,17 @@ export async function getToken(
     initialize(
       app,
       reCAPTCHAState.siteKey,
-      !!reCAPTCHAState.isEnterprise
+      !!reCAPTCHAState.isEnterprise,
+      /* isRetry= */ true
     ).catch(() => {
       /* handled below via reCAPTCHAState.initialized.promise */
     });
     reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
   }
-  const recaptcha = await reCAPTCHAState.initialized.promise;
+  const recaptcha = await awaitWithSignal(
+    reCAPTCHAState.initialized.promise,
+    signal
+  );
   throwIfGivenUp(signal);
 
   const stateBefore = getStateReference(app).reCAPTCHAState!;
@@ -197,10 +341,13 @@ export async function getToken(
    *    fires (`successCount` and `errorCount` stay unchanged), yet `execute()`
    *    still resolves with a client-generated error token.
    *
-   * Tracking both counters is necessary to detect case (3) ("no response" from
-   * either callback) after an earlier success without a shared boolean getting
-   * clobbered by concurrent `getToken()` / `getLimitedUseToken()` calls, while
-   * also rejecting case (2) if an overlapping call's `callback` fired.
+   * Tracking both counters detects case (3) after an earlier success and
+   * rejects case (2) even if an overlapping call's `callback` fires, while
+   * allowing two healthy concurrent calls (`getToken()` and
+   * `getLimitedUseToken()`) to both pass without clobbering a shared boolean.
+   * Limitation: because widget callbacks share one `successCount`, an
+   * overlapping pair where one call succeeds and another silently fails
+   * (case 3) still passes for both calls.
    */
   const stateAfter = getStateReference(app).reCAPTCHAState;
   if (
@@ -251,7 +398,7 @@ function loadReCAPTCHAScript(
   url: string,
   onload: () => void,
   onerror: () => void
-): void {
+): HTMLScriptElement {
   const script = document.createElement('script');
   _setTrustedScriptSrc(script, url);
   script.onload = onload;
@@ -260,6 +407,7 @@ function loadReCAPTCHAScript(
     onerror();
   };
   document.head.appendChild(script);
+  return script;
 }
 
 declare global {
