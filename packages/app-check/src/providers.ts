@@ -29,7 +29,8 @@ import {
 } from './client';
 import { ONE_DAY } from './constants';
 import { AppCheckError, ERROR_FACTORY } from './errors';
-import { CustomProviderOptions } from './public-types';
+import { logger } from './logger';
+import { AppCheckToken, CustomProviderOptions } from './public-types';
 import {
   getToken as getReCAPTCHAToken,
   initializeV3 as initializeRecaptchaV3,
@@ -282,9 +283,25 @@ export class CustomProvider implements AppCheckProvider {
   /**
    * @internal
    */
-  async getToken(): Promise<AppCheckTokenInternal> {
+  async getToken(
+    isLimitedUse: boolean = false
+  ): Promise<AppCheckTokenInternal> {
     // custom provider
-    const customToken = await this._customProviderOptions.getToken();
+    let customToken: AppCheckToken;
+    if (isLimitedUse && this._customProviderOptions.getLimitedUseToken) {
+      customToken = await this._customProviderOptions.getLimitedUseToken();
+    } else {
+      if (isLimitedUse) {
+        logger.debug(
+          'A limited-use token was requested, but this CustomProvider does not implement ' +
+            'getLimitedUseToken, so getToken was invoked instead. The returned token may ' +
+            "not be suitable for the requester's limited-use scenario. If you encounter " +
+            'errors, supply getLimitedUseToken when constructing CustomProvider to return ' +
+            'a token suitable for limited-use consumption.'
+        );
+      }
+      customToken = await this._customProviderOptions.getToken();
+    }
     // Try to extract IAT from custom token, in case this token is not
     // being newly issued. JWT timestamps are in seconds since epoch.
     const issuedAtTimeSeconds = issuedAtTime(customToken.token);
@@ -314,7 +331,9 @@ export class CustomProvider implements AppCheckProvider {
     if (otherProvider instanceof CustomProvider) {
       return (
         this._customProviderOptions.getToken.toString() ===
-        otherProvider._customProviderOptions.getToken.toString()
+          otherProvider._customProviderOptions.getToken.toString() &&
+        this._customProviderOptions.getLimitedUseToken?.toString() ===
+          otherProvider._customProviderOptions.getLimitedUseToken?.toString()
       );
     } else {
       return false;

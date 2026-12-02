@@ -1346,6 +1346,32 @@ describe('internal api', () => {
       });
     });
 
+    it('calls getLimitedUseToken option on CustomProvider when supplied', async () => {
+      const getTokenOption = vi.fn().mockResolvedValue({
+        token: 'standard-custom-token',
+        expireTimeMillis: 1
+      });
+      const getLimitedUseTokenOption = vi.fn().mockResolvedValue({
+        token: 'limited-use-custom-token',
+        expireTimeMillis: 1
+      });
+      const customTokenProvider = new CustomProvider({
+        getToken: getTokenOption,
+        getLimitedUseToken: getLimitedUseTokenOption
+      });
+
+      const appCheck = initializeAppCheck(app, {
+        provider: customTokenProvider
+      });
+      const token = await getLimitedUseToken(appCheck as AppCheckService);
+
+      expect(getLimitedUseTokenOption).toHaveBeenCalledTimes(1);
+      expect(getTokenOption).not.toHaveBeenCalled();
+      expect(token).toEqual({
+        token: 'limited-use-custom-token'
+      });
+    });
+
     it('does not interact with state', async () => {
       const customTokenProvider = getFakeCustomTokenProvider();
       vi.spyOn(customTokenProvider, 'getToken');

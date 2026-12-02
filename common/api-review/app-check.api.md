@@ -48,7 +48,7 @@ export class CustomProvider implements AppCheckProvider {
     // Warning: (ae-forgotten-export) The symbol "AppCheckTokenInternal" needs to be exported by the entry point index.d.ts
     //
     // @internal (undocumented)
-    getToken(): Promise<AppCheckTokenInternal>;
+    getToken(isLimitedUse?: boolean): Promise<AppCheckTokenInternal>;
     // @internal (undocumented)
     initialize(app: FirebaseApp): void;
     // @internal (undocumented)
@@ -57,6 +57,7 @@ export class CustomProvider implements AppCheckProvider {
 
 // @public
 export interface CustomProviderOptions {
+    getLimitedUseToken?: () => Promise<AppCheckToken>;
     getToken: () => Promise<AppCheckToken>;
 }
 
@@ -86,7 +87,7 @@ export class ReCaptchaEnterpriseProvider implements AppCheckProvider {
     initialize(app: FirebaseApp): void;
     // @internal (undocumented)
     isEqual(otherProvider: unknown): boolean;
-    }
+}
 
 // @public
 export class ReCaptchaV3Provider implements AppCheckProvider {
@@ -97,12 +98,11 @@ export class ReCaptchaV3Provider implements AppCheckProvider {
     initialize(app: FirebaseApp): void;
     // @internal (undocumented)
     isEqual(otherProvider: unknown): boolean;
-    }
+}
 
 // @public
 export function setTokenAutoRefreshEnabled(appCheckInstance: AppCheck, isTokenAutoRefreshEnabled: boolean): void;
 
 export { Unsubscribe }
-
 
 ```
