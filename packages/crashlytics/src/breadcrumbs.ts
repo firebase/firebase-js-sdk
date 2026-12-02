@@ -16,12 +16,14 @@
  */
 
 import type { FirebaseApp } from '@firebase/app';
+import type { TracerProvider } from '@opentelemetry/api';
 import type {
   LoggerProvider,
   LogRecordExporter
 } from '@opentelemetry/sdk-logs';
 import type { Instrumentation } from '@opentelemetry/instrumentation';
 import type { Instrumentation as BrowserInstrumentation } from '@opentelemetry/browser-api';
+import type { OnErrorSpanProcessor } from './tracing/on-error-span-processor';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
 import { DocumentLoadInstrumentation } from '@opentelemetry/instrumentation-document-load';
 import { FetchInstrumentation } from '@opentelemetry/instrumentation-fetch';
@@ -43,22 +45,40 @@ import {
 import { AttributesStore } from './attributes-store';
 import { TelemetryStore } from './telemetry-store';
 import { OnErrorLogRecordProcessor } from './logging/on-error-log-record-processor';
-import {
-  createTracingProvider,
-  TracingProviderResult
-} from './tracing/tracing-provider';
+import { createTracingProvider } from './tracing/tracing-provider';
+
+interface TracingRuntime {
+  createTracingProvider: typeof createTracingProvider;
+  registerInstrumentations(instrumentations: Instrumentation[]): void;
+  unregisterInstrumentations(): void;
+}
 
 /*
  * Tracing instrumentations patch globals (such as fetch and XMLHttpRequest) and report to the
- * global TracerProvider, so they are tracked at module level and only one set is kept registered
- * at a time. Registering a new set unregisters the previous one first.
+ * global TracerProvider, so tracing lifecycle is tracked in a module-level singleton and only one
+ * set of instrumentations is kept registered at a time. The singleton is populated lazily by
+ * TracerBreadcrumb so bundlers can tree-shake createTracingProvider and registerInstrumentations
+ * when no span instrumentations are imported.
  */
-let activeTracingUnregisterFn: (() => void) | undefined;
+let tracingRuntime: TracingRuntime | undefined;
 
-function unregisterTracingInstrumentations(): void {
-  if (activeTracingUnregisterFn) {
-    activeTracingUnregisterFn();
-    activeTracingUnregisterFn = undefined;
+function registerTracingRuntime(): void {
+  if (!tracingRuntime) {
+    let activeUnregisterFn: (() => void) | undefined;
+    const unregisterInstrumentations = (): void => {
+      if (activeUnregisterFn) {
+        activeUnregisterFn();
+        activeUnregisterFn = undefined;
+      }
+    };
+    tracingRuntime = {
+      createTracingProvider,
+      registerInstrumentations(instrumentations: Instrumentation[]): void {
+        unregisterInstrumentations();
+        activeUnregisterFn = registerInstrumentations({ instrumentations });
+      },
+      unregisterInstrumentations
+    };
   }
 }
 
@@ -95,34 +115,27 @@ class UserActionsBreadcrumb implements BreadcrumbInstrumentationInternal {
   }
 }
 
-class FetchRequestsBreadcrumb implements BreadcrumbInstrumentationInternal {
-  readonly name = 'fetchRequests';
+class TracerBreadcrumb implements BreadcrumbInstrumentationInternal {
   readonly kind = 'tracer';
-
-  create(
+  readonly name: string;
+  readonly create?: (
     networkInstrumentationConfig?: NetworkInstrumentationConfig
-  ): Instrumentation {
-    return new FetchInstrumentation(networkInstrumentationConfig);
-  }
-}
+  ) => Instrumentation;
 
-class XhrRequestsBreadcrumb implements BreadcrumbInstrumentationInternal {
-  readonly name = 'xhrRequests';
-  readonly kind = 'tracer';
-
-  create(
-    networkInstrumentationConfig?: NetworkInstrumentationConfig
-  ): Instrumentation {
-    return new XMLHttpRequestInstrumentation(networkInstrumentationConfig);
-  }
-}
-
-class DocumentLoadsBreadcrumb implements BreadcrumbInstrumentationInternal {
-  readonly name = 'documentLoads';
-  readonly kind = 'tracer';
-
-  create(): Instrumentation {
-    return new DocumentLoadInstrumentation();
+  constructor(
+    name: string,
+    create: (
+      networkInstrumentationConfig?: NetworkInstrumentationConfig
+    ) => Instrumentation
+  ) {
+    this.name = name;
+    // Define as non-enumerable so `deepEqual()` in `getCrashlytics()` compares by name and kind
+    // rather than closure identity, matching the prototype `create()` on other breadcrumb classes.
+    Object.defineProperty(this, 'create', {
+      value: create,
+      enumerable: false
+    });
+    registerTracingRuntime();
   }
 }
 
@@ -195,18 +208,20 @@ class BreadcrumbsFeatureImpl implements CrashlyticsFeatureInternal {
   initializeTracingInstrumentations(
     networkInstrumentationConfig: NetworkInstrumentationConfig
   ): void {
-    if (typeof window === 'undefined') {
+    if (
+      typeof window === 'undefined' ||
+      !this.hasTracerInstrumentation() ||
+      !tracingRuntime
+    ) {
       return;
     }
 
-    unregisterTracingInstrumentations();
-
-    activeTracingUnregisterFn = registerInstrumentations({
-      instrumentations: this.createInstrumentations<Instrumentation>(
+    tracingRuntime.registerInstrumentations(
+      this.createInstrumentations<Instrumentation>(
         'tracer',
         networkInstrumentationConfig
       )
-    });
+    );
   }
 
   createTracingProvider(
@@ -215,8 +230,15 @@ class BreadcrumbsFeatureImpl implements CrashlyticsFeatureInternal {
     attributesStore: AttributesStore,
     telemetryStore: TelemetryStore,
     dynamicHeaderProviders: DynamicHeaderProvider[] = []
-  ): TracingProviderResult {
-    return createTracingProvider(
+  ): {
+    tracingProvider: TracerProvider | null;
+    onErrorSpanProcessor?: OnErrorSpanProcessor;
+  } {
+    if (!this.hasTracerInstrumentation() || !tracingRuntime) {
+      return { tracingProvider: null, onErrorSpanProcessor: undefined };
+    }
+
+    return tracingRuntime.createTracingProvider(
       app,
       crashlyticsOptions,
       attributesStore,
@@ -230,7 +252,13 @@ class BreadcrumbsFeatureImpl implements CrashlyticsFeatureInternal {
       this._unregisterLoggerInstrumentationsFn();
       this._unregisterLoggerInstrumentationsFn = undefined;
     }
-    unregisterTracingInstrumentations();
+    tracingRuntime?.unregisterInstrumentations();
+  }
+
+  private hasTracerInstrumentation(): boolean {
+    return (this.instrumentations as BreadcrumbInstrumentationInternal[]).some(
+      instrumentation => instrumentation.kind === 'tracer'
+    );
   }
 
   private createInstrumentations<T>(
@@ -382,7 +410,10 @@ export function userActions(): BreadcrumbInstrumentation {
  * @public
  */
 export function fetchRequests(): BreadcrumbInstrumentation {
-  return new FetchRequestsBreadcrumb();
+  return new TracerBreadcrumb(
+    'fetchRequests',
+    config => new FetchInstrumentation(config)
+  );
 }
 
 /**
@@ -391,7 +422,10 @@ export function fetchRequests(): BreadcrumbInstrumentation {
  * @public
  */
 export function xhrRequests(): BreadcrumbInstrumentation {
-  return new XhrRequestsBreadcrumb();
+  return new TracerBreadcrumb(
+    'xhrRequests',
+    config => new XMLHttpRequestInstrumentation(config)
+  );
 }
 
 /**
@@ -400,7 +434,10 @@ export function xhrRequests(): BreadcrumbInstrumentation {
  * @public
  */
 export function documentLoads(): BreadcrumbInstrumentation {
-  return new DocumentLoadsBreadcrumb();
+  return new TracerBreadcrumb(
+    'documentLoads',
+    () => new DocumentLoadInstrumentation()
+  );
 }
 
 /**

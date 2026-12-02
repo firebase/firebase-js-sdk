@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+import type { FirebaseApp } from '@firebase/app';
 import { LoggerProvider } from '@opentelemetry/sdk-logs';
 import { DocumentLoadInstrumentation } from '@opentelemetry/instrumentation-document-load';
 import { FetchInstrumentation } from '@opentelemetry/instrumentation-fetch';
@@ -25,10 +26,17 @@ import { WebVitalsInstrumentation } from '@opentelemetry/browser-instrumentation
 import {
   all,
   breadcrumbs,
+  documentLoads,
   fetchRequests,
+  lifecycleEvents,
+  navigationTimings,
+  routeChanges,
+  userActions,
   webVitals,
   xhrRequests
 } from './breadcrumbs';
+import { AttributesStore } from './attributes-store';
+import { TelemetryStore } from './telemetry-store';
 import {
   BreadcrumbInstrumentationInternal,
   CrashlyticsFeatureInternal
@@ -367,5 +375,93 @@ describe('breadcrumbs', () => {
 
     expect(webVitalsDisableSpy).toHaveBeenCalled();
     expect(fetchDisableSpy).toHaveBeenCalled();
+  });
+
+  it('preserves the active tracing runtime when additional span breadcrumbs are constructed', () => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const fetchDisableSpy = vi.spyOn(FetchInstrumentation.prototype, 'disable');
+
+    const feature = createFeature({ capture: [fetchRequests()] });
+    feature.initializeTracingInstrumentations({ ignoreUrls: [] });
+
+    // Constructing another span breadcrumb after registration must not replace
+    // tracingRuntime and drop the active unregister handle.
+    xhrRequests();
+
+    feature.unregisterInstrumentations();
+    expect(fetchDisableSpy).toHaveBeenCalled();
+  });
+
+  describe('createTracingProvider()', () => {
+    const mockApp = {
+      options: {
+        projectId: 'test-project',
+        appId: 'test-app-id',
+        apiKey: 'test-api-key'
+      }
+    } as unknown as FirebaseApp;
+
+    it('returns null tracingProvider when capture is empty', () => {
+      const feature = createFeature({ capture: [] });
+      const result = feature.createTracingProvider(
+        mockApp,
+        { features: [feature] },
+        new AttributesStore(mockApp.options),
+        new TelemetryStore()
+      );
+
+      expect(result).toEqual({
+        tracingProvider: null,
+        onErrorSpanProcessor: undefined
+      });
+    });
+
+    it('returns null tracingProvider when capture only has non-span instrumentations', () => {
+      const feature = createFeature({
+        capture: [
+          navigationTimings(),
+          webVitals(),
+          userActions(),
+          routeChanges(),
+          lifecycleEvents()
+        ]
+      });
+      const result = feature.createTracingProvider(
+        mockApp,
+        { features: [feature] },
+        new AttributesStore(mockApp.options),
+        new TelemetryStore()
+      );
+
+      expect(result).toEqual({
+        tracingProvider: null,
+        onErrorSpanProcessor: undefined
+      });
+    });
+
+    it.each([
+      ['fetchRequests', fetchRequests],
+      ['xhrRequests', xhrRequests],
+      ['documentLoads', documentLoads]
+    ])(
+      'creates a tracingProvider when %s() is in capture',
+      (_name, createSpanBreadcrumb) => {
+        const feature = createFeature({ capture: [createSpanBreadcrumb()] });
+        const result = feature.createTracingProvider(
+          mockApp,
+          { features: [feature] },
+          new AttributesStore(mockApp.options),
+          new TelemetryStore()
+        );
+
+        expect(result.tracingProvider).not.toBeNull();
+        if (typeof window !== 'undefined') {
+          expect(result.onErrorSpanProcessor).toBeDefined();
+        }
+      }
+    );
   });
 });
