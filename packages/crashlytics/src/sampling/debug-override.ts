@@ -22,14 +22,38 @@ import {
 } from '../constants';
 
 /**
+ * `location.search` as of the last {@link checkQueryParam} call, while the override initialized by
+ * {@link initTelemetryDebugOverride} is active; `undefined` otherwise. Lets
+ * {@link isTelemetryDebugEnabled} notice client-side navigations (`history.pushState` /
+ * `replaceState`, used by SPA routers) that fire no `popstate` event.
+ */
+let lastCheckedSearch: string | undefined;
+let urlTrackingActive = false;
+
+/** Returns `location.search`, or `undefined` outside a browser or if `location` is inaccessible. */
+function currentSearch(): string | undefined {
+  try {
+    return typeof location !== 'undefined' ? location.search : undefined;
+  } catch (e) {
+    return undefined;
+  }
+}
+
+/**
  * Returns whether the in-memory `FIREBASE_TELEMETRY_DEBUG` flag is active.
  *
- * This does not read `sessionStorage` or parse `location.search`, so it can be called on every
- * sampling decision without synchronous storage or URL parsing overhead.
+ * While the override is active, this first re-syncs the flag from the URL if `location.search`
+ * changed since it was last checked (a string comparison; the URL is only parsed on change), so a
+ * `?firebase_telemetry_debug=true|false` added by a client-side route transition is honored from
+ * the next sampling decision. It never reads `sessionStorage`, so it can be called on every
+ * sampling decision without synchronous storage overhead.
  *
  * @internal
  */
 export function isTelemetryDebugEnabled(): boolean {
+  if (urlTrackingActive && currentSearch() !== lastCheckedSearch) {
+    checkQueryParam();
+  }
   const globalFlag = (globalThis as unknown as Record<string, unknown>)[
     TELEMETRY_DEBUG_GLOBAL_FLAG
   ];
@@ -65,11 +89,14 @@ function restoreDebugFlagFromStorage(): void {
  * - `?firebase_telemetry_debug=false` clears `FIREBASE_TELEMETRY_DEBUG` and removes the
  *   `sessionStorage` marker (an already-forced session stays forced per session-stickiness rules).
  * - Absent or unrecognized values leave any existing debug state unchanged.
+ *
+ * Records the checked `location.search` so {@link isTelemetryDebugEnabled} re-parses the URL only
+ * when it changes.
  */
 function checkQueryParam(): void {
   try {
-    const search =
-      typeof location !== 'undefined' ? location.search : undefined;
+    const search = currentSearch();
+    lastCheckedSearch = search;
     if (search) {
       const debugParam = new URLSearchParams(search).get(
         TELEMETRY_DEBUG_QUERY_PARAM
@@ -104,8 +131,10 @@ function checkQueryParam(): void {
 
 /**
  * Initializes the telemetry debug override: restores any persisted `sessionStorage` marker,
- * checks `?firebase_telemetry_debug=true|false` in `location.search`, and listens for browser
- * history navigation (`popstate`). Should only be called once per initialization lifecycle;
+ * checks `?firebase_telemetry_debug=true|false` in `location.search`, and keeps the flag in sync
+ * with later URL changes: eagerly on browser history navigation (`popstate`), and lazily from
+ * {@link isTelemetryDebugEnabled} for client-side route transitions (`history.pushState` /
+ * `replaceState`), which fire no event. Should only be called once per initialization lifecycle;
  * returns an unsubscribe function.
  *
  * @internal
@@ -116,11 +145,14 @@ export function initTelemetryDebugOverride(): () => void {
   if (typeof window === 'undefined') {
     return () => {};
   }
+  urlTrackingActive = true;
   const onUrlChange = (): void => {
     checkQueryParam();
   };
   window.addEventListener('popstate', onUrlChange);
   return () => {
     window.removeEventListener('popstate', onUrlChange);
+    urlTrackingActive = false;
+    lastCheckedSearch = undefined;
   };
 }

@@ -126,6 +126,57 @@ describe('debug override', () => {
     expect(sessionStorage.getItem(SESSION_STORAGE_DEBUG_KEY)).toBeNull();
   });
 
+  it('enables the global flag when a client-side pushState navigation adds a debug query parameter', () => {
+    unsubscribe = initTelemetryDebugOverride();
+    expect(isTelemetryDebugEnabled()).toBe(false);
+
+    // SPA routers (React Router, Next.js, Angular) navigate with pushState/replaceState, which
+    // fire no popstate event; the flag is re-synced from the URL on the next read.
+    window.history.pushState(null, '', '?firebase_telemetry_debug=true');
+    expect(isTelemetryDebugEnabled()).toBe(true);
+    expect(sessionStorage.getItem(SESSION_STORAGE_DEBUG_KEY)).toBe('true');
+  });
+
+  it('clears the global flag when a client-side replaceState navigation sets the query parameter to false', () => {
+    window.history.replaceState(null, '', '?firebase_telemetry_debug=true');
+    unsubscribe = initTelemetryDebugOverride();
+    expect(isTelemetryDebugEnabled()).toBe(true);
+
+    window.history.replaceState(null, '', '?firebase_telemetry_debug=false');
+    expect(isTelemetryDebugEnabled()).toBe(false);
+    expect(sessionStorage.getItem(SESSION_STORAGE_DEBUG_KEY)).toBeNull();
+  });
+
+  it('keeps the override on when a client-side navigation drops the query parameter', () => {
+    unsubscribe = initTelemetryDebugOverride();
+    window.history.pushState(null, '', '?firebase_telemetry_debug=true');
+    expect(isTelemetryDebugEnabled()).toBe(true);
+
+    window.history.pushState(null, '', '/other');
+    expect(isTelemetryDebugEnabled()).toBe(true);
+    expect(sessionStorage.getItem(SESSION_STORAGE_DEBUG_KEY)).toBe('true');
+  });
+
+  it('does not re-read the query parameter while the URL is unchanged', () => {
+    window.history.replaceState(null, '', '?firebase_telemetry_debug=true');
+    unsubscribe = initTelemetryDebugOverride();
+    expect(isTelemetryDebugEnabled()).toBe(true);
+
+    // Turning the override off in code wins until the URL changes again.
+    delete (globalThis as Record<string, unknown>)[TELEMETRY_DEBUG_GLOBAL_FLAG];
+    expect(isTelemetryDebugEnabled()).toBe(false);
+  });
+
+  it('stops tracking URL changes after unsubscribing', () => {
+    unsubscribe = initTelemetryDebugOverride();
+    unsubscribe();
+    unsubscribe = undefined;
+
+    window.history.pushState(null, '', '?firebase_telemetry_debug=true');
+    expect(isTelemetryDebugEnabled()).toBe(false);
+    expect(sessionStorage.getItem(SESSION_STORAGE_DEBUG_KEY)).toBeNull();
+  });
+
   it('clears a persisted sessionStorage marker when startup query parameter is false', () => {
     sessionStorage.setItem(SESSION_STORAGE_DEBUG_KEY, 'true');
     window.history.replaceState(null, '', '?firebase_telemetry_debug=false');
