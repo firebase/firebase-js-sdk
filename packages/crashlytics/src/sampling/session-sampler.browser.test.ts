@@ -497,11 +497,31 @@ describe('SessionSampler', () => {
         samplingRate: 1,
         forced: true
       });
-      expect(store.refreshCount).toBe(2);
+      // Already enabled so the session is forced immediately: no second refresh is triggered.
+      expect(store.refreshCount).toBe(1);
 
       // The forced decision is kept without refreshing again.
       sampler.getDecision();
-      expect(store.refreshCount).toBe(2);
+      expect(store.refreshCount).toBe(1);
+    });
+
+    it('does not refresh the config when enabled mid-session on an already-enabled app', () => {
+      const { sampler, store } = createSampler(
+        { samplingRate: 0.01, enabled: true },
+        SESSION_HIGH
+      );
+      expect(sampler.getDecision().sampled).toBe(false);
+      expect(store.refreshCount).toBe(0);
+
+      (globalThis as Record<string, unknown>)[TELEMETRY_DEBUG_GLOBAL_FLAG] =
+        true;
+      expect(sampler.getDecision()).toEqual({
+        sessionId: SESSION_HIGH,
+        sampled: true,
+        samplingRate: 1,
+        forced: true
+      });
+      expect(store.refreshCount).toBe(0);
     });
 
     it('avoids redundant sessionStorage I/O on repeated unforced debug checks while disabled', () => {
