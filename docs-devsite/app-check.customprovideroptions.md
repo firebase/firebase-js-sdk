@@ -22,12 +22,12 @@ export interface CustomProviderOptions
 
 |  Property | Type | Description |
 |  --- | --- | --- |
-|  [getLimitedUseToken](./app-check.customprovideroptions.md#customprovideroptionsgetlimitedusetoken) | () =&gt; Promise&lt;[AppCheckToken](./app-check.appchecktoken.md#appchecktoken_interface)<!-- -->&gt; | Function to get an App Check token suitable for consumption in limited-use scenarios through a custom provider service. <br/> If you do not supply this method when constructing your custom provider, the [CustomProviderOptions.getToken](./app-check.customprovideroptions.md#customprovideroptionsgettoken) method will be invoked instead whenever a limited-use token is requested. |
+|  [getLimitedUseToken](./app-check.customprovideroptions.md#customprovideroptionsgetlimitedusetoken) | () =&gt; Promise&lt;[AppCheckToken](./app-check.appchecktoken.md#appchecktoken_interface)<!-- -->&gt; | Function to get a limited-use App Check token through a custom provider service. <br/> If you don't expect the consumers of your custom provider to request limited-use tokens, you can omit this method when implementing your custom provider. If you do so, whenever a limited-use token is requested, the [CustomProviderOptions.getToken](./app-check.customprovideroptions.md#customprovideroptionsgettoken) method will be invoked instead. |
 |  [getToken](./app-check.customprovideroptions.md#customprovideroptionsgettoken) | () =&gt; Promise&lt;[AppCheckToken](./app-check.appchecktoken.md#appchecktoken_interface)<!-- -->&gt; | Function to get an App Check token through a custom provider service. |
 
 ## CustomProviderOptions.getLimitedUseToken
 
-Function to get an App Check token suitable for consumption in limited-use scenarios through a custom provider service. <br/> If you do not supply this method when constructing your custom provider, the [CustomProviderOptions.getToken](./app-check.customprovideroptions.md#customprovideroptionsgettoken) method will be invoked instead whenever a limited-use token is requested.
+Function to get a limited-use App Check token through a custom provider service. <br/> If you don't expect the consumers of your custom provider to request limited-use tokens, you can omit this method when implementing your custom provider. If you do so, whenever a limited-use token is requested, the [CustomProviderOptions.getToken](./app-check.customprovideroptions.md#customprovideroptionsgettoken) method will be invoked instead.
 
 <b>Signature:</b>
 

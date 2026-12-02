@@ -1580,11 +1580,13 @@ declare namespace firebase.appCheck {
      */
     getToken: () => Promise<AppCheckToken>;
     /**
-     * Function to get an App Check token suitable for consumption in limited-use scenarios
-     * through a custom provider service.
+     * Function to get a limited-use App Check token through a custom provider
+     * service.
      * <br/>
-     * If you do not supply this method when constructing your custom provider, the
-     * `getToken` method will be invoked instead whenever a limited-use token is requested.
+     * If you don't expect the consumers of your custom provider to request
+     * limited-use tokens, you can omit this method when implementing your custom
+     * provider. If you do so, whenever a limited-use token is requested, the
+     * `getToken` method will be invoked instead.
      */
     getLimitedUseToken?: () => Promise<AppCheckToken>;
   }
@@ -1691,7 +1693,7 @@ declare namespace firebase.appCheck {
      */
     getToken(): Promise<AppCheckToken>;
     /**
-     * Returns an App Check token suitable for consumption in limited-use scenarios.
+     * Returns a limited-use App Check token.
      */
     getLimitedUseToken?(): Promise<AppCheckToken>;
   }
