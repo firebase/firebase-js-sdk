@@ -189,14 +189,6 @@ export function sqlSettingsEqual(
   left: Readonly<FirebaseSqlSettings>,
   right: Readonly<FirebaseSqlSettings>
 ): boolean {
-  if (
-    !left ||
-    !right ||
-    typeof left !== 'object' ||
-    typeof right !== 'object'
-  ) {
-    return false;
-  }
   if (left === right) {
     return true;
   }

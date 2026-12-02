@@ -449,19 +449,6 @@ describe('FirebaseSql', () => {
           { headers: { 'Invalid Header': 'a\nb' } }
         )
       ).toBe(true);
-
-      expect(
-        FirebaseSql.sqlSettingsEqual(
-          null as unknown as FirebaseSql.FirebaseSqlSettings,
-          {}
-        )
-      ).toBe(false);
-      expect(
-        FirebaseSql.sqlSettingsEqual(
-          {},
-          undefined as unknown as FirebaseSql.FirebaseSqlSettings
-        )
-      ).toBe(false);
     });
   });
 
