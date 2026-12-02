@@ -136,9 +136,10 @@ function getRefreshIntervalMs(cacheControl: string | null): number {
  * server's `Cache-Control` and `Age` headers, so a fetch never returns a configuration older than
  * one cache lifetime (16 minutes by default) and repeated fetches are cheap.
  *
- * Fetch failures are swallowed: the
- * previous configuration stays in effect and telemetry continues to flow. They are not retried
- * early, because error responses are never cached and every retry would reach the backend.
+ * Transient fetch failures (network errors, timeouts, 429, 5xx) are swallowed: the previous
+ * configuration stays in effect and telemetry continues to flow, and they are not retried early.
+ * On HTTP 403 or 404 (app inactive or not onboarded), telemetry collection is disabled for the
+ * current page without writing to `localStorage`, so the next page load checks again.
  *
  * @internal
  */
@@ -297,7 +298,8 @@ export class ClientConfigStore {
       );
       if (response.status === 404 || response.status === 403) {
         // App not onboarded or inactive: the backend rejects all exports, so don't collect on
-        // this page. Not cached: the next page load fetches again.
+        // this page. Not saved to localStorage, so the next page load checks again (honoring any
+        // HTTP cache headers on the 404).
         diag.debug(
           `Firebase Crashlytics: client config fetch failed with status ${response.status}, not collecting telemetry`
         );

@@ -157,16 +157,26 @@ describe('ClientConfigStore', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it('stops collecting without caching on a 404 or 403 (app not onboarded or inactive)', async () => {
+  it('stops collecting without writing to localStorage on a 404 or 403', async () => {
     for (const status of [404, 403]) {
+      localStorage.removeItem(STORAGE_KEY);
+      fetchStub.mockResolvedValue(new Response('Not Found', { status }));
+      let store = createStore();
+      store.start();
+      await store.refreshIfStale();
+      expect(store.config).toEqual({ samplingRate: 0, enabled: false });
+      expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+      store.stop();
+
       const cached = { samplingRate: 0.4, enabled: true };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
       fetchStub.mockResolvedValue(jsonResponse({ error: {} }, status));
-      const store = createStore();
+      store = createStore();
       store.start();
       await store.refreshIfStale();
       expect(store.config).toEqual({ samplingRate: 0, enabled: false });
       expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(cached);
+      store.stop();
     }
   });
 
