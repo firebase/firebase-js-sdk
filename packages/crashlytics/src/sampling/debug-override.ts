@@ -22,13 +22,13 @@ import {
 } from '../constants';
 
 /**
- * `location.search` as of the last {@link checkQueryParam} call, while the override initialized by
- * {@link initTelemetryDebugOverride} is active; `undefined` otherwise. Lets
+ * `location.search` as of the last {@link checkQueryParam} call, while at least one override
+ * initialized by {@link initTelemetryDebugOverride} is active; `undefined` otherwise. Lets
  * {@link isTelemetryDebugEnabled} notice client-side navigations (`history.pushState` /
  * `replaceState`, used by SPA routers) that fire no `popstate` event.
  */
 let lastCheckedSearch: string | undefined;
-let urlTrackingActive = false;
+let activeOverridesCount = 0;
 
 /** Returns `location.search`, or `undefined` outside a browser or if `location` is inaccessible. */
 function currentSearch(): string | undefined {
@@ -42,16 +42,16 @@ function currentSearch(): string | undefined {
 /**
  * Returns whether the in-memory `FIREBASE_TELEMETRY_DEBUG` flag is active.
  *
- * While the override is active, this first re-syncs the flag from the URL if `location.search`
- * changed since it was last checked (a string comparison; the URL is only parsed on change), so a
- * `?firebase_telemetry_debug=true|false` added by a client-side route transition is honored from
- * the next sampling decision. It never reads `sessionStorage`, so it can be called on every
- * sampling decision without synchronous storage overhead.
+ * While at least one override is active, this first re-syncs the flag from the URL if
+ * `location.search` changed since it was last checked (a string comparison; the URL is only parsed
+ * on change), so a `?firebase_telemetry_debug=true|false` added by a client-side route transition
+ * is honored from the next sampling decision. It never reads `sessionStorage`, so it can be called
+ * on every sampling decision without synchronous storage overhead.
  *
  * @internal
  */
 export function isTelemetryDebugEnabled(): boolean {
-  if (urlTrackingActive && currentSearch() !== lastCheckedSearch) {
+  if (activeOverridesCount > 0 && currentSearch() !== lastCheckedSearch) {
     checkQueryParam();
   }
   const globalFlag = (globalThis as unknown as Record<string, unknown>)[
@@ -145,14 +145,21 @@ export function initTelemetryDebugOverride(): () => void {
   if (typeof window === 'undefined') {
     return () => {};
   }
-  urlTrackingActive = true;
+  let active = true;
+  activeOverridesCount++;
   const onUrlChange = (): void => {
     checkQueryParam();
   };
   window.addEventListener('popstate', onUrlChange);
   return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
     window.removeEventListener('popstate', onUrlChange);
-    urlTrackingActive = false;
-    lastCheckedSearch = undefined;
+    activeOverridesCount--;
+    if (activeOverridesCount === 0) {
+      lastCheckedSearch = undefined;
+    }
   };
 }

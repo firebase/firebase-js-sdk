@@ -177,6 +177,36 @@ describe('debug override', () => {
     expect(sessionStorage.getItem(SESSION_STORAGE_DEBUG_KEY)).toBeNull();
   });
 
+  it('keeps tracking URL changes while another instance remains subscribed', () => {
+    unsubscribe = initTelemetryDebugOverride();
+    const unsubscribeSecond = initTelemetryDebugOverride();
+    try {
+      // Unsubscribing the second instance (even twice) must not break tracking for the first.
+      unsubscribeSecond();
+      unsubscribeSecond();
+
+      window.history.pushState(null, '', '?firebase_telemetry_debug=true');
+      expect(isTelemetryDebugEnabled()).toBe(true);
+      expect(sessionStorage.getItem(SESSION_STORAGE_DEBUG_KEY)).toBe('true');
+
+      // Once the last remaining instance unsubscribes, URL tracking stops.
+      unsubscribe();
+      unsubscribe = undefined;
+      sessionStorage.clear();
+      delete (globalThis as Record<string, unknown>)[
+        TELEMETRY_DEBUG_GLOBAL_FLAG
+      ];
+      window.history.pushState(
+        null,
+        '',
+        '?other=1&firebase_telemetry_debug=true'
+      );
+      expect(isTelemetryDebugEnabled()).toBe(false);
+    } finally {
+      unsubscribeSecond();
+    }
+  });
+
   it('clears a persisted sessionStorage marker when startup query parameter is false', () => {
     sessionStorage.setItem(SESSION_STORAGE_DEBUG_KEY, 'true');
     window.history.replaceState(null, '', '?firebase_telemetry_debug=false');
