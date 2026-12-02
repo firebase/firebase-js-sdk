@@ -124,16 +124,13 @@ export class SessionSampler {
       return cached;
     }
 
-    if (debug) {
-      // Not forced yet (e.g. telemetry is disabled): refresh for a later export.
+    const config = this._configStore.config;
+    if (debug && !config.enabled) {
+      // Not forced yet because telemetry is disabled: refresh for a later export.
       void this._configStore.refreshIfStale();
     }
 
-    const decision = this._computeDecision(
-      sessionId,
-      this._configStore.config,
-      debug
-    );
+    const decision = this._computeDecision(sessionId, config, debug);
     if (!cached || !decisionsEqual(cached, decision)) {
       this._decision = decision;
       this._persistDecision(decision);
