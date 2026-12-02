@@ -181,15 +181,29 @@ export class PersistenceUserManager {
     }
 
     // Eliminate any persistences that are not available
+    const timedOutPersistences = new Set<PersistenceInternal>();
     const availablePersistences = (
       await Promise.all(
         persistenceHierarchy.map(async persistence => {
           try {
+            if (persistence._probeAvailability) {
+              const { available, timedOut } =
+                await persistence._probeAvailability();
+              if (available) {
+                return persistence;
+              }
+              if (timedOut) {
+                unreadablePersistences.add(persistence);
+                timedOutPersistences.add(persistence);
+              }
+              return undefined;
+            }
             if (await persistence._isAvailable()) {
               return persistence;
             }
             if (persistence._lastProbeTimedOut) {
               unreadablePersistences.add(persistence);
+              timedOutPersistences.add(persistence);
             }
           } catch {
             return undefined;
@@ -218,10 +232,15 @@ export class PersistenceUserManager {
       p => p._shouldAllowMigration
     );
 
-    // If the persistence does _not_ allow migration, just finish off here
+    // If the persistence does _not_ allow migration, no migration target is
+    // available, or the store holding the existing user only failed its
+    // availability probe due to a transient timeout (#10691), keep
+    // selectedPersistence as the single source of truth instead of copying the
+    // user to a lower-priority store while leaving stale state behind.
     if (
       !selectedPersistence._shouldAllowMigration ||
-      !migrationHierarchy.length
+      !migrationHierarchy.length ||
+      timedOutPersistences.has(selectedPersistence)
     ) {
       return new PersistenceUserManager(selectedPersistence, auth, userKey);
     }

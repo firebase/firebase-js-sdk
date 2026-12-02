@@ -451,7 +451,10 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     }
 
     return this.queue(async () => {
-      await this.directlySetCurrentUser(user as UserInternal | null);
+      await this.directlySetCurrentUser(
+        user as UserInternal | null,
+        /* persistBeforeUpdatingState */ true
+      );
       this.notifyAuthListeners();
     });
   }
@@ -800,16 +803,23 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
    * because the queue shouldn't rely on another queued callback.
    */
   private async directlySetCurrentUser(
-    user: UserInternal | null
+    user: UserInternal | null,
+    persistBeforeUpdatingState = false
   ): Promise<void> {
-    if (this.currentUser && this.currentUser !== user) {
-      this._currentUser._stopProactiveRefresh();
-    }
-    if (user && this.isProactiveRefreshEnabled) {
-      user._startProactiveRefresh();
-    }
+    const updateInMemoryState = (): void => {
+      if (this.currentUser && this.currentUser !== user) {
+        this._currentUser._stopProactiveRefresh();
+      }
+      if (user && this.isProactiveRefreshEnabled) {
+        user._startProactiveRefresh();
+      }
 
-    this.currentUser = user;
+      this.currentUser = user;
+    };
+
+    if (!persistBeforeUpdatingState) {
+      updateInMemoryState();
+    }
 
     if (this.persistenceManager) {
       try {
@@ -828,6 +838,10 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
         error.customData = { originalError: e };
         throw error;
       }
+    }
+
+    if (persistBeforeUpdatingState) {
+      updateInMemoryState();
     }
   }
 

@@ -210,9 +210,9 @@ describe('core/persistence/persistence_user_manager', () => {
       expect((await out.getCurrentUser())!.uid).toBe(user.uid);
     });
 
-    it('skips _remove on persistence whose _isAvailable timed out', async () => {
-      const a = makePersistence(PersistenceType.NONE, true);
-      const b = makePersistence(PersistenceType.NONE, true);
+    it('keeps primary persistence with existing user and skips migration when _isAvailable timed out (#10691)', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
       const search = [a.persistence, b.persistence];
       const auth = await testAuth();
       const user = testUser(auth, 'uid');
@@ -226,12 +226,74 @@ describe('core/persistence/persistence_user_manager', () => {
       b.stub._get.mockResolvedValue(null);
 
       const out = await PersistenceUserManager.create(auth, search);
-      expect(b.stub._set).toHaveBeenCalledExactlyOnceWith(
-        'firebase:authUser:test-api-key:test-app',
-        user.toJSON()
-      );
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
+      expect(b.stub._remove).not.toHaveBeenCalled();
+      expect(out.persistence).toBe(a.persistence);
+      expect((await out.getCurrentUser())?.uid).toBe('uid');
+    });
+
+    it('falls back to secondary persistence and skips _remove on primary when primary has no user and _isAvailable timed out', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const search = [a.persistence, b.persistence];
+      const auth = await testAuth();
+      a.stub._isAvailable.mockImplementation(async () => {
+        (a.persistence as { _lastProbeTimedOut?: boolean })._lastProbeTimedOut =
+          true;
+        return false;
+      });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(null);
+      b.stub._get.mockResolvedValue(null);
+
+      const out = await PersistenceUserManager.create(auth, search);
+      expect(b.stub._set).not.toHaveBeenCalled();
       expect(a.stub._remove).not.toHaveBeenCalled();
       expect(out.persistence).toBe(b.persistence);
+    });
+
+    it('falls back to secondary user and skips _remove on primary when primary has no user and _isAvailable timed out', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'secondary-uid');
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(null);
+      b.stub._get.mockResolvedValue(user.toJSON());
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(out.persistence).toBe(b.persistence);
+      expect((await out.getCurrentUser())?.uid).toBe('secondary-uid');
+      expect(a.stub._remove).not.toHaveBeenCalled();
+    });
+
+    it('uses per-call _probeAvailability result instead of racing on shared _lastProbeTimedOut', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'uid-concurrent');
+      a.stub._get.mockResolvedValue(user.toJSON());
+      // Even if a concurrent caller resets _lastProbeTimedOut to false, _probeAvailability
+      // preserves this call's timedOut=true result.
+      (a.persistence as { _lastProbeTimedOut?: boolean })._lastProbeTimedOut =
+        false;
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(out.persistence).toBe(a.persistence);
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
     });
 
     it('uses default user key if none provided', async () => {

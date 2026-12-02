@@ -49,4 +49,6 @@ export interface PersistenceInternal extends Persistence {
   _shouldAllowMigration?: boolean;
   // Whether the most recent _isAvailable() call failed due to a timeout.
   _lastProbeTimedOut?: boolean;
+  // Per-call availability probe returning timeout status without racing on shared singleton state.
+  _probeAvailability?(): Promise<{ available: boolean; timedOut: boolean }>;
 }

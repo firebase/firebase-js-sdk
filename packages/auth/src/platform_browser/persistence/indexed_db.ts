@@ -46,6 +46,7 @@ export const DB_NAME = 'firebaseLocalStorageDb';
 const DB_VERSION = 1;
 const DB_OBJECTSTORE_NAME = 'firebaseLocalStorage';
 const DB_DATA_KEYPATH = 'fbase_key';
+export const _BROADCAST_CHANNEL_NAME = 'firebase:auth:idb';
 
 export const _POLLING_INTERVAL_MS = 800;
 export const _TRANSACTION_RETRY_COUNT = 3;
@@ -227,6 +228,121 @@ export function _deleteObject(
   return new DBPromise<void>(request).toPromise(timeoutMs);
 }
 
+function putObjectAndDetectChange(
+  db: IDBDatabase,
+  key: string,
+  value: PersistenceValue | string,
+  timeoutMs = _DB_TIMEOUT_MS
+): Promise<boolean> {
+  const store = getObjectStore(db, true);
+  return new Promise<boolean>((resolve, reject) => {
+    let settled = false;
+    let activeRequest: IDBRequest | undefined;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try {
+          (store.transaction ?? activeRequest?.transaction)?.abort();
+        } catch {}
+        reject(new Error(DB_TIMEOUT_ERROR));
+      }
+    }, timeoutMs);
+
+    const fail = (err: unknown): void => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    };
+
+    const getRequest = store.get(key);
+    activeRequest = getRequest;
+    getRequest.addEventListener('error', () => fail(getRequest.error));
+    getRequest.addEventListener('success', () => {
+      if (settled) {
+        return;
+      }
+      const existing = getRequest.result as DBObject | undefined;
+      const changed =
+        existing === undefined ||
+        JSON.stringify(existing.value) !== JSON.stringify(value);
+      try {
+        const putRequest = store.put({
+          [DB_DATA_KEYPATH]: key,
+          value
+        });
+        activeRequest = putRequest;
+        putRequest.addEventListener('error', () => fail(putRequest.error));
+        putRequest.addEventListener('success', () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(changed);
+          }
+        });
+      } catch (e) {
+        fail(e);
+      }
+    });
+  });
+}
+
+function deleteObjectAndDetectChange(
+  db: IDBDatabase,
+  key: string,
+  timeoutMs = _DB_TIMEOUT_MS
+): Promise<boolean> {
+  const store = getObjectStore(db, true);
+  return new Promise<boolean>((resolve, reject) => {
+    let settled = false;
+    let activeRequest: IDBRequest | undefined;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try {
+          (store.transaction ?? activeRequest?.transaction)?.abort();
+        } catch {}
+        reject(new Error(DB_TIMEOUT_ERROR));
+      }
+    }, timeoutMs);
+
+    const fail = (err: unknown): void => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    };
+
+    const getRequest = store.get(key);
+    activeRequest = getRequest;
+    getRequest.addEventListener('error', () => fail(getRequest.error));
+    getRequest.addEventListener('success', () => {
+      if (settled) {
+        return;
+      }
+      const wasPresent = getRequest.result !== undefined;
+      try {
+        const deleteRequest = store.delete(key);
+        activeRequest = deleteRequest;
+        deleteRequest.addEventListener('error', () =>
+          fail(deleteRequest.error)
+        );
+        deleteRequest.addEventListener('success', () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(wasPresent);
+          }
+        });
+      } catch (e) {
+        fail(e);
+      }
+    });
+  });
+}
+
 class IndexedDBLocalPersistence implements InternalPersistence {
   static type: 'LOCAL' = 'LOCAL';
 
@@ -239,6 +355,11 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   // setTimeout return value is platform specific
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private pollTimer: any | null = null;
+  private broadcastChannel: BroadcastChannel | null = null;
+  private activePollPromise: Promise<void> | null = null;
+  private pollQueued = false;
+  private pollPendingAfterWrite = false;
+  private pollGeneration = 0;
   private isClosing = false;
   private pendingWrites = 0;
   _lastProbeTimedOut = false;
@@ -252,7 +373,8 @@ class IndexedDBLocalPersistence implements InternalPersistence {
 
   private readonly onPageHide = (): void => {
     this.isClosing = true;
-    this.stopPolling();
+    this.pollGeneration++;
+    this.stopSync();
     if (this.dbPromise) {
       this.dbPromise.then(db => db.close()).catch(() => {});
       this.dbPromise = null;
@@ -263,8 +385,26 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     if (this.isClosing) {
       this.isClosing = false;
       if (Object.keys(this.listeners).length > 0) {
-        this.startPolling();
+        this.startSync();
+        if (this.broadcastChannel) {
+          // Catch up on any IndexedDB updates that occurred while cached in bfcache.
+          this.schedulePoll();
+        }
       }
+    }
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      !this.isClosing &&
+      this.broadcastChannel &&
+      Object.keys(this.listeners).length > 0
+    ) {
+      // Catch up on any BroadcastChannel messages missed while a background tab
+      // was frozen, or writes from tabs running older SDK versions.
+      this.schedulePoll();
     }
   };
 
@@ -276,6 +416,12 @@ class IndexedDBLocalPersistence implements InternalPersistence {
       window.addEventListener('pagehide', this.onPageHide);
       window.addEventListener('pageshow', this.onPageShow);
     }
+    if (
+      typeof document !== 'undefined' &&
+      typeof document.addEventListener === 'function'
+    ) {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
   }
 
   private unregisterLifecycleListeners(): void {
@@ -285,6 +431,12 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     ) {
       window.removeEventListener('pagehide', this.onPageHide);
       window.removeEventListener('pageshow', this.onPageShow);
+    }
+    if (
+      typeof document !== 'undefined' &&
+      typeof document.removeEventListener === 'function'
+    ) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
     }
   }
 
@@ -439,22 +591,32 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     }
   }
 
-  async _isAvailable(): Promise<boolean> {
-    this._lastProbeTimedOut = false;
+  async _probeAvailability(): Promise<{
+    available: boolean;
+    timedOut: boolean;
+  }> {
     try {
-      if (!indexedDB) {
-        return false;
+      if (typeof indexedDB === 'undefined' || !indexedDB) {
+        return { available: false, timedOut: false };
       }
       await this._withRetries(async (db: IDBDatabase) => {
         await _putObject(db, STORAGE_AVAILABLE_KEY, '1', _DB_PROBE_TIMEOUT_MS);
         await _deleteObject(db, STORAGE_AVAILABLE_KEY, _DB_PROBE_TIMEOUT_MS);
       });
-      return true;
+      return { available: true, timedOut: false };
     } catch (e) {
-      this._lastProbeTimedOut =
-        e instanceof Error && e.message === DB_TIMEOUT_ERROR;
+      return {
+        available: false,
+        timedOut: e instanceof Error && e.message === DB_TIMEOUT_ERROR
+      };
     }
-    return false;
+  }
+
+  async _isAvailable(): Promise<boolean> {
+    this._lastProbeTimedOut = false;
+    const { available, timedOut } = await this._probeAvailability();
+    this._lastProbeTimedOut = timedOut;
+    return available;
   }
 
   private async _withPendingWrite(write: () => Promise<void>): Promise<void> {
@@ -463,13 +625,27 @@ class IndexedDBLocalPersistence implements InternalPersistence {
       await write();
     } finally {
       this.pendingWrites--;
+      if (
+        this.pendingWrites === 0 &&
+        this.pollPendingAfterWrite &&
+        !this.isClosing &&
+        Object.keys(this.listeners).length > 0
+      ) {
+        this.pollPendingAfterWrite = false;
+        this.schedulePoll();
+      }
     }
   }
 
   async _set(key: string, value: PersistenceValue): Promise<void> {
     return this._withPendingWrite(async () => {
-      await this._withRetries((db: IDBDatabase) => _putObject(db, key, value));
+      const changed = await this._withRetries((db: IDBDatabase) =>
+        putObjectAndDetectChange(db, key, value)
+      );
       this.localCache[key] = value;
+      if (changed) {
+        this.notifyBroadcastChannel(key);
+      }
       return this.notifyServiceWorker(key);
     });
   }
@@ -495,8 +671,13 @@ class IndexedDBLocalPersistence implements InternalPersistence {
 
   async _remove(key: string): Promise<void> {
     return this._withPendingWrite(async () => {
-      await this._withRetries((db: IDBDatabase) => _deleteObject(db, key));
+      const wasPresent = await this._withRetries((db: IDBDatabase) =>
+        deleteObjectAndDetectChange(db, key)
+      );
       delete this.localCache[key];
+      if (wasPresent) {
+        this.notifyBroadcastChannel(key);
+      }
       return this.notifyServiceWorker(key);
     });
   }
@@ -505,6 +686,11 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     if (this.isClosing) {
       return [];
     }
+    if (this.pendingWrites !== 0) {
+      this.pollPendingAfterWrite = true;
+      return [];
+    }
+    const generation = this.pollGeneration;
     try {
       // TODO: check if we need to fallback if getAll is not supported
       const result = await this._withRetries((db: IDBDatabase) => {
@@ -512,7 +698,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
         return new DBPromise<DBObject[] | null>(getAllRequest).toPromise();
       });
 
-      if (this.isClosing) {
+      if (this.isClosing || generation !== this.pollGeneration) {
         return [];
       }
 
@@ -520,8 +706,9 @@ class IndexedDBLocalPersistence implements InternalPersistence {
         return [];
       }
 
-      // If we have pending writes in progress abort, we'll get picked up on the next poll
+      // If we have pending writes in progress, defer so we re-sync once the local write finishes.
       if (this.pendingWrites !== 0) {
+        this.pollPendingAfterWrite = true;
         return [];
       }
 
@@ -566,6 +753,95 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     }
   }
 
+  private schedulePoll(): void {
+    if (this.isClosing || Object.keys(this.listeners).length === 0) {
+      return;
+    }
+    if (this.activePollPromise) {
+      this.pollQueued = true;
+      return;
+    }
+    this.activePollPromise = this._poll()
+      .then(() => {})
+      .finally(() => {
+        this.activePollPromise = null;
+        if (
+          this.pollQueued &&
+          !this.isClosing &&
+          Object.keys(this.listeners).length > 0
+        ) {
+          this.pollQueued = false;
+          this.schedulePoll();
+        }
+      });
+  }
+
+  private startBroadcastChannel(): boolean {
+    if (typeof BroadcastChannel !== 'function') {
+      return false;
+    }
+    try {
+      const channel = new BroadcastChannel(_BROADCAST_CHANNEL_NAME);
+      channel.onmessage = (event: MessageEvent) => {
+        const changedKey = event.data?.key;
+        if (
+          typeof changedKey === 'string' &&
+          !Object.prototype.hasOwnProperty.call(this.listeners, changedKey)
+        ) {
+          return;
+        }
+        this.schedulePoll();
+      };
+      this.broadcastChannel = channel;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private stopBroadcastChannel(): void {
+    if (this.broadcastChannel) {
+      this.broadcastChannel.close();
+      this.broadcastChannel = null;
+    }
+  }
+
+  private notifyBroadcastChannel(key: string): void {
+    if (typeof BroadcastChannel !== 'function') {
+      return;
+    }
+    try {
+      if (this.broadcastChannel) {
+        this.broadcastChannel.postMessage({ key });
+      } else {
+        const channel = new BroadcastChannel(_BROADCAST_CHANNEL_NAME);
+        try {
+          channel.postMessage({ key });
+        } finally {
+          channel.close();
+        }
+      }
+    } catch {
+      // Best effort; ignore errors if BroadcastChannel is unavailable.
+    }
+  }
+
+  private startSync(): void {
+    this.stopSync();
+    if (this.startBroadcastChannel()) {
+      return;
+    }
+    this.startPolling();
+  }
+
+  private stopSync(): void {
+    this.pollGeneration++;
+    this.stopBroadcastChannel();
+    this.stopPolling();
+    this.pollQueued = false;
+    this.pollPendingAfterWrite = false;
+  }
+
   private startPolling(): void {
     this.stopPolling();
 
@@ -584,7 +860,8 @@ class IndexedDBLocalPersistence implements InternalPersistence {
 
   _addListener(key: string, listener: StorageEventListener): void {
     if (Object.keys(this.listeners).length === 0) {
-      this.startPolling();
+      this.isClosing = false;
+      this.startSync();
       this.registerLifecycleListeners();
     }
     if (!this.listeners[key]) {
@@ -607,7 +884,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     }
 
     if (Object.keys(this.listeners).length === 0) {
-      this.stopPolling();
+      this.stopSync();
       this.unregisterLifecycleListeners();
     }
   }

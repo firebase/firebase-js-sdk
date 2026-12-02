@@ -203,6 +203,28 @@ describe('core/auth/auth_impl', () => {
       );
       await expect(auth.signOut()).rejects.toThrow(AuthErrorCode.LOGIN_BLOCKED);
     });
+    it('preserves currentUser and proactive refresh if persistence remove fails', async () => {
+      const user = testUser(auth, 'test');
+      const stopRefreshSpy = vi.spyOn(user, '_stopProactiveRefresh');
+      await auth._updateCurrentUser(user);
+      const stateSpy = vi.fn();
+      auth.onAuthStateChanged(stateSpy);
+      await auth.authStateReady();
+      stateSpy.mockClear();
+
+      persistenceStub._remove.mockRejectedValueOnce(new Error('DB_TIMEOUT'));
+      await expect(auth.signOut()).rejects.toThrow('DB_TIMEOUT');
+
+      expect(auth.currentUser).toBe(user);
+      expect(stopRefreshSpy).not.toHaveBeenCalled();
+      expect(stateSpy).not.toHaveBeenCalled();
+
+      // Succeeds cleanly once persistence recovers
+      await auth.signOut();
+      expect(auth.currentUser).toBeNull();
+      expect(stopRefreshSpy).toHaveBeenCalledTimes(1);
+      expect(stateSpy).toHaveBeenCalledWith(null);
+    });
   });
 
   describe('#useDeviceLanguage', () => {

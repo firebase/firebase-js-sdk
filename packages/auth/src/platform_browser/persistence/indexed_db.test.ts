@@ -16,7 +16,24 @@
  */
 
 import { FakeServiceWorker } from '../../../test/helpers/fake_service_worker';
-import { testAuth, testUser } from '../../../test/helpers/mock_auth';
+import {
+  FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+  FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+  TEST_AUTH_DOMAIN,
+  TEST_HOST,
+  TEST_KEY,
+  TEST_SCHEME,
+  TEST_TOKEN_HOST,
+  testAuth,
+  testUser
+} from '../../../test/helpers/mock_auth';
+import { mockEndpoint } from '../../../test/helpers/api/helper';
+import * as mockFetch from '../../../test/helpers/mock_fetch';
+import { FirebaseApp } from '@firebase/app';
+import { Endpoint } from '../../api';
+import { debugErrorMap } from '../../index';
+import { AuthImpl } from '../../core/auth/auth_impl';
+import { ClientPlatform } from '../../core/util/version';
 import { PersistenceInternal, PersistenceType } from '../../core/persistence';
 import {
   _persistenceKeyName,
@@ -24,6 +41,7 @@ import {
   PersistenceUserManager
 } from '../../core/persistence/persistence_user_manager';
 import { browserLocalPersistence } from './local_storage';
+import { browserSessionPersistence } from './session_storage';
 import {
   SingletonInstantiator,
   _getInstance
@@ -37,6 +55,8 @@ import { Receiver } from '../messagechannel/receiver';
 import { Sender } from '../messagechannel/sender';
 import * as workerUtil from '../util/worker';
 import {
+  _BROADCAST_CHANNEL_NAME,
+  DB_NAME,
   _deleteObject,
   indexedDBLocalPersistence,
   _clearDatabase,
@@ -63,11 +83,16 @@ describe('platform_browser/persistence/indexed_db', () => {
     (persistence as any).listeners = {};
     (persistence as any).localCache = {};
     (persistence as any).pendingWrites = 0;
-    (persistence as any).stopPolling();
+    (persistence as any).isClosing = false;
+    (persistence as any)._lastProbeTimedOut = false;
+    (persistence as any).activePollPromise = null;
+    (persistence as any).stopSync();
+    (persistence as any).unregisterLifecycleListeners();
   });
 
   afterEach(() => {
-    (persistence as any).stopPolling();
+    (persistence as any).stopSync();
+    (persistence as any).unregisterLifecycleListeners();
     vi.restoreAllMocks();
   });
 
@@ -75,6 +100,29 @@ describe('platform_browser/persistence/indexed_db', () => {
     vi.advanceTimersByTime(_POLLING_INTERVAL_MS + 1);
     // Wait a little for the poll operation to complete
     await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
+  async function waitForScheduledPoll(
+    target: PersistenceInternal = persistence
+  ): Promise<void> {
+    // Allow BroadcastChannel message delivery task to enqueue activePollPromise.
+    await new Promise(resolve => setTimeout(resolve, 30));
+    while ((target as any).activePollPromise) {
+      await (target as any).activePollPromise;
+    }
+  }
+
+  async function broadcastKeyChange(
+    changedKey: string,
+    target: PersistenceInternal = persistence
+  ): Promise<void> {
+    const channel = new BroadcastChannel(_BROADCAST_CHANNEL_NAME);
+    try {
+      channel.postMessage({ key: changedKey });
+      await waitForScheduledPoll(target);
+    } finally {
+      channel.close();
+    }
   }
 
   it('should work with persistence type', async () => {
@@ -260,8 +308,7 @@ describe('platform_browser/persistence/indexed_db', () => {
           persistence
         ]);
         expect(abortSpy).toHaveBeenCalledTimes(1);
-        // Stop background polling before testing getCurrentUser() so in-flight 800ms _poll()
-        // timers from step 3 don't fire during step 4's abortSpy assertions
+        // Detach listeners from step 3 before resetting abortSpy for step 4
         singleManager.delete();
         // Keeps indexedDBLocalPersistence and returns the user (cached in localCache during initial _get
         // before _isAvailable queued a readwrite lock) even when subsequent getCurrentUser() times out!
@@ -280,10 +327,11 @@ describe('platform_browser/persistence/indexed_db', () => {
         ]);
 
         // Verify Tab B2 read the user via readonly _get before _isAvailable queued a readwrite lock,
-        // migrated the user to browserLocalPersistence, skipped _remove on the unavailable
-        // indexedDBLocalPersistence, and preserved the signed-in user!
+        // kept indexedDBLocalPersistence as the single source of truth instead of copying the user
+        // into localStorage (preventing #10691 split-brain), and preserved the signed-in user!
         expect(abortSpy).toHaveBeenCalledTimes(1);
-        expect(multiManager.persistence).toBe(fallbackLocal);
+        expect(multiManager.persistence).toBe(persistence);
+        expect(await fallbackLocal._get(userKey)).toBeNull();
         expect((await multiManager.getCurrentUser())?.uid).toBe(
           'tab-a-signed-in-uid'
         );
@@ -382,84 +430,227 @@ describe('platform_browser/persistence/indexed_db', () => {
       db.close();
     });
 
-    beforeEach(async () => {
-      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-      callback = vi.fn();
-      persistence._addListener(key, callback);
-    });
-
-    afterEach(async () => {
-      persistence._removeListener(key, callback);
-      await _clearDatabase(db);
-      vi.useRealTimers();
-    });
-
-    it('should not trigger a listener when there are no changes', async () => {
-      await waitUntilPoll();
-      expect(callback).not.toHaveBeenCalled();
-    });
-
-    it('should trigger a listener when the key changes', async () => {
-      await persistence._get(key); // Ensure cache is populated before change
-      await _putObject(db, key, newValue);
-
-      await waitUntilPoll();
-
-      expect(callback).toHaveBeenCalledWith(newValue);
-    });
-
-    it('should trigger the listener when the key is removed', async () => {
-      await _putObject(db, key, newValue);
-      await waitUntilPoll();
-      callback.mockClear();
-
-      await _deleteObject(db, key);
-
-      await waitUntilPoll();
-
-      expect(callback).toHaveBeenCalledExactlyOnceWith(null);
-    });
-
-    it('should not trigger the listener when a different key changes', async () => {
-      await persistence._get(key); // Ensure cache is populated
-      await _putObject(db, 'other-key', newValue);
-
-      await waitUntilPoll();
-
-      expect(callback).not.toHaveBeenCalled();
-    });
-
-    it('should not trigger if a write is pending', async () => {
-      await persistence._get(key); // Ensure cache is populated
-      await _putObject(db, key, newValue);
-      (persistence as any)['pendingWrites'] = 1;
-
-      await waitUntilPoll();
-
-      expect(callback).not.toHaveBeenCalled();
-      (persistence as any)['pendingWrites'] = 0;
-    });
-
-    describe('with multiple listeners', () => {
-      let otherCallback: Mock;
-
-      beforeEach(() => {
-        otherCallback = vi.fn();
-        persistence._addListener(key, otherCallback);
+    describe('with BroadcastChannel', () => {
+      beforeEach(async () => {
+        callback = vi.fn();
+        persistence._addListener(key, callback);
       });
 
-      afterEach(() => {
-        persistence._removeListener(key, otherCallback);
+      afterEach(async () => {
+        persistence._removeListener(key, callback);
+        await _clearDatabase(db);
       });
 
-      it('should trigger both listeners if multiple listeners are registered', async () => {
+      it('uses BroadcastChannel instead of background polling timer', () => {
+        expect((persistence as any).broadcastChannel).not.toBeNull();
+        expect((persistence as any).pollTimer).toBeNull();
+      });
+
+      it('should not trigger a listener when there are no changes', async () => {
+        await broadcastKeyChange(key);
+        expect(callback).not.toHaveBeenCalled();
+      });
+
+      it('should trigger a listener when another tab writes via IndexedDBLocalPersistence', async () => {
+        await persistence._get(key); // Ensure cache is populated before change
+        const otherTabPersistence = new (
+          indexedDBLocalPersistence as unknown as SingletonInstantiator<PersistenceInternal>
+        )();
+        try {
+          await otherTabPersistence._set(key, newValue);
+          await waitForScheduledPoll();
+          expect(callback).toHaveBeenCalledWith(newValue);
+        } finally {
+          const otherDb = (otherTabPersistence as any).dbPromise;
+          if (otherDb) {
+            (await otherDb).close();
+          }
+        }
+      });
+
+      it('should trigger the listener when another tab removes a key', async () => {
+        await persistence._set(key, newValue);
+        callback.mockClear();
+
+        const otherTabPersistence = new (
+          indexedDBLocalPersistence as unknown as SingletonInstantiator<PersistenceInternal>
+        )();
+        try {
+          await otherTabPersistence._remove(key);
+          await waitForScheduledPoll();
+          expect(callback).toHaveBeenCalledExactlyOnceWith(null);
+        } finally {
+          const otherDb = (otherTabPersistence as any).dbPromise;
+          if (otherDb) {
+            (await otherDb).close();
+          }
+        }
+      });
+
+      it('should not trigger the listener when a different key changes', async () => {
         await persistence._get(key); // Ensure cache is populated
+        await _putObject(db, 'other-key', newValue);
+        await broadcastKeyChange('other-key');
+
+        expect(callback).not.toHaveBeenCalled();
+      });
+
+      it('should defer sync while a write is pending and catch up once the write finishes', async () => {
+        await persistence._get(key); // Ensure cache is populated
+        let resolveWrite!: () => void;
+        const writeGate = new Promise<void>(res => {
+          resolveWrite = res;
+        });
+        let signalBroadcastDone!: () => void;
+        const broadcastDone = new Promise<void>(res => {
+          signalBroadcastDone = res;
+        });
+
+        const pendingWrite = (persistence as any)._withPendingWrite(
+          async () => {
+            await _putObject(db, key, newValue);
+            await broadcastKeyChange(key);
+            expect(callback).not.toHaveBeenCalled();
+            signalBroadcastDone();
+            await writeGate;
+          }
+        );
+
+        await broadcastDone;
+        expect(callback).not.toHaveBeenCalled();
+        resolveWrite();
+        await pendingWrite;
+        await waitForScheduledPoll();
+
+        expect(callback).toHaveBeenCalledExactlyOnceWith(newValue);
+      });
+
+      it('should suppress echo BroadcastChannel posts when IndexedDB already matches, and broadcast when stale localCache diverges', async () => {
+        const postMessageSpy = vi.spyOn(
+          (persistence as any).broadcastChannel,
+          'postMessage'
+        );
+
+        await persistence._set(key, newValue);
+        expect(postMessageSpy).toHaveBeenCalledTimes(1);
+
+        // Echo write of identical value (e.g. from _onStorageEvent) should not rebroadcast
+        await persistence._set(key, newValue);
+        expect(postMessageSpy).toHaveBeenCalledTimes(1);
+
+        // Even if localCache is stale (null), removing a record that actually exists in IDB MUST broadcast
+        (persistence as any).localCache[key] = null;
+        await persistence._remove(key);
+        expect(postMessageSpy).toHaveBeenCalledTimes(2);
+
+        // Removing a key that is already absent from IDB should not rebroadcast
+        await persistence._remove(key);
+        expect(postMessageSpy).toHaveBeenCalledTimes(2);
+      });
+
+      describe('with multiple listeners', () => {
+        let otherCallback: Mock;
+
+        beforeEach(() => {
+          otherCallback = vi.fn();
+          persistence._addListener(key, otherCallback);
+        });
+
+        afterEach(() => {
+          persistence._removeListener(key, otherCallback);
+        });
+
+        it('should trigger both listeners if multiple listeners are registered', async () => {
+          await persistence._get(key); // Ensure cache is populated
+          await _putObject(db, key, newValue);
+          await broadcastKeyChange(key);
+
+          expect(callback).toHaveBeenCalledWith(newValue);
+          expect(otherCallback).toHaveBeenCalledWith(newValue);
+        });
+      });
+    });
+
+    describe('polling fallback when BroadcastChannel is unavailable', () => {
+      beforeEach(async () => {
+        vi.stubGlobal('BroadcastChannel', undefined);
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        callback = vi.fn();
+        persistence._addListener(key, callback);
+      });
+
+      afterEach(async () => {
+        persistence._removeListener(key, callback);
+        await _clearDatabase(db);
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+      });
+
+      it('falls back to polling when BroadcastChannel constructor throws', async () => {
+        persistence._removeListener(key, callback);
+        vi.stubGlobal(
+          'BroadcastChannel',
+          class {
+            constructor() {
+              throw new DOMException('Blocked', 'SecurityError');
+            }
+          }
+        );
+        persistence._addListener(key, callback);
+        expect((persistence as any).broadcastChannel).toBeNull();
+        expect((persistence as any).pollTimer).not.toBeNull();
+
+        // Writes and removals should still resolve cleanly even when BroadcastChannel throws
+        await persistence._set(key, newValue);
+        expect(await persistence._get(key)).toBe(newValue);
+        await persistence._remove(key);
+        expect(await persistence._get(key)).toBeNull();
+      });
+
+      it('should not trigger a listener when there are no changes', async () => {
+        await waitUntilPoll();
+        expect(callback).not.toHaveBeenCalled();
+      });
+
+      it('should trigger a listener when the key changes', async () => {
+        await persistence._get(key); // Ensure cache is populated before change
         await _putObject(db, key, newValue);
 
         await waitUntilPoll();
 
         expect(callback).toHaveBeenCalledWith(newValue);
-        expect(otherCallback).toHaveBeenCalledWith(newValue);
+      });
+
+      it('should trigger the listener when the key is removed', async () => {
+        await _putObject(db, key, newValue);
+        await waitUntilPoll();
+        callback.mockClear();
+
+        await _deleteObject(db, key);
+
+        await waitUntilPoll();
+
+        expect(callback).toHaveBeenCalledExactlyOnceWith(null);
+      });
+
+      it('should not trigger the listener when a different key changes', async () => {
+        await persistence._get(key); // Ensure cache is populated
+        await _putObject(db, 'other-key', newValue);
+
+        await waitUntilPoll();
+
+        expect(callback).not.toHaveBeenCalled();
+      });
+
+      it('should not trigger if a write is pending', async () => {
+        await persistence._get(key); // Ensure cache is populated
+        await _putObject(db, key, newValue);
+        (persistence as any)['pendingWrites'] = 1;
+
+        await waitUntilPoll();
+
+        expect(callback).not.toHaveBeenCalled();
+        (persistence as any)['pendingWrites'] = 0;
       });
     });
   });
@@ -764,10 +955,12 @@ describe('platform_browser/persistence/indexed_db', () => {
       (persistence as any).dbPromise = null;
     });
 
-    afterEach(() => {
+    afterEach(async () => {
       persistence._removeListener(key, callback);
-      (persistence as any).stopPolling();
+      (persistence as any).stopSync();
+      await _clearDatabase(db);
       vi.useRealTimers();
+      vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
 
@@ -775,11 +968,12 @@ describe('platform_browser/persistence/indexed_db', () => {
       const addSpy = vi.spyOn(window, 'addEventListener');
       const removeSpy = vi.spyOn(window, 'removeEventListener');
       const docAddSpy = vi.spyOn(document, 'addEventListener');
+      const docRemoveSpy = vi.spyOn(document, 'removeEventListener');
 
       persistence._addListener(key, callback);
       expect(addSpy).toHaveBeenCalledWith('pagehide', expect.anything());
       expect(addSpy).toHaveBeenCalledWith('pageshow', expect.anything());
-      expect(docAddSpy).not.toHaveBeenCalledWith(
+      expect(docAddSpy).toHaveBeenCalledWith(
         'visibilitychange',
         expect.anything()
       );
@@ -787,35 +981,63 @@ describe('platform_browser/persistence/indexed_db', () => {
       persistence._removeListener(key, callback);
       expect(removeSpy).toHaveBeenCalledWith('pagehide', expect.anything());
       expect(removeSpy).toHaveBeenCalledWith('pageshow', expect.anything());
+      expect(docRemoveSpy).toHaveBeenCalledWith(
+        'visibilitychange',
+        expect.anything()
+      );
     });
 
-    it('should pause polling and close DB on pagehide, and resume on pageshow', async () => {
+    it('should close BroadcastChannel and DB on pagehide, and reopen and catch up on pageshow', async () => {
       persistence._addListener(key, callback);
       await persistence._set(key, value);
 
       // Trigger pagehide
       window.dispatchEvent(new Event('pagehide'));
       expect((persistence as any).isClosing).toBe(true);
+      expect((persistence as any).broadcastChannel).toBeNull();
       expect((persistence as any).pollTimer).toBeNull();
       expect((persistence as any).dbPromise).toBeNull();
 
-      // Ensure polling doesn't run even if clock ticks
+      // Modify DB while in bfcache and ensure broadcasts do not fire while closed
+      callback.mockClear();
+      await _putObject(db, key, 'new-value');
+      await broadcastKeyChange(key);
+      expect(callback).not.toHaveBeenCalled();
+
+      // Trigger pageshow: reopens BroadcastChannel and catches up missed change
+      window.dispatchEvent(new Event('pageshow'));
+      expect((persistence as any).isClosing).toBe(false);
+      expect((persistence as any).broadcastChannel).not.toBeNull();
+      expect((persistence as any).pollTimer).toBeNull();
+
+      await waitForScheduledPoll();
+      expect(callback).toHaveBeenCalledWith('new-value');
+    });
+
+    it('should pause fallback polling and close DB on pagehide, and resume on pageshow when BroadcastChannel is unavailable', async () => {
+      vi.stubGlobal('BroadcastChannel', undefined);
+      persistence._addListener(key, callback);
+      await persistence._set(key, value);
+
+      window.dispatchEvent(new Event('pagehide'));
+      expect((persistence as any).isClosing).toBe(true);
+      expect((persistence as any).pollTimer).toBeNull();
+      expect((persistence as any).dbPromise).toBeNull();
+
       callback.mockClear();
       vi.advanceTimersByTime(_POLLING_INTERVAL_MS + 1);
       expect(callback).not.toHaveBeenCalled();
 
-      // Trigger pageshow
       window.dispatchEvent(new Event('pageshow'));
       expect((persistence as any).isClosing).toBe(false);
       expect((persistence as any).pollTimer).not.toBeNull();
 
-      // Modify DB in background, ensure polling picks it up after pageshow
       await _putObject(db, key, 'new-value');
       await waitUntilPoll();
       expect(callback).toHaveBeenCalledWith('new-value');
     });
 
-    it('should not close DB or set isClosing on visibilitychange', async () => {
+    it('should not close DB, close BroadcastChannel, or set isClosing on visibilitychange to hidden', async () => {
       persistence._addListener(key, callback);
       await persistence._set(key, value);
 
@@ -826,11 +1048,47 @@ describe('platform_browser/persistence/indexed_db', () => {
       document.dispatchEvent(new Event('visibilitychange'));
 
       expect((persistence as any).isClosing).toBe(false);
-      expect((persistence as any).pollTimer).not.toBeNull();
+      expect((persistence as any).broadcastChannel).not.toBeNull();
+      expect((persistence as any).pollTimer).toBeNull();
 
       // Persistence writes should continue to succeed while document is hidden
       await persistence._set(key, 'another-value');
       expect(await persistence._get(key)).toBe('another-value');
+    });
+
+    it('should reset isClosing when a new listener is added after pagehide teardown', async () => {
+      persistence._addListener(key, callback);
+      await persistence._set(key, value);
+      window.dispatchEvent(new Event('pagehide'));
+      expect((persistence as any).isClosing).toBe(true);
+
+      // Removing last listener while in pagehide unregisters pageshow
+      persistence._removeListener(key, callback);
+
+      // Later re-registering a listener should reset isClosing and resume sync
+      callback.mockClear();
+      persistence._addListener(key, callback);
+      expect((persistence as any).isClosing).toBe(false);
+      await _putObject(db, key, 'after-readd');
+      await broadcastKeyChange(key);
+      expect(callback).toHaveBeenCalledExactlyOnceWith('after-readd');
+    });
+
+    it('should catch up missed IndexedDB changes when document.visibilityState becomes visible', async () => {
+      persistence._addListener(key, callback);
+      await persistence._set(key, value);
+      callback.mockClear();
+
+      // Simulate DB change while tab was frozen (no BroadcastChannel message received)
+      await _putObject(db, key, 'updated-while-frozen');
+
+      vi.spyOn(Document.prototype, 'visibilityState', 'get').mockReturnValue(
+        'visible'
+      );
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      await waitForScheduledPoll();
+      expect(callback).toHaveBeenCalledExactlyOnceWith('updated-while-frozen');
     });
 
     it('should allow _openDb() to resolve and open database even when isClosing is true', async () => {
@@ -929,21 +1187,23 @@ describe('platform_browser/persistence/indexed_db', () => {
       expect(callback).not.toHaveBeenCalled();
       expect((persistence as any).localCache[key]).toBe(value);
 
-      // Reset isClosing via pageshow, then verify that if _withRetries rejects with AbortError
-      // during pagehide, localCache is untouched
+      // Reset isClosing via pageshow, wait for its catch-up poll, then verify that if _withRetries
+      // rejects with AbortError during pagehide, localCache is untouched
       window.dispatchEvent(new Event('pageshow'));
+      await waitForScheduledPoll();
+      withRetriesSpy.mockClear();
       withRetriesSpy.mockImplementationOnce(async () => {
         window.dispatchEvent(new Event('pagehide'));
         throw new DOMException('Transaction aborted', 'AbortError');
       });
 
       await (persistence as any)._poll();
-      expect(withRetriesSpy).toHaveBeenCalledTimes(2);
+      expect(withRetriesSpy).toHaveBeenCalledTimes(1);
       expect(callback).not.toHaveBeenCalled();
       expect((persistence as any).localCache[key]).toBe(value);
     });
 
-    it('should continue polling while document.visibilityState is hidden so cross-tab sign-out is observed', async () => {
+    it('should continue observing cross-tab sign-out while document.visibilityState is hidden', async () => {
       persistence._addListener(key, callback);
       await persistence._set(key, value);
       callback.mockClear();
@@ -953,11 +1213,197 @@ describe('platform_browser/persistence/indexed_db', () => {
       );
 
       // Simulate another tab signing out (deleting the key from IndexedDB) while this tab is hidden
-      await _deleteObject(db, key);
-
-      await waitUntilPoll();
-      expect(callback).toHaveBeenCalledWith(null);
-      expect((persistence as any).localCache[key]).toBeNull();
+      const otherTabPersistence = new (
+        indexedDBLocalPersistence as unknown as SingletonInstantiator<PersistenceInternal>
+      )();
+      try {
+        await otherTabPersistence._remove(key);
+        await waitForScheduledPoll();
+        expect(callback).toHaveBeenCalledWith(null);
+        expect((persistence as any).localCache[key]).toBeNull();
+      } finally {
+        const otherDb = (otherTabPersistence as any).dbPromise;
+        if (otherDb) {
+          (await otherDb).close();
+        }
+      }
     });
+  });
+
+  describe('signOut without split-brain after IndexedDB write-probe timeout (#10691)', () => {
+    const storeName = 'firebaseLocalStorage';
+    const app: FirebaseApp = {
+      name: 'test-10691',
+      options: {},
+      automaticDataCollectionEnabled: false
+    };
+    const fallbackLocal = _getInstance<PersistenceInternal>(
+      browserLocalPersistence
+    );
+    const fallbackSession = _getInstance<PersistenceInternal>(
+      browserSessionPersistence
+    );
+    const defaultHierarchy = [persistence, fallbackLocal, fallbackSession];
+    const userKey = _persistenceKeyName(KeyName.AUTH_USER, TEST_KEY, app.name);
+    let createdAuths: AuthImpl[] = [];
+
+    function createAuth(): AuthImpl {
+      const auth = new AuthImpl(
+        app,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: TEST_KEY,
+          authDomain: TEST_AUTH_DOMAIN,
+          apiHost: TEST_HOST,
+          apiScheme: TEST_SCHEME,
+          tokenApiHost: TEST_TOKEN_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'testSDK/0.0.0'
+        }
+      );
+      auth._updateErrorMap(debugErrorMap);
+      createdAuths.push(auth);
+      return auth;
+    }
+
+    async function unloadPage(auth: AuthImpl): Promise<void> {
+      (auth as any).persistenceManager?.delete();
+      await auth._delete();
+      const idbAny = persistence as any;
+      idbAny.stopSync();
+      idbAny.unregisterLifecycleListeners();
+      if (idbAny.dbPromise) {
+        try {
+          (await idbAny.dbPromise).close();
+        } catch {}
+      }
+      idbAny.dbPromise = null;
+      idbAny.localCache = {};
+      idbAny.listeners = {};
+      idbAny._lastProbeTimedOut = false;
+      idbAny.isClosing = false;
+      idbAny.activePollPromise = null;
+    }
+
+    function startReadonlyBlocker(): Promise<{ stop: () => Promise<void> }> {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME);
+        req.onerror = () => reject(req.error);
+        req.onblocked = () => reject(new Error('indexedDB.open blocked'));
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction([storeName], 'readonly');
+          const store = tx.objectStore(storeName);
+          let stopped = false;
+          const done = new Promise<void>(res => {
+            tx.oncomplete = () => res();
+            tx.onabort = () => res();
+            tx.onerror = () => res();
+          });
+          const keepAlive = (): void => {
+            const getReq = store.get('__no_such_key__');
+            getReq.onsuccess = () => {
+              if (!stopped) {
+                keepAlive();
+              }
+            };
+            getReq.onerror = () => {};
+          };
+          keepAlive();
+          resolve({
+            stop: async () => {
+              stopped = true;
+              try {
+                tx.abort();
+              } catch {}
+              await done;
+              db.close();
+            }
+          });
+        };
+      });
+    }
+
+    beforeEach(async () => {
+      createdAuths = [];
+      mockFetch.setUp();
+      mockEndpoint(Endpoint.GET_ACCOUNT_INFO, {
+        users: [{ localId: 'uid-10691', email: 'a@b.c' }]
+      });
+      await persistence._remove(userKey).catch(() => {});
+      await fallbackLocal._remove(userKey);
+      await fallbackSession._remove(userKey);
+    });
+
+    afterEach(async () => {
+      for (const auth of createdAuths) {
+        await unloadPage(auth);
+      }
+      createdAuths = [];
+      mockFetch.tearDown();
+      await persistence._remove(userKey).catch(() => {});
+      if ((persistence as any).dbPromise) {
+        try {
+          (await (persistence as any).dbPromise).close();
+        } catch {}
+        (persistence as any).dbPromise = null;
+      }
+      await fallbackLocal._remove(userKey);
+      await fallbackSession._remove(userKey);
+    });
+
+    it('keeps IndexedDB as single source of truth on probe timeout, rejects signOut while blocked, and stays signed out once unblocked', async () => {
+      // Page A: sign in and persist to IndexedDB
+      const pageA = createAuth();
+      await pageA._initializeWithPersistence(defaultHierarchy);
+      await pageA._updateCurrentUser(
+        testUser(pageA, 'uid-10691', 'a@b.c', true)
+      );
+      expect((pageA as any).persistenceManager.persistence).toBe(persistence);
+      await unloadPage(pageA);
+
+      // Page B: simulate an external readonly lock on firebaseLocalStorage
+      const blocker = await startReadonlyBlocker();
+      const pageC = createAuth();
+      try {
+        // Page C starts while blocked: authStateReady() still resolves and keeps IndexedDB
+        // without copying the session into localStorage.
+        await pageC._initializeWithPersistence(defaultHierarchy);
+        expect((pageC as any).persistenceManager.persistence).toBe(persistence);
+        expect(pageC.currentUser?.uid).toBe('uid-10691');
+        expect(await fallbackLocal._get(userKey)).toBeNull();
+
+        const stateSpy = vi.fn();
+        pageC.onAuthStateChanged(stateSpy);
+        await pageC.authStateReady();
+        stateSpy.mockClear();
+
+        // While the blocker is still held, signOut rejects instead of silently resolving
+        // against a fallback store while leaving IndexedDB intact, and keeps currentUser
+        // consistent with storage until removal actually succeeds.
+        await expect(pageC.signOut()).rejects.toThrow('DB_TIMEOUT');
+        expect(pageC.currentUser?.uid).toBe('uid-10691');
+        expect(stateSpy).not.toHaveBeenCalled();
+      } finally {
+        await blocker.stop();
+      }
+
+      // Once unblocked, signOut clears IndexedDB directly and reload stays signed out.
+      const postUnblockSpy = vi.fn();
+      pageC.onAuthStateChanged(postUnblockSpy);
+      await pageC.authStateReady();
+      postUnblockSpy.mockClear();
+      await pageC.signOut();
+      expect(pageC.currentUser).toBeNull();
+      expect(postUnblockSpy).toHaveBeenCalledWith(null);
+      await unloadPage(pageC);
+
+      const pageD = createAuth();
+      await pageD._initializeWithPersistence(defaultHierarchy);
+      expect(pageD.currentUser).toBeNull();
+      expect(await persistence._get(userKey)).toBeNull();
+      expect(await fallbackLocal._get(userKey)).toBeNull();
+    }, 20000);
   });
 });
