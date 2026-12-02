@@ -49,7 +49,7 @@ import { createTracingProvider } from './tracing/tracing-provider';
 
 interface TracingRuntime {
   createTracingProvider: typeof createTracingProvider;
-  registerInstrumentations(instrumentations: Instrumentation[]): void;
+  register(instrumentations: Instrumentation[]): void;
   unregisterInstrumentations(): void;
 }
 
@@ -73,7 +73,7 @@ function registerTracingRuntime(): void {
     };
     tracingRuntime = {
       createTracingProvider,
-      registerInstrumentations(instrumentations: Instrumentation[]): void {
+      register(instrumentations: Instrumentation[]): void {
         unregisterInstrumentations();
         activeUnregisterFn = registerInstrumentations({ instrumentations });
       },
@@ -133,6 +133,8 @@ class TracerBreadcrumb implements BreadcrumbInstrumentationInternal {
     // rather than closure identity, matching the prototype `create()` on other breadcrumb classes.
     Object.defineProperty(this, 'create', {
       value: create,
+      writable: true,
+      configurable: true,
       enumerable: false
     });
     registerTracingRuntime();
@@ -216,7 +218,7 @@ class BreadcrumbsFeatureImpl implements CrashlyticsFeatureInternal {
       return;
     }
 
-    tracingRuntime.registerInstrumentations(
+    tracingRuntime.register(
       this.createInstrumentations<Instrumentation>(
         'tracer',
         networkInstrumentationConfig
