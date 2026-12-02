@@ -23,7 +23,9 @@ import {
 import { ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { SdkLogRecord } from '@opentelemetry/sdk-logs';
 import { SeverityNumber } from '@opentelemetry/api-logs';
+import { JsonLogsSerializer } from '@opentelemetry/otlp-transformer';
 import { resourceFromAttributes } from '@opentelemetry/resources';
+import { CRASHLYTICS_TYPE } from './constants';
 
 /**
  * Factory class to generate mock OpenTelemetry spans and log records for testing.
@@ -275,6 +277,23 @@ describe('TelemetryStore', () => {
       expect(limitLog.instrumentationScope).toBe(instrumentationScope);
       expect(limitLog.hrTime).toEqual([expect.any(Number), expect.any(Number)]);
       expect(limitLog.hrTimeObserved).toEqual(limitLog.hrTime);
+      expect(() =>
+        JsonLogsSerializer.serializeRequest([limitLog])
+      ).not.toThrow();
+    });
+
+    it('should fall back to default resource and scope when the dropped event lacks them', () => {
+      const { store, factory } = setupState({ bufferLimit: 0, queueLimit: 2 });
+
+      // Mock root log has no resource or instrumentationScope.
+      store.add(factory.createRootLog());
+
+      const [limitLog] = store.getLogsToExport();
+      expect(limitLog.resource.attributes).toEqual({});
+      expect(limitLog.instrumentationScope).toEqual({ name: CRASHLYTICS_TYPE });
+      expect(() =>
+        JsonLogsSerializer.serializeRequest([limitLog])
+      ).not.toThrow();
     });
 
     it('should forget the first dropped event when cleared', () => {

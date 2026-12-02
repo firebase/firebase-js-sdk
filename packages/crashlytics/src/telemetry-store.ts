@@ -19,7 +19,9 @@ import { ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import { SdkLogRecord } from '@opentelemetry/sdk-logs';
 import { LogAttributes, SeverityNumber } from '@opentelemetry/api-logs';
 import { hrTime } from '@opentelemetry/core';
+import { emptyResource } from '@opentelemetry/resources';
 import { LOG_ATTR_KEY } from './attributes-store';
+import { CRASHLYTICS_TYPE } from './constants';
 import { generateUuid } from './helpers';
 
 /** Body of the log record exported in place of the events dropped when the buffer is full. */
@@ -306,8 +308,8 @@ export class TelemetryStore {
    *
    * It is not emitted through a logger, so it carries every field the log record processor, the
    * session sampler and the OTLP serializer read (`resource`, `instrumentationScope`, `hrTime`,
-   * `attributes`), borrowed from the first dropped event, and that event's session ID so that the
-   * backend can attribute it to the session.
+   * `attributes`), borrowed from the first dropped event (falling back to empty defaults if
+   * missing), and that event's session ID so that the backend can attribute it to the session.
    */
   private _createLimitLog(): SdkLogRecord {
     const droppedEvent = this._firstDroppedEvent;
@@ -325,8 +327,10 @@ export class TelemetryStore {
       body: LIMIT_LOG_BODY,
       attributes,
       droppedAttributesCount: 0,
-      resource: droppedEvent?.resource,
-      instrumentationScope: droppedEvent?.instrumentationScope
+      resource: droppedEvent?.resource ?? emptyResource(),
+      instrumentationScope: droppedEvent?.instrumentationScope ?? {
+        name: CRASHLYTICS_TYPE
+      }
     } as unknown as SdkLogRecord;
   }
 
