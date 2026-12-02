@@ -15,10 +15,15 @@
  * limitations under the License.
  */
 
-import { FirebaseApp } from '@firebase/app';
+import { FirebaseApp, _setTrustedScriptSrc } from '@firebase/app';
 import { getStateReference } from './state';
 import { Deferred } from '@firebase/util';
-import { getRecaptcha, ensureActivated } from './util';
+import {
+  getRecaptcha,
+  ensureActivated,
+  exchangeTimeoutError,
+  throwIfGivenUp
+} from './util';
 
 export const RECAPTCHA_URL = 'https://www.google.com/recaptcha/api.js';
 export const RECAPTCHA_ENTERPRISE_URL =
@@ -111,17 +116,25 @@ function makeDiv(app: FirebaseApp): string {
   return divId;
 }
 
-export async function getToken(app: FirebaseApp): Promise<string> {
+export async function getToken(
+  app: FirebaseApp,
+  signal?: AbortSignal
+): Promise<string> {
   ensureActivated(app);
 
   // ensureActivated() guarantees that reCAPTCHAState is set
   const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
   const recaptcha = await reCAPTCHAState.initialized.promise;
+  throwIfGivenUp(signal);
 
-  return new Promise((resolve, _reject) => {
+  return new Promise((resolve, reject) => {
     // Updated after initialization is complete.
     const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
     recaptcha.ready(() => {
+      if (signal?.aborted) {
+        reject(exchangeTimeoutError());
+        return;
+      }
       resolve(
         // widgetId is guaranteed to be available if reCAPTCHAState.initialized.promise resolved.
         recaptcha.execute(reCAPTCHAState.widgetId!, {
@@ -152,7 +165,9 @@ function renderInvisibleWidget(
     },
     // Failure callback - set state
     'error-callback': () => {
-      getStateReference(app).reCAPTCHAState!.succeeded = false;
+      const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
+      reCAPTCHAState.succeeded = false;
+      reCAPTCHAState.errorCount = (reCAPTCHAState.errorCount ?? 0) + 1;
     }
   });
 
@@ -166,7 +181,7 @@ function renderInvisibleWidget(
 
 function loadReCAPTCHAV3Script(onload: () => void): void {
   const script = document.createElement('script');
-  script.src = RECAPTCHA_URL;
+  _setTrustedScriptSrc(script, RECAPTCHA_URL);
   script.onload = onload;
   document.head.appendChild(script);
 }
@@ -174,7 +189,7 @@ function loadReCAPTCHAV3Script(onload: () => void): void {
 function loadReCAPTCHAEnterpriseScript(onload: () => void): void {
   const script = document.createElement('script');
   // This param is required when we plan to render a widget explicitly.
-  script.src = RECAPTCHA_ENTERPRISE_URL + '?render=explicit';
+  _setTrustedScriptSrc(script, RECAPTCHA_ENTERPRISE_URL + '?render=explicit');
   script.onload = onload;
   document.head.appendChild(script);
 }

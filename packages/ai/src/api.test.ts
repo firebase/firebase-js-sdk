@@ -30,20 +30,41 @@ import { GoogleAIBackend, AgentPlatformBackend } from './backend';
 import { fakeAI, getFullApp } from '../test-utils/get-fake-firebase-services';
 import { AI_TYPE } from './constants';
 import { logger } from './logger';
+import {
+  FirebaseApp,
+  deleteApp,
+  _addOrOverwriteComponent,
+  _getProvider
+} from '@firebase/app';
+import {
+  Component,
+  ComponentType,
+  InstantiationMode
+} from '@firebase/component';
+import { FirebaseAppCheckInternal } from '@firebase/app-check-interop-types';
+import { FirebaseAuthInternal } from '@firebase/auth-interop-types';
 
 describe('Top level API', () => {
   describe('getAI()', () => {
+    let app: FirebaseApp;
+    beforeEach(() => {
+      app = getFullApp({ apiKey: 'my-key', appId: 'my-appid' });
+    });
+    afterEach(async () => {
+      await deleteApp(app);
+    });
     it('works without options', () => {
-      const ai = getAI(getFullApp());
+      const ai = getAI(app);
       expect(ai.backend).to.be.instanceOf(GoogleAIBackend);
+      expect(ai.options?.useLimitedUseAppCheckTokens).to.be.false;
     });
     it('works with options: no backend, limited use token', () => {
-      const ai = getAI(getFullApp(), { useLimitedUseAppCheckTokens: true });
+      const ai = getAI(app, { useLimitedUseAppCheckTokens: true });
       expect(ai.backend).to.be.instanceOf(GoogleAIBackend);
       expect(ai.options?.useLimitedUseAppCheckTokens).to.be.true;
     });
     it('works with options: backend specified, limited use token', () => {
-      const ai = getAI(getFullApp(), {
+      const ai = getAI(app, {
         backend: new AgentPlatformBackend('global'),
         useLimitedUseAppCheckTokens: true
       });
@@ -51,7 +72,7 @@ describe('Top level API', () => {
       expect(ai.options?.useLimitedUseAppCheckTokens).to.be.true;
     });
     it('works with options: appCheck option is falsy', () => {
-      const ai = getAI(getFullApp(), {
+      const ai = getAI(app, {
         backend: new AgentPlatformBackend('global'),
         useLimitedUseAppCheckTokens: undefined
       });
@@ -59,11 +80,158 @@ describe('Top level API', () => {
       expect(ai.options?.useLimitedUseAppCheckTokens).to.be.false;
     });
     it('works with options: backend specified only', () => {
-      const ai = getAI(getFullApp(), {
+      const ai = getAI(app, {
         backend: new AgentPlatformBackend('global')
       });
       expect(ai.backend).to.be.instanceOf(AgentPlatformBackend);
       expect(ai.options?.useLimitedUseAppCheckTokens).to.be.false;
+    });
+    it('creates a separate instance per backend', () => {
+      const googleAI = getAI(app, { useLimitedUseAppCheckTokens: true });
+      const agentPlatform = getAI(app, {
+        backend: new AgentPlatformBackend('global')
+      });
+      expect(agentPlatform).to.not.equal(googleAI);
+      expect(googleAI.options?.useLimitedUseAppCheckTokens).to.be.true;
+      expect(agentPlatform.options?.useLimitedUseAppCheckTokens).to.be.false;
+    });
+    it('returns the existing instance, keeping its options, when called again without useLimitedUseAppCheckTokens', () => {
+      const ai = getAI(app, { useLimitedUseAppCheckTokens: true });
+      const aiAgain = getAI(app);
+      const aiAgainWithBackend = getAI(app, { backend: new GoogleAIBackend() });
+      expect(aiAgain).to.equal(ai);
+      expect(aiAgainWithBackend).to.equal(ai);
+      expect(ai.options?.useLimitedUseAppCheckTokens).to.be.true;
+    });
+    it('returns the existing instance when called again with the same useLimitedUseAppCheckTokens value', () => {
+      const ai = getAI(app, { useLimitedUseAppCheckTokens: true });
+      expect(getAI(app, { useLimitedUseAppCheckTokens: true })).to.equal(ai);
+      const aiDefault = getAI(app, {
+        backend: new AgentPlatformBackend('global')
+      });
+      expect(
+        getAI(app, {
+          backend: new AgentPlatformBackend('global'),
+          useLimitedUseAppCheckTokens: false
+        })
+      ).to.equal(aiDefault);
+    });
+    it('throws ALREADY_INITIALIZED when called again with a different useLimitedUseAppCheckTokens value', () => {
+      const ai = getAI(app, { useLimitedUseAppCheckTokens: true });
+      try {
+        getAI(app, { useLimitedUseAppCheckTokens: false });
+        expect.fail('getAI() should have thrown');
+      } catch (e) {
+        expect((e as AIError).code).to.equal(AIErrorCode.ALREADY_INITIALIZED);
+        expect((e as AIError).message).to.include(
+          'useLimitedUseAppCheckTokens: true'
+        );
+      }
+      // The existing instance must be left untouched.
+      expect(ai.options?.useLimitedUseAppCheckTokens).to.be.true;
+    });
+    it('throws ALREADY_INITIALIZED when opting in to limited use tokens after the instance was created without them', () => {
+      const ai = getAI(app);
+      try {
+        getAI(app, { useLimitedUseAppCheckTokens: true });
+        expect.fail('getAI() should have thrown');
+      } catch (e) {
+        expect((e as AIError).code).to.equal(AIErrorCode.ALREADY_INITIALIZED);
+      }
+      expect(ai.options?.useLimitedUseAppCheckTokens).to.be.false;
+    });
+    it('keeps using limited use tokens for models created after a later getAI() call', async () => {
+      const getToken = vi.fn().mockResolvedValue({ token: 'standard-token' });
+      const getLimitedUseToken = vi
+        .fn()
+        .mockResolvedValue({ token: 'limited-use-token' });
+      _addOrOverwriteComponent(
+        app,
+        // `_addOrOverwriteComponent` expects a `Component<Name>` (same workaround as `getFullApp`).
+        //@ts-ignore
+        new Component(
+          'app-check-internal',
+          () =>
+            ({
+              getToken,
+              getLimitedUseToken,
+              addTokenListener: () => {},
+              removeTokenListener: () => {}
+            }) as FirebaseAppCheckInternal,
+          ComponentType.PUBLIC
+        )
+      );
+
+      const ai = getAI(app, { useLimitedUseAppCheckTokens: true });
+      // e.g. a different module that only needs the default instance.
+      getAI(app);
+      const model = getGenerativeModel(ai, { model: 'my-model' });
+
+      const result = await model._apiSettings.getAppCheckToken!();
+      expect(result?.token).to.equal('limited-use-token');
+      expect(getLimitedUseToken).toHaveBeenCalledOnce();
+      expect(getToken).not.toHaveBeenCalled();
+    });
+    it('attaches App Check and Auth tokens when initialized after getAI() and getGenerativeModel()', async () => {
+      const getAppCheckToken = vi
+        .fn()
+        .mockResolvedValue({ token: 'standard-token' });
+      const getLimitedUseToken = vi
+        .fn()
+        .mockResolvedValue({ token: 'late-limited-token' });
+      const getAuthToken = vi
+        .fn()
+        .mockResolvedValue({ accessToken: 'late-auth-token' });
+      _addOrOverwriteComponent(
+        app,
+        //@ts-ignore
+        new Component(
+          'app-check-internal',
+          () =>
+            ({
+              getToken: getAppCheckToken,
+              getLimitedUseToken,
+              addTokenListener: () => {},
+              removeTokenListener: () => {}
+            }) as FirebaseAppCheckInternal,
+          ComponentType.PUBLIC
+        ).setInstantiationMode(InstantiationMode.EXPLICIT)
+      );
+      _addOrOverwriteComponent(
+        app,
+        //@ts-ignore
+        new Component(
+          'auth-internal',
+          () =>
+            ({
+              getToken: getAuthToken,
+              getUid: () => null,
+              addAuthTokenListener: () => {},
+              removeAuthTokenListener: () => {}
+            }) as FirebaseAuthInternal,
+          ComponentType.PRIVATE
+        ).setInstantiationMode(InstantiationMode.EXPLICIT)
+      );
+
+      const ai = getAI(app, { useLimitedUseAppCheckTokens: true });
+      const model = getGenerativeModel(ai, { model: 'my-model' });
+
+      expect(await model._apiSettings.getAppCheckToken!()).toBeUndefined();
+      expect(await model._apiSettings.getAuthToken!()).toBeNull();
+
+      _getProvider(app, 'app-check-internal').initialize();
+      _getProvider(app, 'auth-internal').initialize();
+
+      expect(await model._apiSettings.getAppCheckToken!()).toEqual({
+        token: 'late-limited-token'
+      });
+      expect(getLimitedUseToken).toHaveBeenCalledOnce();
+      expect(getAppCheckToken).not.toHaveBeenCalled();
+
+      expect(await model._apiSettings.getAuthToken!()).toEqual({
+        accessToken: 'late-auth-token'
+      });
+      expect(getAuthToken).toHaveBeenCalledOnce();
     });
   });
   it('getGenerativeModel throws if no model is provided', () => {

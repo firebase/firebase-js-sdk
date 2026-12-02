@@ -349,6 +349,131 @@ describe('GenerativeModel', () => {
 
     vi.restoreAllMocks();
   });
+  it('passes TextPart with speechMetadata through to generateContent', async () => {
+    const genModel = new GenerativeModel(
+      fakeAI,
+      {
+        model: 'my-model'
+      },
+      {},
+      fakeChromeAdapter
+    );
+
+    const mockResponse = getMockResponse(
+      'vertexAI',
+      'unary-success-basic-reply-short.json'
+    );
+    const makeRequestStub = vi
+      .spyOn(mockRequest, 'makeRequest')
+      .mockResolvedValue(mockResponse as Response);
+
+    await genModel.generateContent([
+      {
+        type: 'text',
+        text: 'Hello there!',
+        speechMetadata: {
+          speaker: 'Jane',
+          style: 'excited'
+        }
+      }
+    ]);
+
+    expect(makeRequestStub).toHaveBeenCalledWith(
+      {
+        model: 'publishers/google/models/my-model',
+        task: request.Task.GENERATE_CONTENT,
+        apiSettings: expect.anything(),
+        stream: false,
+        singleRequestOptions: {}
+      },
+      expect.toSatisfy((value: string) => {
+        const parsed = JSON.parse(value);
+        return (
+          parsed.contents?.[0]?.parts?.[0]?.text === 'Hello there!' &&
+          parsed.contents?.[0]?.parts?.[0]?.speechMetadata?.speaker ===
+            'Jane' &&
+          parsed.contents?.[0]?.parts?.[0]?.speechMetadata?.style ===
+            'excited' &&
+          parsed.contents?.[0]?.parts?.[0]?.type === undefined
+        );
+      })
+    );
+
+    vi.restoreAllMocks();
+  });
+  it('passes multi-speaker TextParts with speechMetadata through to generateContentStream', async () => {
+    const genModel = new GenerativeModel(
+      fakeAI,
+      {
+        model: 'my-model',
+        generationConfig: {
+          speechConfig: {
+            multiSpeakerVoiceConfig: {
+              speakerVoiceConfigs: [
+                {
+                  speaker: 'Joe',
+                  voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } }
+                },
+                {
+                  speaker: 'Jane',
+                  voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {},
+      fakeChromeAdapter
+    );
+
+    const mockResponse = getMockResponseStreaming(
+      'vertexAI',
+      'streaming-success-basic-reply-short.txt'
+    );
+    const makeRequestStub = vi
+      .spyOn(mockRequest, 'makeRequest')
+      .mockResolvedValue(mockResponse as Response);
+
+    await genModel.generateContentStream([
+      {
+        type: 'text',
+        text: 'Hi Jane, how are you',
+        speechMetadata: { speaker: 'Joe', style: 'calm and relaxed' }
+      },
+      {
+        type: 'text',
+        text: 'Doing fine Joe',
+        speechMetadata: { speaker: 'Jane', style: 'cheerful and friendly' }
+      }
+    ]);
+
+    expect(makeRequestStub).toHaveBeenCalledWith(
+      {
+        model: 'publishers/google/models/my-model',
+        task: request.Task.STREAM_GENERATE_CONTENT,
+        apiSettings: expect.anything(),
+        stream: true,
+        singleRequestOptions: {}
+      },
+      expect.toSatisfy((value: string) => {
+        const parsed = JSON.parse(value);
+        const parts = parsed.contents?.[0]?.parts;
+        return (
+          parts?.[0]?.text === 'Hi Jane, how are you' &&
+          parts?.[0]?.speechMetadata?.speaker === 'Joe' &&
+          parts?.[0]?.speechMetadata?.style === 'calm and relaxed' &&
+          parts?.[0]?.type === undefined &&
+          parts?.[1]?.text === 'Doing fine Joe' &&
+          parts?.[1]?.speechMetadata?.speaker === 'Jane' &&
+          parts?.[1]?.speechMetadata?.style === 'cheerful and friendly' &&
+          parts?.[1]?.type === undefined
+        );
+      })
+    );
+
+    vi.restoreAllMocks();
+  });
   it('passes base model params through to ChatSession when there are no startChatParams', async () => {
     const genModel = new GenerativeModel(
       fakeAI,
@@ -748,7 +873,6 @@ describe('GenerativeModel', () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      undefined,
       expect.objectContaining({
         timeout: singleRequestOptions.timeout
       })
@@ -777,7 +901,6 @@ describe('GenerativeModel', () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      undefined,
       expect.objectContaining({
         timeout: requestOptions.timeout,
         signal: singleRequestOptions.signal
@@ -821,6 +944,18 @@ describe('initializeDeviceModel', () => {
     );
     await model.initializeDeviceModel();
     expect(mockChromeAdapter.download).not.toHaveBeenCalled();
+  });
+  it('throws API_NOT_ENABLED if no adapter and ONLY_ON_DEVICE', async () => {
+    const model = new GenerativeModel(fakeAI, { model: 'model' }, {});
+    model._apiSettings.inferenceMode = InferenceMode.ONLY_ON_DEVICE;
+    await expect(model.initializeDeviceModel()).rejects.toSatisfy(
+      e => e instanceof AIError && e.code === AIErrorCode.API_NOT_ENABLED
+    );
+  });
+  it('noops if no adapter and PREFER_ON_DEVICE', async () => {
+    const model = new GenerativeModel(fakeAI, { model: 'model' }, {});
+    model._apiSettings.inferenceMode = InferenceMode.PREFER_ON_DEVICE;
+    await expect(model.initializeDeviceModel()).resolves.toBeUndefined();
   });
   it('noops if no adapter', async () => {
     // @ts-ignore
@@ -884,6 +1019,7 @@ describe('GenerativeModel hybrid dispatch logic', () => {
     // @ts-ignore
     mockChromeAdapter = {
       isAvailable: vi.fn(),
+      getOnDeviceStatus: vi.fn(),
       generateContent: vi
         .fn()
         .mockResolvedValue(new Response(JSON.stringify({}))),
@@ -979,7 +1115,9 @@ describe('GenerativeModel hybrid dispatch logic', () => {
     });
     it('should use on-device for generateContent when available', async () => {
       stubMakeRequest();
-      (mockChromeAdapter.isAvailable as any).mockResolvedValue(true);
+      (mockChromeAdapter.getOnDeviceStatus as any).mockResolvedValue(
+        'available'
+      );
       const model = new GenerativeModel(
         fakeAI,
         { model: 'model' },
@@ -992,7 +1130,9 @@ describe('GenerativeModel hybrid dispatch logic', () => {
     });
     it('generateContent should throw when on-device is not available', async () => {
       stubMakeRequest();
-      (mockChromeAdapter.isAvailable as any).mockResolvedValue(false);
+      (mockChromeAdapter.getOnDeviceStatus as any).mockResolvedValue(
+        'unavailable'
+      );
       const model = new GenerativeModel(
         fakeAI,
         { model: 'model' },
@@ -1000,14 +1140,16 @@ describe('GenerativeModel hybrid dispatch logic', () => {
         mockChromeAdapter
       );
       await expect(model.generateContent('hello')).rejects.toThrow(
-        /on-device model is not available/
+        /Local LanguageModel API not available/
       );
       expect(mockChromeAdapter.generateContent).not.toHaveBeenCalled();
       expect(makeRequestStub).not.toHaveBeenCalled();
     });
     it('should use on-device for generateContentStream when available', async () => {
       stubMakeRequest(true);
-      (mockChromeAdapter.isAvailable as any).mockResolvedValue(true);
+      (mockChromeAdapter.getOnDeviceStatus as any).mockResolvedValue(
+        'available'
+      );
       const model = new GenerativeModel(
         fakeAI,
         { model: 'model' },
@@ -1020,7 +1162,9 @@ describe('GenerativeModel hybrid dispatch logic', () => {
     });
     it('generateContentStream should throw when on-device is not available', async () => {
       stubMakeRequest(true);
-      (mockChromeAdapter.isAvailable as any).mockResolvedValue(false);
+      (mockChromeAdapter.getOnDeviceStatus as any).mockResolvedValue(
+        'unavailable'
+      );
       const model = new GenerativeModel(
         fakeAI,
         { model: 'model' },
@@ -1028,7 +1172,7 @@ describe('GenerativeModel hybrid dispatch logic', () => {
         mockChromeAdapter
       );
       await expect(model.generateContentStream('hello')).rejects.toThrow(
-        /on-device model is not available/
+        /Local LanguageModel API not available/
       );
       expect(mockChromeAdapter.generateContent).not.toHaveBeenCalled();
       expect(makeRequestStub).not.toHaveBeenCalled();

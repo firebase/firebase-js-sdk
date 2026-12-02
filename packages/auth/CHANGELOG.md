@@ -1,5 +1,17 @@
 # @firebase/auth
 
+## 1.13.11
+
+### Patch Changes
+
+- [`e101b00`](https://github.com/firebase/firebase-js-sdk/commit/e101b004a39fa9ad63212d69f8dc68e825cfcc6a) [#10609](https://github.com/firebase/firebase-js-sdk/pull/10609) - Load external scripts through a single shared Trusted Types policy named `firebase-js-sdk-policy`, so that Auth (gapi and reCAPTCHA scripts), Analytics (gtag), and App Check (reCAPTCHA scripts) work on pages that enforce Trusted Types with `require-trusted-types-for 'script'`. If the page's CSP restricts policy names with the `trusted-types` directive, it must allow `firebase-js-sdk-policy`; if it doesn't, an error explaining this is logged when a script fails to load.
+
+## 1.13.10
+
+### Patch Changes
+
+- [`adfab71`](https://github.com/firebase/firebase-js-sdk/commit/adfab71e85b11ec4ed01d1a59a0acef50beb67dd) [#10553](https://github.com/firebase/firebase-js-sdk/pull/10553) (fixes [#10540](https://github.com/firebase/firebase-js-sdk/issues/10540)) - Prevent a suspended background tab holding an IndexedDB `readonly` poll transaction from blocking Auth startup (`onAuthStateChanged` / `authStateReady()`) or clearing `currentUser` in other tabs (#10540).
+
 ## 1.13.9
 
 ### Patch Changes

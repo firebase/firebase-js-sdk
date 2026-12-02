@@ -18,17 +18,21 @@
 import {
   LoggerProvider,
   BatchLogRecordProcessor,
-  BatchLogRecordProcessorBrowserOptions,
+  BatchLogRecordProcessorOptions,
   ReadableLogRecord,
   LogRecordExporter,
   LogRecordProcessor
 } from '@opentelemetry/sdk-logs';
-import { logs } from '@opentelemetry/api-logs';
+import { logs } from '@opentelemetry/api';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { JsonLogsSerializer } from '@opentelemetry/otlp-transformer';
+import {
+  JsonLogsSerializer,
+  LogsExporterMetricsHelper
+} from '@opentelemetry/otlp-transformer';
 import type { OTLPExporterConfigBase } from '@opentelemetry/otlp-exporter-base';
 import {
+  ExporterMetrics,
   OTLPExporterBase,
   createOtlpNetworkExportDelegate
 } from '@opentelemetry/otlp-exporter-base';
@@ -123,7 +127,7 @@ export function createLoggerProvider(
       new BatchLogRecordProcessor({
         exporter: logExporter,
         disableAutoFlushOnDocumentHide: true
-      } as BatchLogRecordProcessorBrowserOptions)
+      } as BatchLogRecordProcessorOptions)
     );
   }
 
@@ -168,6 +172,13 @@ class OTLPLogExporter
           compression: 'none'
         },
         JsonLogsSerializer,
+        new ExporterMetrics({
+          componentType: 'otlp_http_log_exporter',
+          metricsHelper: LogsExporterMetricsHelper,
+          url: config.url,
+          meterProvider: undefined,
+          responseAttributesFromError: () => ({})
+        }),
         new FetchTransport({
           url: config.url!,
           headers: new Headers(
@@ -227,15 +238,5 @@ class OTLPLogExporter
       });
     }
     super.export(filteredLogs, resultCallback);
-  }
-
-  async shutdown(): Promise<void> {
-    // Basic implementation of shutdown for interface compliance
-    console.log('OTLPLogExporter: shutdown called');
-  }
-
-  async forceFlush(): Promise<void> {
-    // Basic implementation of forceFlush for interface compliance
-    console.log('OTLPLogExporter: forceFlush called');
   }
 }

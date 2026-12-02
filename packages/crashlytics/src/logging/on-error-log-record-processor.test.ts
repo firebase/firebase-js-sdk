@@ -19,12 +19,12 @@ import { ExportResult, ExportResultCode } from '@opentelemetry/core';
 import {
   LogRecordExporter,
   ReadableLogRecord,
-  SdkLogRecord
+  ReadWriteLogRecord
 } from '@opentelemetry/sdk-logs';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { OnErrorLogRecordProcessor } from './on-error-log-record-processor';
-import { LogAttributes } from '@opentelemetry/api-logs';
-import { ReadableSpan } from '@opentelemetry/sdk-trace-base';
+import { Attributes } from '@opentelemetry/api';
+import { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { ERROR_LOGGER_NAME } from '../constants';
 import { LIMIT_LOG_BODY, TelemetryStore } from '../telemetry-store';
 
@@ -52,22 +52,22 @@ class MockLogRecordExporter implements LogRecordExporter {
 
 function createMockLog(
   body: string,
-  attributes: LogAttributes = {},
+  attributes: Attributes = {},
   resource = resourceFromAttributes({})
-): SdkLogRecord {
+): ReadWriteLogRecord {
   return {
     body,
     attributes,
     resource
-  } as unknown as SdkLogRecord;
+  } as unknown as ReadWriteLogRecord;
 }
 
 describe('OnErrorLogRecordProcessor', () => {
   let mockExporter: MockLogRecordExporter;
   let telemetryStore: TelemetryStore;
   let processor: OnErrorLogRecordProcessor;
-  let mockLog1: SdkLogRecord;
-  let mockLog2: SdkLogRecord;
+  let mockLog1: ReadWriteLogRecord;
+  let mockLog2: ReadWriteLogRecord;
 
   beforeEach(() => {
     mockExporter = new MockLogRecordExporter();
@@ -145,12 +145,12 @@ describe('OnErrorLogRecordProcessor', () => {
   });
 
   describe('error records from recordError()', () => {
-    function createErrorLog(traceId?: string): SdkLogRecord {
+    function createErrorLog(traceId?: string): ReadWriteLogRecord {
       return {
         ...createMockLog('crash'),
         instrumentationScope: { name: ERROR_LOGGER_NAME },
         spanContext: traceId ? { traceId, spanId: 'span-1' } : undefined
-      } as unknown as SdkLogRecord;
+      } as unknown as ReadWriteLogRecord;
     }
 
     it('should export an error record of a trace that has not completed yet', async () => {

@@ -90,9 +90,35 @@ describe('Firebase App Check > Service', () => {
       });
       expect(initializeAppCheckSpy).toHaveBeenCalledWith(app, {
         provider: expect.objectContaining({
-          _customProviderOptions: expect.objectContaining({
+          _customProviderOptions: {
             getToken: customGetTokenStub
-          })
+          }
+        }),
+        isTokenAutoRefreshEnabled: undefined
+      });
+    }
+  );
+
+  it(
+    'activate({getToken, getLimitedUseToken}) passes getLimitedUseToken through' +
+      ' to CustomProvider',
+    () => {
+      const initializeAppCheckSpy = vi
+        .spyOn(appCheckExp, 'initializeAppCheck')
+        .mockReturnValue({} as AppCheck);
+      service = new AppCheckService(app);
+      const customGetTokenStub = vi.fn();
+      const customGetLimitedUseTokenStub = vi.fn();
+      service.activate({
+        getToken: customGetTokenStub,
+        getLimitedUseToken: customGetLimitedUseTokenStub
+      });
+      expect(initializeAppCheckSpy).toHaveBeenCalledWith(app, {
+        provider: expect.objectContaining({
+          _customProviderOptions: {
+            getToken: customGetTokenStub,
+            getLimitedUseToken: customGetLimitedUseTokenStub
+          }
         }),
         isTokenAutoRefreshEnabled: undefined
       });

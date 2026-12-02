@@ -44,6 +44,7 @@ export const AIErrorCode: {
     readonly SESSION_CLOSED: "session-closed";
     readonly INVALID_CONTENT: "invalid-content";
     readonly API_NOT_ENABLED: "api-not-enabled";
+    readonly ALREADY_INITIALIZED: "already-initialized";
     readonly INVALID_SCHEMA: "invalid-schema";
     readonly NO_API_KEY: "no-api-key";
     readonly NO_APP_ID: "no-app-id";
@@ -51,6 +52,7 @@ export const AIErrorCode: {
     readonly NO_PROJECT_ID: "no-project-id";
     readonly PARSE_FAILED: "parse-failed";
     readonly UNSUPPORTED: "unsupported";
+    readonly DEVICE_MODEL_NOT_INITIALIZED: "device-model-not-initialized";
 };
 
 // @public
@@ -171,6 +173,10 @@ export interface ChromeAdapter {
     countTokens(request: CountTokensRequest): Promise<Response>;
     generateContent(request: GenerateContentRequest): Promise<Response>;
     generateContentStream(request: GenerateContentRequest): Promise<Response>;
+    // @internal
+    getOnDeviceStatus(request: GenerateContentRequest, options?: {
+        waitForDownload?: boolean;
+    }): Promise<OnDeviceStatus>;
     isAvailable(request: GenerateContentRequest): Promise<boolean>;
     // @internal (undocumented)
     mode: InferenceMode;
@@ -1069,6 +1075,11 @@ export interface OnDeviceParams {
     promptOptions?: LanguageModelPromptOptions;
 }
 
+// Warning: (ae-internal-missing-underscore) The name "OnDeviceStatus" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export type OnDeviceStatus = 'available' | 'request-not-supported' | 'download-in-progress' | 'not-initialized' | 'unavailable';
+
 // @public
 export const Outcome: {
     UNSPECIFIED: string;
@@ -1293,6 +1304,12 @@ export interface SpeakerVoiceConfig {
 export type SpeechConfig = SingleSpeakerSpeechConfig | MultiSpeakerSpeechConfig;
 
 // @beta
+export interface SpeechMetadata {
+    speaker?: string;
+    style?: string;
+}
+
+// @beta
 export function startAudioConversation(liveSession: LiveSession, options?: StartAudioConversationOptions): Promise<AudioConversationController>;
 
 // @beta
@@ -1420,6 +1437,8 @@ export interface TemplateToolConfig {
 
 // @public
 export interface TextPart {
+    // @beta
+    speechMetadata?: SpeechMetadata;
     // (undocumented)
     text: string;
     // (undocumented)
@@ -1483,6 +1502,7 @@ export interface UnknownPart {
     functionResponse?: FunctionResponse;
     // (undocumented)
     inlineData?: GenerativeContentBlob;
+    speechMetadata?: SpeechMetadata;
     // (undocumented)
     text?: string;
     // (undocumented)
