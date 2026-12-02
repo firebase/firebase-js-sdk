@@ -228,6 +228,15 @@ export function _deleteObject(
   return new DBPromise<void>(request).toPromise(timeoutMs);
 }
 
+function createTransactionAbortError(tx: IDBTransaction): Error {
+  if (tx.error) {
+    return tx.error;
+  }
+  return typeof DOMException === 'function'
+    ? new DOMException('Transaction aborted', 'AbortError')
+    : new Error('Transaction aborted');
+}
+
 function putObjectAndDetectChange(
   db: IDBDatabase,
   key: string,
@@ -235,18 +244,30 @@ function putObjectAndDetectChange(
   timeoutMs = _DB_TIMEOUT_MS
 ): Promise<boolean> {
   const store = getObjectStore(db, true);
+  const tx = store.transaction;
+  const canAwaitTransactionCommit = typeof tx?.addEventListener === 'function';
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
+    let writeSucceeded = false;
+    let changed = true;
     let activeRequest: IDBRequest | undefined;
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
         try {
-          (store.transaction ?? activeRequest?.transaction)?.abort();
+          (tx ?? activeRequest?.transaction)?.abort();
         } catch {}
         reject(new Error(DB_TIMEOUT_ERROR));
       }
     }, timeoutMs);
+
+    const finish = (result: boolean): void => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      }
+    };
 
     const fail = (err: unknown): void => {
       if (!settled) {
@@ -256,35 +277,59 @@ function putObjectAndDetectChange(
       }
     };
 
-    const getRequest = store.get(key);
-    activeRequest = getRequest;
-    getRequest.addEventListener('error', () => fail(getRequest.error));
-    getRequest.addEventListener('success', () => {
-      if (settled) {
-        return;
-      }
-      const existing = getRequest.result as DBObject | undefined;
-      const changed =
-        existing === undefined ||
-        JSON.stringify(existing.value) !== JSON.stringify(value);
-      try {
-        const putRequest = store.put({
-          [DB_DATA_KEYPATH]: key,
-          value
-        });
-        activeRequest = putRequest;
-        putRequest.addEventListener('error', () => fail(putRequest.error));
-        putRequest.addEventListener('success', () => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            resolve(changed);
+    try {
+      if (canAwaitTransactionCommit) {
+        tx.addEventListener('complete', () => {
+          if (writeSucceeded) {
+            finish(changed);
           }
         });
-      } catch (e) {
-        fail(e);
+        tx.addEventListener('error', () =>
+          fail(tx.error ?? new Error('IndexedDB transaction error'))
+        );
+        tx.addEventListener('abort', () =>
+          fail(createTransactionAbortError(tx))
+        );
       }
-    });
+
+      const getRequest = store.get(key);
+      activeRequest = getRequest;
+      getRequest.addEventListener('error', () => fail(getRequest.error));
+      getRequest.addEventListener('success', () => {
+        if (settled) {
+          return;
+        }
+        try {
+          const existing = getRequest.result as DBObject | undefined;
+          if (existing === undefined) {
+            changed = true;
+          } else {
+            try {
+              changed =
+                JSON.stringify(existing.value) !== JSON.stringify(value);
+            } catch {
+              changed = true;
+            }
+          }
+          const putRequest = store.put({
+            [DB_DATA_KEYPATH]: key,
+            value
+          });
+          activeRequest = putRequest;
+          putRequest.addEventListener('error', () => fail(putRequest.error));
+          putRequest.addEventListener('success', () => {
+            writeSucceeded = true;
+            if (!canAwaitTransactionCommit) {
+              finish(changed);
+            }
+          });
+        } catch (e) {
+          fail(e);
+        }
+      });
+    } catch (e) {
+      fail(e);
+    }
   });
 }
 
@@ -294,18 +339,30 @@ function deleteObjectAndDetectChange(
   timeoutMs = _DB_TIMEOUT_MS
 ): Promise<boolean> {
   const store = getObjectStore(db, true);
+  const tx = store.transaction;
+  const canAwaitTransactionCommit = typeof tx?.addEventListener === 'function';
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
+    let deleteSucceeded = false;
+    let wasPresent = false;
     let activeRequest: IDBRequest | undefined;
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
         try {
-          (store.transaction ?? activeRequest?.transaction)?.abort();
+          (tx ?? activeRequest?.transaction)?.abort();
         } catch {}
         reject(new Error(DB_TIMEOUT_ERROR));
       }
     }, timeoutMs);
+
+    const finish = (result: boolean): void => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      }
+    };
 
     const fail = (err: unknown): void => {
       if (!settled) {
@@ -315,31 +372,48 @@ function deleteObjectAndDetectChange(
       }
     };
 
-    const getRequest = store.get(key);
-    activeRequest = getRequest;
-    getRequest.addEventListener('error', () => fail(getRequest.error));
-    getRequest.addEventListener('success', () => {
-      if (settled) {
-        return;
-      }
-      const wasPresent = getRequest.result !== undefined;
-      try {
-        const deleteRequest = store.delete(key);
-        activeRequest = deleteRequest;
-        deleteRequest.addEventListener('error', () =>
-          fail(deleteRequest.error)
-        );
-        deleteRequest.addEventListener('success', () => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            resolve(wasPresent);
+    try {
+      if (canAwaitTransactionCommit) {
+        tx.addEventListener('complete', () => {
+          if (deleteSucceeded) {
+            finish(wasPresent);
           }
         });
-      } catch (e) {
-        fail(e);
+        tx.addEventListener('error', () =>
+          fail(tx.error ?? new Error('IndexedDB transaction error'))
+        );
+        tx.addEventListener('abort', () =>
+          fail(createTransactionAbortError(tx))
+        );
       }
-    });
+
+      const getRequest = store.get(key);
+      activeRequest = getRequest;
+      getRequest.addEventListener('error', () => fail(getRequest.error));
+      getRequest.addEventListener('success', () => {
+        if (settled) {
+          return;
+        }
+        try {
+          wasPresent = getRequest.result !== undefined;
+          const deleteRequest = store.delete(key);
+          activeRequest = deleteRequest;
+          deleteRequest.addEventListener('error', () =>
+            fail(deleteRequest.error)
+          );
+          deleteRequest.addEventListener('success', () => {
+            deleteSucceeded = true;
+            if (!canAwaitTransactionCommit) {
+              finish(wasPresent);
+            }
+          });
+        } catch (e) {
+          fail(e);
+        }
+      });
+    } catch (e) {
+      fail(e);
+    }
   });
 }
 
@@ -373,7 +447,6 @@ class IndexedDBLocalPersistence implements InternalPersistence {
 
   private readonly onPageHide = (): void => {
     this.isClosing = true;
-    this.pollGeneration++;
     this.stopSync();
     if (this.dbPromise) {
       this.dbPromise.then(db => db.close()).catch(() => {});
@@ -381,16 +454,18 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     }
   };
 
+  private resumeSync(): void {
+    this.isClosing = false;
+    if (Object.keys(this.listeners).length > 0) {
+      this.startSync();
+      // Catch up on any IndexedDB updates that occurred while cached in bfcache.
+      this.schedulePoll();
+    }
+  }
+
   private readonly onPageShow = (): void => {
     if (this.isClosing) {
-      this.isClosing = false;
-      if (Object.keys(this.listeners).length > 0) {
-        this.startSync();
-        if (this.broadcastChannel) {
-          // Catch up on any IndexedDB updates that occurred while cached in bfcache.
-          this.schedulePoll();
-        }
-      }
+      this.resumeSync();
     }
   };
 
@@ -398,13 +473,15 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     if (
       typeof document !== 'undefined' &&
       document.visibilityState === 'visible' &&
-      !this.isClosing &&
-      this.broadcastChannel &&
       Object.keys(this.listeners).length > 0
     ) {
-      // Catch up on any BroadcastChannel messages missed while a background tab
-      // was frozen, or writes from tabs running older SDK versions.
-      this.schedulePoll();
+      if (this.isClosing) {
+        this.resumeSync();
+      } else if (this.broadcastChannel) {
+        // Catch up on any BroadcastChannel messages missed while a background tab
+        // was frozen, or writes from tabs running older SDK versions.
+        this.schedulePoll();
+      }
     }
   };
 
@@ -463,16 +540,25 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     return dbPromise;
   }
 
-  async _withRetries<T>(op: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  async _withRetries<T>(
+    op: (db: IDBDatabase) => Promise<T>,
+    shouldContinue: () => boolean = () => true
+  ): Promise<T> {
     let numAttempts = 0;
 
     while (true) {
+      if (!shouldContinue()) {
+        return undefined as unknown as T;
+      }
       let db: IDBDatabase | undefined;
       let dbPromiseBeforeOp: Promise<IDBDatabase> | null = null;
       try {
         const openPromise = this._openDb();
         dbPromiseBeforeOp = this.dbPromise;
         db = await openPromise;
+        if (!shouldContinue()) {
+          return undefined as unknown as T;
+        }
         return await op(db);
       } catch (e) {
         if (db) {
@@ -489,7 +575,11 @@ class IndexedDBLocalPersistence implements InternalPersistence {
           } catch {}
         }
         const isTimeout = e instanceof Error && e.message === DB_TIMEOUT_ERROR;
-        if (isTimeout || numAttempts++ > _TRANSACTION_RETRY_COUNT) {
+        if (
+          isTimeout ||
+          !shouldContinue() ||
+          numAttempts++ > _TRANSACTION_RETRY_COUNT
+        ) {
           throw e;
         }
         // TODO: consider adding exponential backoff
@@ -619,35 +709,33 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     return available;
   }
 
-  private async _withPendingWrite(write: () => Promise<void>): Promise<void> {
+  private async _withPendingWrite<T>(write: () => Promise<T>): Promise<T> {
     this.pendingWrites++;
     try {
-      await write();
+      return await write();
     } finally {
       this.pendingWrites--;
-      if (
-        this.pendingWrites === 0 &&
-        this.pollPendingAfterWrite &&
-        !this.isClosing &&
-        Object.keys(this.listeners).length > 0
-      ) {
+      if (this.pendingWrites === 0 && this.pollPendingAfterWrite) {
         this.pollPendingAfterWrite = false;
-        this.schedulePoll();
+        if (!this.isClosing && Object.keys(this.listeners).length > 0) {
+          this.schedulePoll();
+        }
       }
     }
   }
 
   async _set(key: string, value: PersistenceValue): Promise<void> {
-    return this._withPendingWrite(async () => {
-      const changed = await this._withRetries((db: IDBDatabase) =>
+    const changed = await this._withPendingWrite(async () => {
+      const didChange = await this._withRetries((db: IDBDatabase) =>
         putObjectAndDetectChange(db, key, value)
       );
       this.localCache[key] = value;
-      if (changed) {
-        this.notifyBroadcastChannel(key);
-      }
-      return this.notifyServiceWorker(key);
+      return didChange;
     });
+    if (changed) {
+      this.notifyBroadcastChannel(key);
+    }
+    return this.notifyServiceWorker(key);
   }
 
   async _get<T extends PersistenceValue>(key: string): Promise<T | null> {
@@ -670,16 +758,17 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   }
 
   async _remove(key: string): Promise<void> {
-    return this._withPendingWrite(async () => {
-      const wasPresent = await this._withRetries((db: IDBDatabase) =>
+    const wasPresent = await this._withPendingWrite(async () => {
+      const existed = await this._withRetries((db: IDBDatabase) =>
         deleteObjectAndDetectChange(db, key)
       );
       delete this.localCache[key];
-      if (wasPresent) {
-        this.notifyBroadcastChannel(key);
-      }
-      return this.notifyServiceWorker(key);
+      return existed;
     });
+    if (wasPresent) {
+      this.notifyBroadcastChannel(key);
+    }
+    return this.notifyServiceWorker(key);
   }
 
   private async _poll(): Promise<string[]> {
@@ -693,10 +782,13 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     const generation = this.pollGeneration;
     try {
       // TODO: check if we need to fallback if getAll is not supported
-      const result = await this._withRetries((db: IDBDatabase) => {
-        const getAllRequest = getObjectStore(db, false).getAll();
-        return new DBPromise<DBObject[] | null>(getAllRequest).toPromise();
-      });
+      const result = await this._withRetries(
+        (db: IDBDatabase) => {
+          const getAllRequest = getObjectStore(db, false).getAll();
+          return new DBPromise<DBObject[] | null>(getAllRequest).toPromise();
+        },
+        () => !this.isClosing && generation === this.pollGeneration
+      );
 
       if (this.isClosing || generation !== this.pollGeneration) {
         return [];
@@ -733,7 +825,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
       }
       return keys;
     } catch (e) {
-      if (!this.isClosing) {
+      if (!this.isClosing && generation === this.pollGeneration) {
         _logWarn(`Firebase Auth cross-tab polling failed with error: ${e}`);
       }
       return [];
@@ -801,6 +893,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
 
   private stopBroadcastChannel(): void {
     if (this.broadcastChannel) {
+      this.broadcastChannel.onmessage = null;
       this.broadcastChannel.close();
       this.broadcastChannel = null;
     }
@@ -846,7 +939,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     this.stopPolling();
 
     this.pollTimer = setInterval(
-      async () => this._poll(),
+      () => this.schedulePoll(),
       _POLLING_INTERVAL_MS
     );
   }

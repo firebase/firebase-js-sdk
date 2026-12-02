@@ -58,7 +58,11 @@ export class PersistenceUserManager {
       config.apiKey,
       name
     );
-    this.boundEventHandler = auth._onStorageEvent.bind(auth);
+    this.boundEventHandler = () => {
+      Promise.resolve(auth._onStorageEvent()).catch(() => {
+        // Best effort; prevent unhandled rejections from background storage sync.
+      });
+    };
     try {
       this.persistence._addListener(this.fullUserKey, this.boundEventHandler);
     } catch {
@@ -232,24 +236,27 @@ export class PersistenceUserManager {
       p => p._shouldAllowMigration
     );
 
-    // If the persistence does _not_ allow migration, no migration target is
-    // available, or the store holding the existing user only failed its
-    // availability probe due to a transient timeout (#10691), keep
-    // selectedPersistence as the single source of truth instead of copying the
-    // user to a lower-priority store while leaving stale state behind.
+    // If the persistence does _not_ allow migration, or no migration target is
+    // available (and selectedPersistence did not merely time out), return early.
     if (
       !selectedPersistence._shouldAllowMigration ||
-      !migrationHierarchy.length ||
-      timedOutPersistences.has(selectedPersistence)
+      (!migrationHierarchy.length &&
+        !timedOutPersistences.has(selectedPersistence))
     ) {
       return new PersistenceUserManager(selectedPersistence, auth, userKey);
     }
 
-    selectedPersistence = migrationHierarchy[0];
-    if (userToMigrate) {
-      // This normally shouldn't throw since chosenPersistence.isAvailable() is true, but if it does
-      // we'll just let it bubble to surface the error.
-      await selectedPersistence._set(key, userToMigrate.toJSON());
+    // If the store holding the existing user only failed its availability probe
+    // due to a transient timeout (#10691), keep selectedPersistence as the
+    // single source of truth instead of copying the user to a lower-priority
+    // store, while still purging stale copies in readable secondary stores below.
+    if (!timedOutPersistences.has(selectedPersistence)) {
+      selectedPersistence = migrationHierarchy[0];
+      if (userToMigrate) {
+        // This normally shouldn't throw since chosenPersistence.isAvailable() is true, but if it does
+        // we'll just let it bubble to surface the error.
+        await selectedPersistence._set(key, userToMigrate.toJSON());
+      }
     }
 
     // Attempt to clear the key in other persistences (except those whose _get threw or whose

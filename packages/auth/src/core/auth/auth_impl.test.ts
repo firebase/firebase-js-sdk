@@ -185,6 +185,92 @@ describe('core/auth/auth_impl', () => {
       expect(caughtError.message).toContain('IndexedDB access denied');
       expect(caughtError.customData?.originalError).toBe(originalError);
     });
+
+    it('preserves previous user, proactive refresh, and listeners when setCurrentUser fails during account switch', async () => {
+      auth._startProactiveRefresh();
+      const userA = testUser(auth, 'user-a');
+      const userB = testUser(auth, 'user-b');
+      await auth._updateCurrentUser(userA);
+
+      const stopASpy = vi.spyOn(userA, '_stopProactiveRefresh');
+      const startBSpy = vi.spyOn(userB, '_startProactiveRefresh');
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      auth.onAuthStateChanged(stateSpy);
+      auth.onIdTokenChanged(tokenSpy);
+      await auth.authStateReady();
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+
+      persistenceStub._set.mockRejectedValueOnce(new Error('DB_TIMEOUT'));
+      await expect(auth._updateCurrentUser(userB)).rejects.toThrow(
+        'DB_TIMEOUT'
+      );
+
+      expect(auth.currentUser).toBe(userA);
+      expect(stopASpy).not.toHaveBeenCalled();
+      expect(startBSpy).not.toHaveBeenCalled();
+      expect(stateSpy).not.toHaveBeenCalled();
+      expect(tokenSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not resurrect replaced or signed-out user if _persistUserIfCurrent races with pending signOut or switch', async () => {
+      auth._startProactiveRefresh();
+      const userA = testUser(auth, 'user-a');
+      const userB = testUser(auth, 'user-b');
+      await auth._updateCurrentUser(userA);
+
+      // Gate removeCurrentUser so signOut stays in flight while _persistUserIfCurrent(userA) is called
+      let releaseRemove!: () => void;
+      let removeStarted!: () => void;
+      const removeStartedPromise = new Promise<void>(res => {
+        removeStarted = res;
+      });
+      persistenceStub._remove.mockImplementationOnce(
+        () =>
+          new Promise<void>(res => {
+            releaseRemove = res;
+            removeStarted();
+          })
+      );
+      persistenceStub._set.mockClear();
+
+      const signOutPromise = auth.signOut();
+      await removeStartedPromise;
+      // While signOut is awaiting persistence, currentUser is still userA; concurrent refresh calls _persistUserIfCurrent
+      const stalePersistPromise = auth._persistUserIfCurrent(userA);
+      releaseRemove();
+      await Promise.all([signOutPromise, stalePersistPromise]);
+
+      expect(auth.currentUser).toBeNull();
+      expect(persistenceStub._set).not.toHaveBeenCalled();
+
+      // Same race during an account switch userA -> userB
+      await auth._updateCurrentUser(userA);
+      let releaseSwitchSet!: () => void;
+      let switchSetStarted!: () => void;
+      const switchSetStartedPromise = new Promise<void>(res => {
+        switchSetStarted = res;
+      });
+      persistenceStub._set.mockClear();
+      persistenceStub._set.mockImplementationOnce(
+        () =>
+          new Promise<void>(res => {
+            releaseSwitchSet = res;
+            switchSetStarted();
+          })
+      );
+
+      const switchPromise = auth._updateCurrentUser(userB);
+      await switchSetStartedPromise;
+      const staleSwitchPersist = auth._persistUserIfCurrent(userA);
+      releaseSwitchSet();
+      await Promise.all([switchPromise, staleSwitchPersist]);
+
+      expect(auth.currentUser).toBe(userB);
+      // Only userB should have been persisted, never a stale overwrite of userA
+      expect(persistenceStub._set).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('#signOut', () => {
@@ -650,6 +736,35 @@ describe('core/auth/auth_impl', () => {
           expect(idTokenCallback).toHaveBeenCalled();
           // This should never be called on a storage event.
           expect(beforeStateCallback).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('does not echo-write back to persistence', () => {
+        it('updates in-memory state on sign-out and sign-in without calling _remove/_set even when writes fail', async () => {
+          persistenceStub._remove.mockClear();
+          persistenceStub._set.mockClear();
+          persistenceStub._remove.mockRejectedValue(new Error('DB_TIMEOUT'));
+          persistenceStub._set.mockRejectedValue(new Error('DB_TIMEOUT'));
+
+          // Cross-tab sign-out
+          persistenceStub._get.mockReturnValue(Promise.resolve(null));
+          await auth._onStorageEvent();
+          expect(auth.currentUser).toBeNull();
+          expect(authStateCallback).toHaveBeenCalledWith(null);
+          expect(persistenceStub._remove).not.toHaveBeenCalled();
+          expect(persistenceStub._set).not.toHaveBeenCalled();
+
+          // Cross-tab sign-in
+          authStateCallback.mockClear();
+          const otherUser = testUser(auth, 'other-uid', undefined, true);
+          persistenceStub._get.mockReturnValue(
+            Promise.resolve(otherUser.toJSON())
+          );
+          await auth._onStorageEvent();
+          expect(auth.currentUser?.uid).toBe('other-uid');
+          expect(authStateCallback).toHaveBeenCalled();
+          expect(persistenceStub._remove).not.toHaveBeenCalled();
+          expect(persistenceStub._set).not.toHaveBeenCalled();
         });
       });
     });

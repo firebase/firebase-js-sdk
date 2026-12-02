@@ -218,26 +218,52 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       return;
     }
 
-    const user = await this.assertedPersistence.getCurrentUser();
+    let sameUserToSync: UserInternal | null = null;
+    await this.queue(async () => {
+      if (this._deleted) {
+        return;
+      }
 
-    if (!this.currentUser && !user) {
-      // No change, do nothing (was signed out and remained signed out).
-      return;
+      const user = await this.assertedPersistence.getCurrentUser();
+
+      if (!this.currentUser && !user) {
+        // No change, do nothing (was signed out and remained signed out).
+        return;
+      }
+
+      // If the same user is to be synchronized.
+      if (this.currentUser && user && this.currentUser.uid === user.uid) {
+        // Data update, simply copy data changes.
+        this._currentUser._assign(user);
+        sameUserToSync = this._currentUser;
+        return;
+      }
+
+      if (user) {
+        _assert(
+          this.tenantId === user.tenantId,
+          this,
+          AuthErrorCode.TENANT_ID_MISMATCH
+        );
+      }
+
+      // Update current Auth state in memory only; the change originated from
+      // storage so echoing a write back is redundant and can fail or overwrite
+      // newer cross-tab state. Skip blocking callbacks as they do not apply to
+      // changes from another tab.
+      await this.directlySetCurrentUser(
+        user,
+        /* persistBeforeUpdatingState */ false,
+        /* skipPersistence */ true
+      );
+      this.notifyAuthListeners();
+    });
+
+    if (sameUserToSync) {
+      // Run outside this.queue() because getIdToken() may call _persistUserIfCurrent().
+      // If tokens changed from previous user tokens, this will trigger notifyAuthListeners.
+      await (sameUserToSync as UserInternal).getIdToken();
     }
-
-    // If the same user is to be synchronized.
-    if (this.currentUser && user && this.currentUser.uid === user.uid) {
-      // Data update, simply copy data changes.
-      this._currentUser._assign(user);
-      // If tokens changed from previous user tokens, this will trigger
-      // notifyAuthListeners_.
-      await this.currentUser.getIdToken();
-      return;
-    }
-
-    // Update current Auth state. Either a new login or logout.
-    // Skip blocking callbacks, they should not apply to a change in another tab.
-    await this._updateCurrentUser(user, /* skipBeforeStateCallbacks */ true);
   }
 
   private async initializeCurrentUserFromIdToken(
@@ -687,7 +713,11 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
 
   async _persistUserIfCurrent(user: UserInternal): Promise<void> {
     if (user === this.currentUser) {
-      return this.queue(async () => this.directlySetCurrentUser(user));
+      return this.queue(async () => {
+        if (user === this.currentUser && !this._deleted) {
+          await this.directlySetCurrentUser(user);
+        }
+      });
     }
   }
 
@@ -804,7 +834,8 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
    */
   private async directlySetCurrentUser(
     user: UserInternal | null,
-    persistBeforeUpdatingState = false
+    persistBeforeUpdatingState = false,
+    skipPersistence = false
   ): Promise<void> {
     const updateInMemoryState = (): void => {
       if (this.currentUser && this.currentUser !== user) {
@@ -817,11 +848,11 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       this.currentUser = user;
     };
 
-    if (!persistBeforeUpdatingState) {
+    if (!persistBeforeUpdatingState || skipPersistence) {
       updateInMemoryState();
     }
 
-    if (this.persistenceManager) {
+    if (this.persistenceManager && !skipPersistence) {
       try {
         if (user) {
           await this.persistenceManager.setCurrentUser(user);
@@ -840,7 +871,7 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       }
     }
 
-    if (persistBeforeUpdatingState) {
+    if (persistBeforeUpdatingState && !skipPersistence) {
       updateInMemoryState();
     }
   }

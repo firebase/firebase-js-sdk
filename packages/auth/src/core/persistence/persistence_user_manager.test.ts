@@ -228,9 +228,64 @@ describe('core/persistence/persistence_user_manager', () => {
       const out = await PersistenceUserManager.create(auth, search);
       expect(b.stub._set).not.toHaveBeenCalled();
       expect(a.stub._remove).not.toHaveBeenCalled();
-      expect(b.stub._remove).not.toHaveBeenCalled();
+      // Readable secondary stores are still purged to clean up any pre-existing stale duplicates
+      expect(b.stub._remove).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
       expect(out.persistence).toBe(a.persistence);
       expect((await out.getCurrentUser())?.uid).toBe('uid');
+    });
+
+    it('purges pre-existing stale copy in readable secondary store when primary times out with existing user (#10691 upgrade)', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'uid-stale');
+      a.stub._isAvailable.mockResolvedValue(false);
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(user.toJSON());
+      b.stub._get.mockResolvedValue(user.toJSON());
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(out.persistence).toBe(a.persistence);
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
+      expect(b.stub._remove).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
+    });
+
+    it('migrates existing user when _probeAvailability reports permanent non-timeout unavailability', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'uid-perm');
+      a.stub._isAvailable.mockResolvedValue(false);
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: false });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(user.toJSON());
+      b.stub._get.mockResolvedValue(null);
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(a.stub._probeAvailability).toHaveBeenCalledTimes(1);
+      expect(a.stub._isAvailable).not.toHaveBeenCalled();
+      expect(out.persistence).toBe(b.persistence);
+      expect(b.stub._set).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app',
+        user.toJSON()
+      );
+      expect(a.stub._remove).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
     });
 
     it('falls back to secondary persistence and skips _remove on primary when primary has no user and _isAvailable timed out', async () => {
@@ -278,6 +333,8 @@ describe('core/persistence/persistence_user_manager', () => {
       const b = makePersistence(PersistenceType.LOCAL, true);
       const user = testUser(auth, 'uid-concurrent');
       a.stub._get.mockResolvedValue(user.toJSON());
+      // Override default _isAvailable(true) so this test fails if _probeAvailability is ignored.
+      a.stub._isAvailable.mockResolvedValue(false);
       // Even if a concurrent caller resets _lastProbeTimedOut to false, _probeAvailability
       // preserves this call's timedOut=true result.
       (a.persistence as { _lastProbeTimedOut?: boolean })._lastProbeTimedOut =
@@ -291,6 +348,8 @@ describe('core/persistence/persistence_user_manager', () => {
         a.persistence,
         b.persistence
       ]);
+      expect(a.stub._probeAvailability).toHaveBeenCalledTimes(1);
+      expect(a.stub._isAvailable).not.toHaveBeenCalled();
       expect(out.persistence).toBe(a.persistence);
       expect(b.stub._set).not.toHaveBeenCalled();
       expect(a.stub._remove).not.toHaveBeenCalled();
