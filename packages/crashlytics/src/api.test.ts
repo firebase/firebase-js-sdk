@@ -62,7 +62,12 @@ import {
 import { TelemetryStore } from './telemetry-store';
 import { OnErrorLogRecordProcessor } from './logging/on-error-log-record-processor';
 import { FirebaseAttributesLogProcessor } from './logging/attributes-log-processor';
-import { breadcrumbs, routeChanges, webVitals } from './breadcrumbs';
+import {
+  breadcrumbs,
+  fetchRequests,
+  routeChanges,
+  webVitals
+} from './breadcrumbs';
 import type { MockInstance } from 'vitest';
 
 const PROJECT_ID = 'my-project';
@@ -257,20 +262,32 @@ describe('Top level API', () => {
       }).toThrow('getCrashlytics() cannot be called with different options');
     });
 
-    it('works when called multiple times with the same breadcrumbs capture list regardless of order', () => {
+    it('works when called multiple times with the same logger, tracing, and marker breadcrumbs regardless of order', () => {
       const app = getFakeApp();
       const instance = getCrashlytics(app, {
-        features: [breadcrumbs({ capture: [webVitals(), routeChanges()] })]
+        features: [
+          breadcrumbs({
+            capture: [webVitals(), fetchRequests(), routeChanges()]
+          })
+        ]
       });
       expect(
         getCrashlytics(app, {
-          features: [breadcrumbs({ capture: [webVitals(), routeChanges()] })]
+          features: [
+            breadcrumbs({
+              capture: [webVitals(), fetchRequests(), routeChanges()]
+            })
+          ]
         })
       ).toBe(instance);
       // Order of instrumentations in capture does not affect option equality.
       expect(
         getCrashlytics(app, {
-          features: [breadcrumbs({ capture: [routeChanges(), webVitals()] })]
+          features: [
+            breadcrumbs({
+              capture: [routeChanges(), webVitals(), fetchRequests()]
+            })
+          ]
         })
       ).toBe(instance);
       expect(() => {
@@ -329,9 +346,35 @@ describe('Top level API', () => {
       expect(crashlytics.onErrorSpanProcessor).toBeUndefined();
     });
 
-    it('should initialize tracing when breadcrumbs() is passed in features', () => {
-      const crashlytics = getCrashlytics(getFakeApp(), {
+    it('should not initialize tracing when breadcrumbs() has an empty capture list', () => {
+      const crashlytics = getCrashlytics(app, {
         features: [breadcrumbs({ capture: [] })]
+      }) as CrashlyticsInternal;
+
+      expect(crashlytics.tracingProvider).toBeNull();
+      expect(crashlytics.onErrorSpanProcessor).toBeUndefined();
+      expect(crashlytics.telemetryStore).toBeInstanceOf(TelemetryStore);
+      expect(crashlytics.onErrorLogRecordProcessor).toBeInstanceOf(
+        OnErrorLogRecordProcessor
+      );
+    });
+
+    it('should not initialize tracing when breadcrumbs() has no span instrumentations', () => {
+      const crashlytics = getCrashlytics(app, {
+        features: [breadcrumbs({ capture: [webVitals(), routeChanges()] })]
+      }) as CrashlyticsInternal;
+
+      expect(crashlytics.tracingProvider).toBeNull();
+      expect(crashlytics.onErrorSpanProcessor).toBeUndefined();
+      expect(crashlytics.telemetryStore).toBeInstanceOf(TelemetryStore);
+      expect(crashlytics.onErrorLogRecordProcessor).toBeInstanceOf(
+        OnErrorLogRecordProcessor
+      );
+    });
+
+    it('should initialize tracing when breadcrumbs() includes a span instrumentation', () => {
+      const crashlytics = getCrashlytics(app, {
+        features: [breadcrumbs({ capture: [fetchRequests()] })]
       }) as CrashlyticsInternal;
 
       expect(crashlytics.tracingProvider).not.toBeNull();

@@ -95,7 +95,7 @@ export interface CrashlyticsFeatureInternal extends CrashlyticsFeature {
     telemetryStore: TelemetryStore,
     dynamicHeaderProviders?: DynamicHeaderProvider[]
   ): {
-    tracingProvider: TracerProvider;
+    tracingProvider: TracerProvider | null;
     onErrorSpanProcessor?: OnErrorSpanProcessor;
   };
   unregisterInstrumentations(): void;
