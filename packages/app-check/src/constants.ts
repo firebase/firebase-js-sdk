@@ -47,6 +47,13 @@ export const TOKEN_REFRESH_TIME = {
 export const EXCHANGE_TOKEN_TIMEOUT = 60 * 1000;
 
 /**
+ * How long reCAPTCHA script loading and client initialization may take before
+ * failing and allowing a later retry. Matches reCAPTCHA's anchor timeout
+ * (20 seconds), well within EXCHANGE_TOKEN_TIMEOUT.
+ */
+export const RECAPTCHA_INIT_TIMEOUT = 20 * 1000;
+
+/**
  * One day in millis, for certain error code backoffs.
  */
 export const ONE_DAY = 24 * 60 * 60 * 1000;
