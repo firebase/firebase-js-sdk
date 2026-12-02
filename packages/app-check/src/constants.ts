@@ -48,10 +48,13 @@ export const EXCHANGE_TOKEN_TIMEOUT = 60 * 1000;
 
 /**
  * How long reCAPTCHA script loading and client initialization may take before
- * failing and allowing a later retry. Matches reCAPTCHA's anchor timeout
- * (20 seconds), well within EXCHANGE_TOKEN_TIMEOUT.
+ * failing and allowing a later retry. Kept at 45 seconds (just under the 60 s
+ * EXCHANGE_TOKEN_TIMEOUT) so slow-but-healthy cold loads still succeed while
+ * silently hung loads still mark init as failed before the exchange deadline.
+ * Actual network/CSP/SRI failures on the second-stage script fail immediately
+ * via its error event without waiting for this timeout.
  */
-export const RECAPTCHA_INIT_TIMEOUT = 20 * 1000;
+export const RECAPTCHA_INIT_TIMEOUT = 45 * 1000;
 
 /**
  * One day in millis, for certain error code backoffs.

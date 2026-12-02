@@ -921,6 +921,47 @@ describe('recaptcha', () => {
       expect(renderSpy).toHaveBeenCalledTimes(1);
     });
 
+    it('succeeds on a slow but healthy first hop-2 load (25 s)', async () => {
+      vi.useFakeTimers();
+      const queued: Array<() => void> = [];
+      const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+      const renderSpy = vi.spyOn(fullClient.enterprise, 'render');
+
+      let appended = 0;
+      const originalAppendChild = document.head.appendChild.bind(document.head);
+      vi.spyOn(document.head, 'appendChild').mockImplementation(
+        <T extends Node>(node: T): T => {
+          if (node instanceof HTMLScriptElement) {
+            appended++;
+            queueMicrotask(() => {
+              installStubGrecaptcha(true, queued);
+              node.onload?.(new Event('load'));
+            });
+            setTimeout(() => {
+              installFullClientFromStub(
+                true,
+                queued,
+                fullClient,
+                /* mutateInPlace= */ true
+              );
+            }, 25 * 1000);
+            return node;
+          }
+          return originalAppendChild(node);
+        }
+      );
+
+      void initializeEnterprise(app, FAKE_SITE_KEY);
+      setInitialState(app, { ...getStateReference(app), activated: true });
+      const tokenPromise = getToken(app);
+
+      await vi.advanceTimersByTimeAsync(25 * 1000);
+      expect(await tokenPromise).toBe('fake_recaptcha_token');
+      expect(appended).toBe(1);
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
+    });
+
     it('fails fast when the injected gstatic client script emits an error event', async () => {
       const queued: Array<() => void> = [];
       const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
@@ -959,7 +1000,7 @@ describe('recaptcha', () => {
         }
       );
 
-      // Rejects immediately on hop-2 error (no 20s wait).
+      // Rejects immediately on hop-2 error without waiting for RECAPTCHA_INIT_TIMEOUT.
       await expect(initializeV3(app, FAKE_SITE_KEY)).rejects.toMatchObject({
         code: 'appCheck/recaptcha-error'
       });
