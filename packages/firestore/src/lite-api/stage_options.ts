@@ -175,8 +175,8 @@ export interface RangeWindowFrame {
    * The lower bound (inclusive) of the window frame, relative to the sort value(s) of the current document.
    *
    * Can be:
-   * - A number specifying the value-based offset from the current document's sort value. A positive offset subtracts from the current document's sort value (looking into the past). A negative offset adds to the current document's sort value (shifting the lower boundary past the current document).
-   * - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`).
+   * - A number specifying the value-based offset from the current document's sort value. A positive offset subtracts from the current document's sort value (looking into the past). A negative offset adds to the current document's sort value (shifting the lower boundary past the current document). For a descending sort, the direction is reversed.
+   * - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`, but also allowed with multiple or non-numeric sort keys).
    * - `'unbounded'` to include all documents from the start of the group.
    */
   preceding: number | 'current' | 'unbounded' | Expression;
@@ -185,14 +185,14 @@ export interface RangeWindowFrame {
    * The upper bound (inclusive) of the window frame, relative to the sort value(s) of the current document.
    *
    * Can be:
-   * - A number specifying the value-based offset from the current document's sort value. A positive offset adds to the current document's sort value (looking into the future). A negative offset subtracts from the current document's sort value (shifting the upper boundary before the current document).
-   * - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`).
+   * - A number specifying the value-based offset from the current document's sort value. A positive offset adds to the current document's sort value (looking into the future). A negative offset subtracts from the current document's sort value (shifting the upper boundary before the current document). For a descending sort, the direction is reversed.
+   * - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`, but also allowed with multiple or non-numeric sort keys).
    * - `'unbounded'` to include all documents to the end of the group.
    */
   following: number | 'current' | 'unbounded' | Expression;
 
   /**
-   * The unit used to calculate range boundaries when the `sort` field contains date or time values.
+   * The unit used to calculate range boundaries when the `sort` field contains date or time values. When a unit is specified, offsets must be whole numbers.
    */
   unit?:
     | 'microsecond'
@@ -204,8 +204,7 @@ export interface RangeWindowFrame {
     | 'week'
     | 'month'
     | 'quarter'
-    | 'year'
-    | Expression;
+    | 'year';
 }
 
 /**

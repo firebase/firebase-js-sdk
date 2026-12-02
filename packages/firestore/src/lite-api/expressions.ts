@@ -3648,9 +3648,10 @@ export class AggregateFunction implements ProtoValueSerializable, UserData {
   }
 
   /**
-   * Evaluates this aggregate function over a specific window frame, rather than
-   * over the window frame defined by the enclosing
-   * {@link @firebase/firestore/pipelines#Pipeline.(addWindowFields:1)} stage.
+   * Evaluates this aggregate function over the given window frame. Can only be
+   * used when the enclosing
+   * {@link @firebase/firestore/pipelines#Pipeline.(addWindowFields:1)} stage
+   * does not specify a window frame.
    *
    * The backend only accepts a frame (`documents` or `range`) here, and
    * rejects `partition` and `sort`, which must be specified on the enclosing
@@ -3670,17 +3671,20 @@ export class AggregateFunction implements ProtoValueSerializable, UserData {
    * - In a `range` frame, bounds are value or time offsets relative to the
    *   current document's sort value(s) (`'current'` is peer-inclusive and
    *   includes all documents tied with the current document's sort value(s),
-   *   equivalent to an offset of `0`). For `preceding`, a positive offset
-   *   subtracts from the current document's sort value (looking into the past),
-   *   and a negative offset adds to the current document's sort value (shifting
-   *   the lower boundary past the current document). For `following`, a
-   *   positive offset adds to the current document's sort value (looking into
-   *   the future), and a negative offset subtracts from the current document's
-   *   sort value (shifting the upper boundary before the current document).
-   *   Range frames with numeric or time-unit offsets require a single numeric
-   *   or timestamp `sort` ordering on the enclosing stage, whereas range frames
-   *   bounded only by `'current'` and `'unbounded'` support multiple `sort`
-   *   orderings and non-numeric sort values.
+   *   equivalent to an offset of `0`, but also allowed with multiple or
+   *   non-numeric sort keys). For `preceding`, a positive offset subtracts from
+   *   the current document's sort value (looking into the past), and a negative
+   *   offset adds to the current document's sort value (shifting the lower
+   *   boundary past the current document). For `following`, a positive offset
+   *   adds to the current document's sort value (looking into the future), and
+   *   a negative offset subtracts from the current document's sort value
+   *   (shifting the upper boundary before the current document). For a
+   *   descending sort, the direction is reversed. Range frames with numeric or
+   *   time-unit offsets require a single numeric or timestamp `sort` ordering
+   *   on the enclosing stage (and whole-number offsets when a `unit` is
+   *   specified), whereas range frames bounded only by `'current'` and
+   *   `'unbounded'` support multiple `sort` orderings and non-numeric sort
+   *   values.
    *
    * @example
    * ```typescript
@@ -12267,10 +12271,6 @@ export class WindowSpecInternal implements ProtoValueSerializable, UserData {
       if (isExpr(frame.following)) {
         frame.following._readUserData(context);
       }
-      const unit = (frame as RangeWindowFrame).unit;
-      if (unit !== undefined && isExpr(unit)) {
-        unit._readUserData(context);
-      }
     }
   }
 
@@ -12305,9 +12305,7 @@ export class WindowSpecInternal implements ProtoValueSerializable, UserData {
     // it is supplied so that the backend reports the error.
     const unit = (frame as RangeWindowFrame).unit;
     if (unit !== undefined) {
-      fields.unit = isString(unit)
-        ? toStringValue(unit)
-        : unit._toProto(serializer);
+      fields.unit = toStringValue(unit);
     }
 
     return { mapValue: { fields } };
@@ -12380,59 +12378,6 @@ export class WindowFunction implements ProtoValueSerializable, UserData {
      */
     readonly _methodName?: string
   ) {}
-
-  /**
-   * Evaluates this window function over a specific window frame, rather than
-   * over the window frame defined by the enclosing
-   * {@link @firebase/firestore/pipelines#Pipeline.(addWindowFields:1)} stage.
-   *
-   * The backend only accepts a frame (`documents` or `range`) here, and
-   * rejects `partition` and `sort`, which must be specified on the enclosing
-   * `addWindowFields()` stage.
-   *
-   * - In a `documents` frame, bounds are document offsets relative to the
-   *   current document's position (`'current'` refers strictly to the current
-   *   document's position; tied documents are not included). For `preceding`,
-   *   a positive integer (e.g. `2`) includes up to that many documents before
-   *   the current document, and a negative integer (e.g. `-1`) indicates a
-   *   boundary following the current document, enabling frames that start after
-   *   the current document. For `following`, a positive integer (e.g. `2`)
-   *   includes up to that many documents after the current document, and a
-   *   negative integer (e.g. `-1`) indicates a boundary preceding the current
-   *   document, enabling frames that end before the current document (e.g.
-   *   excluding the current document).
-   * - In a `range` frame, bounds are value or time offsets relative to the
-   *   current document's sort value(s) (`'current'` is peer-inclusive and
-   *   includes all documents tied with the current document's sort value(s),
-   *   equivalent to an offset of `0`). For `preceding`, a positive offset
-   *   subtracts from the current document's sort value (looking into the past),
-   *   and a negative offset adds to the current document's sort value (shifting
-   *   the lower boundary past the current document). For `following`, a
-   *   positive offset adds to the current document's sort value (looking into
-   *   the future), and a negative offset subtracts from the current document's
-   *   sort value (shifting the upper boundary before the current document).
-   *   Range frames with numeric or time-unit offsets require a single numeric
-   *   or timestamp `sort` ordering on the enclosing stage, whereas range frames
-   *   bounded only by `'current'` and `'unbounded'` support multiple `sort`
-   *   orderings and non-numeric sort values.
-   *
-   * @param frame - The `documents` or `range` window frame to evaluate this
-   *     function over.
-   * @returns A new {@link @firebase/firestore/pipelines#WindowFunction}.
-   */
-  over(
-    frame: OneOf<{
-      documents: DocumentWindowFrame;
-      range: RangeWindowFrame;
-    }>
-  ): WindowFunction {
-    return new WindowFunction(
-      this.name,
-      this.params,
-      new WindowSpecInternal(frame),
-      this._methodName ?? 'over'
-    );
-  }
 
   /**
    * Assigns an alias to this `WindowFunction`. The alias specifies the name that

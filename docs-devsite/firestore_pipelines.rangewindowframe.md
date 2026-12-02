@@ -24,15 +24,15 @@ export declare interface RangeWindowFrame
 
 |  Property | Type | Description |
 |  --- | --- | --- |
-|  [following](./firestore_pipelines.rangewindowframe.md#rangewindowframefollowing) | number \| 'current' \| 'unbounded' \| [Expression](./firestore_pipelines.expression.md#expression_class) | The upper bound (inclusive) of the window frame, relative to the sort value(s) of the current document.<!-- -->Can be: - A number specifying the value-based offset from the current document's sort value. A positive offset adds to the current document's sort value (looking into the future). A negative offset subtracts from the current document's sort value (shifting the upper boundary before the current document). - <code>'current'</code> to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of <code>0</code>). - <code>'unbounded'</code> to include all documents to the end of the group. |
-|  [preceding](./firestore_pipelines.rangewindowframe.md#rangewindowframepreceding) | number \| 'current' \| 'unbounded' \| [Expression](./firestore_pipelines.expression.md#expression_class) | The lower bound (inclusive) of the window frame, relative to the sort value(s) of the current document.<!-- -->Can be: - A number specifying the value-based offset from the current document's sort value. A positive offset subtracts from the current document's sort value (looking into the past). A negative offset adds to the current document's sort value (shifting the lower boundary past the current document). - <code>'current'</code> to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of <code>0</code>). - <code>'unbounded'</code> to include all documents from the start of the group. |
-|  [unit](./firestore_pipelines.rangewindowframe.md#rangewindowframeunit) | \| 'microsecond' \| 'millisecond' \| 'second' \| 'minute' \| 'hour' \| 'day' \| 'week' \| 'month' \| 'quarter' \| 'year' \| [Expression](./firestore_pipelines.expression.md#expression_class) | The unit used to calculate range boundaries when the <code>sort</code> field contains date or time values. |
+|  [following](./firestore_pipelines.rangewindowframe.md#rangewindowframefollowing) | number \| 'current' \| 'unbounded' \| [Expression](./firestore_pipelines.expression.md#expression_class) | The upper bound (inclusive) of the window frame, relative to the sort value(s) of the current document.<!-- -->Can be: - A number specifying the value-based offset from the current document's sort value. A positive offset adds to the current document's sort value (looking into the future). A negative offset subtracts from the current document's sort value (shifting the upper boundary before the current document). For a descending sort, the direction is reversed. - <code>'current'</code> to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of <code>0</code>, but also allowed with multiple or non-numeric sort keys). - <code>'unbounded'</code> to include all documents to the end of the group. |
+|  [preceding](./firestore_pipelines.rangewindowframe.md#rangewindowframepreceding) | number \| 'current' \| 'unbounded' \| [Expression](./firestore_pipelines.expression.md#expression_class) | The lower bound (inclusive) of the window frame, relative to the sort value(s) of the current document.<!-- -->Can be: - A number specifying the value-based offset from the current document's sort value. A positive offset subtracts from the current document's sort value (looking into the past). A negative offset adds to the current document's sort value (shifting the lower boundary past the current document). For a descending sort, the direction is reversed. - <code>'current'</code> to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of <code>0</code>, but also allowed with multiple or non-numeric sort keys). - <code>'unbounded'</code> to include all documents from the start of the group. |
+|  [unit](./firestore_pipelines.rangewindowframe.md#rangewindowframeunit) | \| 'microsecond' \| 'millisecond' \| 'second' \| 'minute' \| 'hour' \| 'day' \| 'week' \| 'month' \| 'quarter' \| 'year' | The unit used to calculate range boundaries when the <code>sort</code> field contains date or time values. When a unit is specified, offsets must be whole numbers. |
 
 ## RangeWindowFrame.following
 
 The upper bound (inclusive) of the window frame, relative to the sort value(s) of the current document.
 
-Can be: - A number specifying the value-based offset from the current document's sort value. A positive offset adds to the current document's sort value (looking into the future). A negative offset subtracts from the current document's sort value (shifting the upper boundary before the current document). - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`<!-- -->). - `'unbounded'` to include all documents to the end of the group.
+Can be: - A number specifying the value-based offset from the current document's sort value. A positive offset adds to the current document's sort value (looking into the future). A negative offset subtracts from the current document's sort value (shifting the upper boundary before the current document). For a descending sort, the direction is reversed. - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`<!-- -->, but also allowed with multiple or non-numeric sort keys). - `'unbounded'` to include all documents to the end of the group.
 
 <b>Signature:</b>
 
@@ -44,7 +44,7 @@ following: number | 'current' | 'unbounded' | Expression;
 
 The lower bound (inclusive) of the window frame, relative to the sort value(s) of the current document.
 
-Can be: - A number specifying the value-based offset from the current document's sort value. A positive offset subtracts from the current document's sort value (looking into the past). A negative offset adds to the current document's sort value (shifting the lower boundary past the current document). - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`<!-- -->). - `'unbounded'` to include all documents from the start of the group.
+Can be: - A number specifying the value-based offset from the current document's sort value. A positive offset subtracts from the current document's sort value (looking into the past). A negative offset adds to the current document's sort value (shifting the lower boundary past the current document). For a descending sort, the direction is reversed. - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`<!-- -->, but also allowed with multiple or non-numeric sort keys). - `'unbounded'` to include all documents from the start of the group.
 
 <b>Signature:</b>
 
@@ -54,7 +54,7 @@ preceding: number | 'current' | 'unbounded' | Expression;
 
 ## RangeWindowFrame.unit
 
-The unit used to calculate range boundaries when the `sort` field contains date or time values.
+The unit used to calculate range boundaries when the `sort` field contains date or time values. When a unit is specified, offsets must be whole numbers.
 
 <b>Signature:</b>
 
@@ -69,6 +69,5 @@ unit?:
     | 'week'
     | 'month'
     | 'quarter'
-    | 'year'
-    | Expression;
+    | 'year';
 ```

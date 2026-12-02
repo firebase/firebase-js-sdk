@@ -2280,8 +2280,7 @@ export interface RangeWindowFrame {
     | 'week'
     | 'month'
     | 'quarter'
-    | 'year'
-    | Expression;
+    | 'year';
 }
 
 // @public
@@ -3019,12 +3018,6 @@ export class WindowFunction {
     as(name: string): AliasedWindowFunction;
     // (undocumented)
     exprType: ExpressionType;
-    over(
-    frame: OneOf<{
-        documents: DocumentWindowFrame;
-        range: RangeWindowFrame;
-    }>
-    ): WindowFunction;
     /* Excluded from this release type: _toProto */
     /* Excluded from this release type: _readUserData */
 }
