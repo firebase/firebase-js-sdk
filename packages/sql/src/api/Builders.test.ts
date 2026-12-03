@@ -726,9 +726,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
           paddedErr = err;
         }
         expect(paddedErr).toBeInstanceOf(FirebaseSqlError);
-        expect((paddedErr as FirebaseSqlError).code).toBe(
-          Code.RESERVED_HEADER
-        );
+        expect((paddedErr as FirebaseSqlError).code).toBe(Code.RESERVED_HEADER);
         expect((paddedErr as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -1085,9 +1083,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
         rejectedError = err;
       }
       expect(rejectedError).toBeInstanceOf(FirebaseSqlError);
-      expect((rejectedError as FirebaseSqlError).code).toBe(
-        Code.TERMINATED
-      );
+      expect((rejectedError as FirebaseSqlError).code).toBe(Code.TERMINATED);
       expect((rejectedError as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -1370,9 +1366,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       const caughtReason = await handledPromise;
       expect(onRejected).toHaveBeenCalledTimes(1);
       expect(caughtReason).toBeInstanceOf(FirebaseSqlError);
-      expect((caughtReason as FirebaseSqlError).code).toBe(
-        Code.TERMINATED
-      );
+      expect((caughtReason as FirebaseSqlError).code).toBe(Code.TERMINATED);
       expect((caughtReason as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );

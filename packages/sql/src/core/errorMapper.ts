@@ -47,10 +47,7 @@ function normalizeHint(hint: unknown): string | undefined {
   return normalizeNonEmptyString(hint);
 }
 
-function mapPlatformStatusToCode(
-  status: number,
-  rpcStatus?: unknown
-): string {
+function mapPlatformStatusToCode(status: number, rpcStatus?: unknown): string {
   if (typeof rpcStatus === 'string') {
     const trimmed = rpcStatus.trim();
     if (trimmed.length > 0) {

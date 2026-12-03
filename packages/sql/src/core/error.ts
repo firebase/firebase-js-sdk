@@ -158,8 +158,7 @@ export const Code = Object.freeze({
   UNIMPLEMENTED: 'unimplemented' as const satisfies FirebaseSqlErrorCode,
   INTERNAL: 'internal' as const satisfies FirebaseSqlErrorCode,
   UNAVAILABLE: 'unavailable' as const satisfies FirebaseSqlErrorCode,
-  DEADLINE_EXCEEDED:
-    'deadline-exceeded' as const satisfies FirebaseSqlErrorCode
+  DEADLINE_EXCEEDED: 'deadline-exceeded' as const satisfies FirebaseSqlErrorCode
 });
 
 /**

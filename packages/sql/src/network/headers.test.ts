@@ -75,9 +75,7 @@ describe('validateHeaders()', () => {
         caughtError = err;
       }
       expect(caughtError).toBeInstanceOf(FirebaseSqlError);
-      expect((caughtError as FirebaseSqlError).code).toBe(
-        Code.RESERVED_HEADER
-      );
+      expect((caughtError as FirebaseSqlError).code).toBe(Code.RESERVED_HEADER);
       expect((caughtError as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -104,9 +102,7 @@ describe('validateHeaders()', () => {
         caughtError = err;
       }
       expect(caughtError).toBeInstanceOf(FirebaseSqlError);
-      expect((caughtError as FirebaseSqlError).code).toBe(
-        Code.RESERVED_HEADER
-      );
+      expect((caughtError as FirebaseSqlError).code).toBe(Code.RESERVED_HEADER);
       expect((caughtError as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );

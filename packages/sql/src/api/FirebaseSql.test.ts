@@ -495,9 +495,7 @@ describe('FirebaseSql', () => {
           errTuples = err;
         }
         expect(errTuples).toBeInstanceOf(FirebaseSqlError);
-        expect((errTuples as FirebaseSqlError).code).toBe(
-          Code.RESERVED_HEADER
-        );
+        expect((errTuples as FirebaseSqlError).code).toBe(Code.RESERVED_HEADER);
         expect((errTuples as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -1337,9 +1335,7 @@ describe('FirebaseSql end-to-end operations', () => {
           blankErr = err;
         }
         expect(blankErr).toBeInstanceOf(FirebaseSqlError);
-        expect((blankErr as FirebaseSqlError).code).toBe(
-          Code.INVALID_ARGUMENT
-        );
+        expect((blankErr as FirebaseSqlError).code).toBe(Code.INVALID_ARGUMENT);
         expect((blankErr as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -1761,9 +1757,7 @@ describe('FirebaseSql end-to-end operations', () => {
             caughtErr = err;
           }
           expect(caughtErr).toBeInstanceOf(FirebaseSqlError);
-          expect((caughtErr as FirebaseSqlError).code).toBe(
-            Code.TERMINATED
-          );
+          expect((caughtErr as FirebaseSqlError).code).toBe(Code.TERMINATED);
           expect((caughtErr as FirebaseSqlError).category).toBe(
             FirebaseSqlErrorCategory.SQL_CLIENT
           );
