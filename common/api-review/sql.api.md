@@ -46,6 +46,7 @@ export const Code: Readonly<{
     PERMISSION_DENIED: "permission-denied";
     NOT_FOUND: "not-found";
     RESOURCE_EXHAUSTED: "resource-exhausted";
+    FAILED_PRECONDITION: "failed-precondition";
     UNIMPLEMENTED: "unimplemented";
     INTERNAL: "internal";
     UNAVAILABLE: "unavailable";
@@ -178,7 +179,7 @@ export const FirebaseSqlErrorCategory: Readonly<{
 }>;
 
 // @public
-export type FirebaseSqlErrorCode = 'other' | 'already-initialized' | 'terminated' | 'not-supported' | 'invalid-argument' | 'reserved-header' | 'unauthenticated' | 'permission-denied' | 'not-found' | 'resource-exhausted' | 'unimplemented' | 'internal' | 'unavailable' | 'deadline-exceeded';
+export type FirebaseSqlErrorCode = 'other' | 'already-initialized' | 'terminated' | 'not-supported' | 'invalid-argument' | 'reserved-header' | 'unauthenticated' | 'permission-denied' | 'not-found' | 'resource-exhausted' | 'failed-precondition' | 'unimplemented' | 'internal' | 'unavailable' | 'deadline-exceeded';
 
 // @public
 export interface FirebaseSqlRpcOptions {

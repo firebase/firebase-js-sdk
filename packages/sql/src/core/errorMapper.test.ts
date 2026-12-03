@@ -153,7 +153,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         'Bad Request'
       );
 
-      expect(mapped.code).toBe('failed-precondition');
+      expect(mapped.code).toBe(Code.FAILED_PRECONDITION);
       expect(mapped.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(mapped.message).toBe('Service schema is not configured.');
       expect(mapped.details).toBe(JSON.stringify(detailsList));

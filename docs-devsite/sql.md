@@ -339,6 +339,8 @@ Compare against `error.code` when handling `'sql-client'` and `'sql-platform'` e
 
 `Code.RESOURCE_EXHAUSTED` (`'resource-exhausted'`<!-- -->): emitted for `'sql-platform'` HTTP 429 or `RESOURCE_EXHAUSTED` quota rejections.
 
+`Code.FAILED_PRECONDITION` (`'failed-precondition'`<!-- -->): emitted for `'sql-platform'` `FAILED_PRECONDITION` gateway rejections (for example, when a service schema is not configured).
+
 `Code.UNIMPLEMENTED` (`'unimplemented'`<!-- -->): emitted for `'sql-platform'` HTTP 501 or `UNIMPLEMENTED` gateway rejections (for example, when the service is disabled).
 
 `Code.INTERNAL` (`'internal'`<!-- -->): emitted for `'sql-platform'` HTTP 500 or `INTERNAL` gateway errors.
@@ -365,6 +367,7 @@ Code: Readonly<{
     PERMISSION_DENIED: "permission-denied";
     NOT_FOUND: "not-found";
     RESOURCE_EXHAUSTED: "resource-exhausted";
+    FAILED_PRECONDITION: "failed-precondition";
     UNIMPLEMENTED: "unimplemented";
     INTERNAL: "internal";
     UNAVAILABLE: "unavailable";
@@ -631,7 +634,7 @@ Canonical client and platform error codes emitted by Firebase SQL operations.
 <b>Signature:</b>
 
 ```typescript
-export type FirebaseSqlErrorCode = 'other' | 'already-initialized' | 'terminated' | 'not-supported' | 'invalid-argument' | 'reserved-header' | 'unauthenticated' | 'permission-denied' | 'not-found' | 'resource-exhausted' | 'unimplemented' | 'internal' | 'unavailable' | 'deadline-exceeded';
+export type FirebaseSqlErrorCode = 'other' | 'already-initialized' | 'terminated' | 'not-supported' | 'invalid-argument' | 'reserved-header' | 'unauthenticated' | 'permission-denied' | 'not-found' | 'resource-exhausted' | 'failed-precondition' | 'unimplemented' | 'internal' | 'unavailable' | 'deadline-exceeded';
 ```
 
 ### Example

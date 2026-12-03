@@ -51,6 +51,7 @@ export type FirebaseSqlErrorCode =
   | 'permission-denied'
   | 'not-found'
   | 'resource-exhausted'
+  | 'failed-precondition'
   | 'unimplemented'
   | 'internal'
   | 'unavailable'
@@ -105,6 +106,9 @@ export type Code = FirebaseSqlErrorCode;
  * `Code.RESOURCE_EXHAUSTED` (`'resource-exhausted'`): emitted for `'sql-platform'` HTTP 429 or
  * `RESOURCE_EXHAUSTED` quota rejections.
  *
+ * `Code.FAILED_PRECONDITION` (`'failed-precondition'`): emitted for `'sql-platform'`
+ * `FAILED_PRECONDITION` gateway rejections (for example, when a service schema is not configured).
+ *
  * `Code.UNIMPLEMENTED` (`'unimplemented'`): emitted for `'sql-platform'` HTTP 501 or
  * `UNIMPLEMENTED` gateway rejections (for example, when the service is disabled).
  *
@@ -155,6 +159,8 @@ export const Code = Object.freeze({
   NOT_FOUND: 'not-found' as const satisfies FirebaseSqlErrorCode,
   RESOURCE_EXHAUSTED:
     'resource-exhausted' as const satisfies FirebaseSqlErrorCode,
+  FAILED_PRECONDITION:
+    'failed-precondition' as const satisfies FirebaseSqlErrorCode,
   UNIMPLEMENTED: 'unimplemented' as const satisfies FirebaseSqlErrorCode,
   INTERNAL: 'internal' as const satisfies FirebaseSqlErrorCode,
   UNAVAILABLE: 'unavailable' as const satisfies FirebaseSqlErrorCode,
