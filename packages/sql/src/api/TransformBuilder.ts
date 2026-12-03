@@ -205,10 +205,7 @@ export interface TransformExplainOptions {
    *
    * @remarks
    * Defaults to `false`. When chained onto a write query (`insert`, `update`, `upsert`, `delete`),
-   * `analyze: true` executes the write on the server; chaining
-   * {@link TransformBuilder.rollback | .rollback()} prevents committing only if the backend's
-   * PostgREST `db-tx-end` setting permits transaction rollback overrides (otherwise `Prefer: tx=rollback`
-   * is ignored and the write commits).
+   * `analyze: true` executes and commits the write on the server.
    */
   analyze?: boolean | undefined;
 
@@ -240,7 +237,7 @@ export interface TransformExplainOptions {
 
 /**
  * Lazy PostgREST result-shaping builder supporting post-mutation projection (`select`), ordering,
- * pagination (`limit`, `range`), server preferences (`maxAffected`, `rollback`), client fetch
+ * pagination (`limit`, `range`), server preferences (`maxAffected`), client fetch
  * cancellation (`abortSignal`), and cardinality/format narrowing (`single`, `maybeSingle`, `csv`,
  * `geojson`, `explain`).
  *
@@ -701,10 +698,8 @@ export interface TransformBuilder<
    * @remarks
    * Preconditions: PostgREST's `db-plan-enabled` server configuration must be enabled; otherwise
    * the server rejects the `application/vnd.pgrst.plan+*` media type with HTTP `406`. Passing
-   * `{ analyze: true }` executes the underlying SQL statement—chaining
-   * {@link TransformBuilder.rollback | .rollback()} before `.explain({ analyze: true })` rolls back
-   * `insert`, `upsert`, `update`, or `delete` statements only if the backend's PostgREST
-   * `db-tx-end` configuration permits `Prefer: tx=rollback` overrides (otherwise the write commits).
+   * `{ analyze: true }` executes and commits the underlying SQL statement (including `insert`,
+   * `upsert`, `update`, or `delete` statements).
    *
    * Behavior and side effects: builder progression is
    * `TransformBuilder -> Builder<Array<Record<string, unknown>>, ThrowOnError> | Builder<string, ThrowOnError>`.
@@ -739,51 +734,6 @@ export interface TransformBuilder<
   ):
     | Builder<Array<Record<string, unknown>>, ThrowOnError>
     | Builder<string, ThrowOnError>;
-
-  /**
-   * Requests (`Prefer: tx=rollback`) that PostgREST roll back this request's transaction instead of committing it.
-   *
-   * @remarks
-   * Preconditions and commit warning: PostgREST honors `Prefer: tx=rollback` only when the backend
-   * server is configured with `db-tx-end` set to `commit-allow-override`, `rollback-allow-override`,
-   * or `rollback` (where every transaction rolls back unconditionally). On default PostgREST
-   * configurations (`db-tx-end = commit`), `Prefer: tx=rollback` is silently ignored—even when
-   * `Prefer: handling=strict` is also present (such as via {@link TransformBuilder.maxAffected},
-   * because `handling=strict` only rejects unrecognized preference syntax)—so the mutation commits
-   * permanently and the SDK still resolves `OperationSuccess` because `Preference-Applied` is not
-   * inspected. Never run `.rollback()` against production data unless you have verified the backend
-   * enforces `tx=rollback`.
-   *
-   * Behavior and side effects: appends `Prefer: tx=rollback` to this single HTTP request in place
-   * and returns `this`. Does not span multiple SDK calls (use a PostgreSQL function via
-   * {@link FirebaseSql.rpc} for multi-statement transactions).
-   *
-   * @returns This builder for continued chaining.
-   *
-   * @example
-   * Request a rolled-back insert preview (only when the server permits `Prefer: tx=rollback`):
-   * ```ts
-   * // WARNING: If the server's db-tx-end is set to commit (the default), PostgREST ignores
-   * // Prefer: tx=rollback and this INSERT COMMITS while returning success: true.
-   * const res = await sql
-   *   .from('events')
-   *   .insert({
-   *     code: 'DRY-RUN-2026',
-   *     title: 'Dry Run Session',
-   *     schedule: '[2026-10-15T14:00:00Z,2026-10-15T15:00:00Z)'
-   *   })
-   *   .select('id, code, status, created_at')
-   *   .rollback()
-   *   .single();
-   *
-   * if (!res.success) {
-   *   console.error('Preview failed:', res.error.message);
-   * }
-   * ```
-   *
-   * @public
-   */
-  rollback(): this;
 
   /**
    * Replaces the static TypeScript type of `result.data` with `NewResult` while keeping {@link TransformBuilder} methods available.

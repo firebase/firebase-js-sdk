@@ -522,7 +522,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
   });
 
   describe('TransformBuilder methods', () => {
-    it('supports select(), order(), limit(), range(), rollback(), maxAffected(), and abortSignal()', async () => {
+    it('supports select(), order(), limit(), range(), maxAffected(), and abortSignal()', async () => {
       const h = createHarness();
       h.setResponder(() => jsonResponse([{ id: 1 }]));
 
@@ -537,7 +537,6 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
         .order('step', { referencedTable: 'subtasks', ascending: true })
         .limit(10, { referencedTable: 'subtasks' })
         .range(20, 29)
-        .rollback()
         .abortSignal(controller.signal);
 
       expect(res.success).toBe(true);
@@ -554,7 +553,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(req.url.searchParams.get('offset')).toBe('20');
       expect(req.url.searchParams.get('limit')).toBe('10');
       expect(req.headers.get('prefer')).toBe(
-        'handling=strict, max-affected=5, return=representation, tx=rollback'
+        'handling=strict, max-affected=5, return=representation'
       );
       expect(req.signal).toBe(controller.signal);
 

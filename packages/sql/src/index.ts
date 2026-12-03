@@ -13,7 +13,7 @@
  * verb selector (`select`, `insert`, `upsert`, `update`, `delete`); (3) {@link FilterBuilder}, row
  * filters (`eq`, `in`, `gte`, `contains`, `or`, `not`, and related operators);
  * (4) {@link TransformBuilder}, ordering, pagination, post-mutation `select()`, server preferences
- * (`maxAffected`, `rollback`), cancellation (`abortSignal`), full-type narrowing (`returns`), and
+ * (`maxAffected`), cancellation (`abortSignal`), full-type narrowing (`returns`), and
  * cardinality/format modifiers (`single`, `maybeSingle`, `csv`, `geojson`, `explain`); and
  * (5) {@link Builder}, static result-type overrides (`returns`, `overrideTypes`), `stripNulls`,
  * `setHeader`, `retry`, `throwOnError`, and `PromiseLike` execution (`await`).

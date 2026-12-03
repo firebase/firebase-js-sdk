@@ -261,11 +261,6 @@ export class FilterBuilderImpl<T, Method = unknown> implements FilterBuilder<
       Builder<Array<Record<string, unknown>>, false> | Builder<string, false>;
   }
 
-  rollback(): this {
-    void this._delegate.rollback();
-    return this;
-  }
-
   maxAffected(
     rows: number
   ): Method extends 'PATCH' | 'DELETE' | 'RPC'

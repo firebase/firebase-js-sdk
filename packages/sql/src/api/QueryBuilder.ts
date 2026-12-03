@@ -824,24 +824,6 @@ export interface QueryBuilder {
    * }
    * ```
    *
-   * @example
-   * Request a rolled-back preview of an update (only if the server permits `Prefer: tx=rollback`):
-   * ```ts
-   * // WARNING: If the backend's PostgREST db-tx-end setting does not allow overrides,
-   * // PostgREST ignores Prefer: tx=rollback and this UPDATE COMMITS while still returning 2xx.
-   * const previewRes = await sql
-   *   .from('events')
-   *   .update({ ticket_price: 79.0 })
-   *   .eq('code', 'FIREBASE-SUMMIT-2026')
-   *   .select('id, code, ticket_price')
-   *   .rollback()
-   *   .returns<Array<{ id: string; code: string; ticket_price: number }>>();
-   *
-   * if (!previewRes.success) {
-   *   console.error('Preview failed:', previewRes.error.message);
-   * }
-   * ```
-   *
    * @public
    */
   update<
