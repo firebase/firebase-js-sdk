@@ -21,9 +21,12 @@ import { Auth, Dependencies } from '../../model/public_types';
 
 import { AuthErrorCode } from '../errors';
 import { PersistenceInternal } from '../persistence';
-import { _fail } from '../util/assert';
+import { _assert, _fail } from '../util/assert';
 import { _getInstance } from '../util/instantiator';
 import { AuthImpl } from './auth_impl';
+
+// Timers fire immediately for delays above this.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
  * Initializes an {@link Auth} instance with fine-grained control over
@@ -63,6 +66,18 @@ export function initializeAuth(app: FirebaseApp, deps?: Dependencies): Auth {
     }
   }
 
+  const validation = deps?.persistedUserValidation;
+  if (validation?.mode === 'timeout') {
+    const { timeoutMs } = validation;
+    _assert(
+      Number.isFinite(timeoutMs) &&
+        timeoutMs >= 0 &&
+        timeoutMs <= MAX_TIMEOUT_MS,
+      AuthErrorCode.ARGUMENT_ERROR,
+      { appName: app.name }
+    );
+  }
+
   const auth = provider.initialize({ options: deps }) as AuthImpl;
 
   return auth;
@@ -83,5 +98,9 @@ export function _initializeAuthInstance(
   // This promise is intended to float; auth initialization happens in the
   // background, meanwhile the auth object may be used by the app.
   // eslint-disable-next-line @typescript-eslint/no-floating-promises
-  auth._initializeWithPersistence(hierarchy, deps?.popupRedirectResolver);
+  auth._initializeWithPersistence(
+    hierarchy,
+    deps?.popupRedirectResolver,
+    deps?.persistedUserValidation
+  );
 }
