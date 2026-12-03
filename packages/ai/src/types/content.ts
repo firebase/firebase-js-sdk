@@ -41,21 +41,73 @@ export type Part =
   | CodeExecutionResultPart;
 
 /**
- * Content part interface if the part represents a text string.
- * @public
+ * Content part interface representing a raw, untagged part before being tagged with a `type`,
+ * such as a part received from the model wire API or provided by a caller.
+ *
+ * @internal
  */
-export interface TextPart {
-  text: string;
-  inlineData?: never;
-  functionCall?: never;
-  functionResponse?: never;
+export interface UnknownPart {
+  text?: string;
+  inlineData?: GenerativeContentBlob;
+  functionCall?: FunctionCall;
+  functionResponse?: FunctionResponse;
+  fileData?: FileData;
+  executableCode?: ExecutableCode;
+  codeExecutionResult?: CodeExecutionResult;
   thought?: boolean;
   /**
    * @internal
    */
   thoughtSignature?: string;
-  executableCode?: never;
-  codeExecutionResult?: never;
+  /**
+   * Applicable if `inlineData` is a video.
+   */
+  videoMetadata?: VideoMetadata;
+  /**
+   * Structured speech metadata used to guide speech generation for this text.
+   */
+  speechMetadata?: SpeechMetadata;
+}
+
+/**
+ * Content part interface if the part represents a text string.
+ * @public
+ */
+export interface TextPart {
+  type: 'text';
+  text: string;
+  thought?: boolean;
+  /**
+   * @internal
+   */
+  thoughtSignature?: string;
+  /**
+   * Structured speech metadata used to guide speech generation for this text.
+   *
+   * @beta
+   */
+  speechMetadata?: SpeechMetadata;
+}
+
+/**
+ * Structured speech metadata associated with a {@link TextPart}.
+ *
+ * Used to guide speech generation for a specific piece of text, such as identifying which speaker
+ * says it and the vocal style they should use.
+ *
+ * @beta
+ */
+export interface SpeechMetadata {
+  /**
+   * Identifies which speaker is speaking this turn. When using a
+   * {@link MultiSpeakerVoiceConfig}, this should match the {@link SpeakerVoiceConfig.speaker} of
+   * one of the configured speakers.
+   */
+  speaker?: string;
+  /**
+   * A natural language description of the vocal style (such as `"cheerful"`).
+   */
+  style?: string;
 }
 
 /**
@@ -63,21 +115,13 @@ export interface TextPart {
  * @public
  */
 export interface InlineDataPart {
-  text?: never;
+  type: 'inlineData';
   inlineData: GenerativeContentBlob;
-  functionCall?: never;
-  functionResponse?: never;
   /**
    * Applicable if `inlineData` is a video.
    */
   videoMetadata?: VideoMetadata;
   thought?: boolean;
-  /**
-   * @internal
-   */
-  thoughtSignature?: never;
-  executableCode?: never;
-  codeExecutionResult?: never;
 }
 
 /**
@@ -102,17 +146,9 @@ export interface VideoMetadata {
  * @public
  */
 export interface FunctionCallPart {
-  text?: never;
-  inlineData?: never;
+  type: 'functionCall';
   functionCall: FunctionCall;
-  functionResponse?: never;
   thought?: boolean;
-  /**
-   * @internal
-   */
-  thoughtSignature?: never;
-  executableCode?: never;
-  codeExecutionResult?: never;
 }
 
 /**
@@ -120,17 +156,9 @@ export interface FunctionCallPart {
  * @public
  */
 export interface FunctionResponsePart {
-  text?: never;
-  inlineData?: never;
-  functionCall?: never;
+  type: 'functionResponse';
   functionResponse: FunctionResponse;
   thought?: boolean;
-  /**
-   * @internal
-   */
-  thoughtSignature?: never;
-  executableCode?: never;
-  codeExecutionResult?: never;
 }
 
 /**
@@ -138,18 +166,9 @@ export interface FunctionResponsePart {
  * @public
  */
 export interface FileDataPart {
-  text?: never;
-  inlineData?: never;
-  functionCall?: never;
-  functionResponse?: never;
+  type: 'fileData';
   fileData: FileData;
   thought?: boolean;
-  /**
-   * @internal
-   */
-  thoughtSignature?: never;
-  executableCode?: never;
-  codeExecutionResult?: never;
 }
 
 /**
@@ -158,18 +177,8 @@ export interface FileDataPart {
  * @public
  */
 export interface ExecutableCodePart {
-  text?: never;
-  inlineData?: never;
-  functionCall?: never;
-  functionResponse?: never;
-  fileData: never;
-  thought?: never;
-  /**
-   * @internal
-   */
-  thoughtSignature?: never;
-  executableCode?: ExecutableCode;
-  codeExecutionResult?: never;
+  type: 'executableCode';
+  executableCode: ExecutableCode;
 }
 
 /**
@@ -178,18 +187,8 @@ export interface ExecutableCodePart {
  * @public
  */
 export interface CodeExecutionResultPart {
-  text?: never;
-  inlineData?: never;
-  functionCall?: never;
-  functionResponse?: never;
-  fileData: never;
-  thought?: never;
-  /**
-   * @internal
-   */
-  thoughtSignature?: never;
-  executableCode?: never;
-  codeExecutionResult?: CodeExecutionResult;
+  type: 'codeExecutionResult';
+  codeExecutionResult: CodeExecutionResult;
 }
 
 /**

@@ -84,6 +84,12 @@ export const AIErrorCode = {
   /** An error due to the Firebase API not being enabled in the Console. */
   API_NOT_ENABLED: 'api-not-enabled',
 
+  /**
+   * An error occurred because {@link getAI | getAI()} was called with options that conflict with
+   * those of an existing {@link AI} instance for the same app and backend.
+   */
+  ALREADY_INITIALIZED: 'already-initialized',
+
   /** An error due to invalid Schema input.  */
   INVALID_SCHEMA: 'invalid-schema',
 
@@ -103,7 +109,15 @@ export const AIErrorCode = {
   PARSE_FAILED: 'parse-failed',
 
   /** An error occurred due an attempt to use an unsupported feature. */
-  UNSUPPORTED: 'unsupported'
+  UNSUPPORTED: 'unsupported',
+
+  /**
+   * An error occurred because an on-device request was made in
+   * `ONLY_ON_DEVICE` mode before the on-device model was downloaded, and
+   * {@link GenerativeModel.initializeDeviceModel | initializeDeviceModel()}
+   * was not called to start the download.
+   */
+  DEVICE_MODEL_NOT_INITIALIZED: 'device-model-not-initialized'
 } as const;
 
 /**

@@ -16,20 +16,17 @@
  */
 
 import { deleteApp, FirebaseApp, initializeApp } from '@firebase/app';
-import { expect } from 'chai';
-import * as chai from 'chai';
-import chaiAsPromised from 'chai-as-promised';
 
 import {
   DataConnect,
   executeQuery,
   getDataConnect,
   mutationRef,
-  queryRef
+  queryRef,
+  subscribe
 } from '../../src';
 import { Code, DataConnectError } from '../../src/core/error';
-chai.use(chaiAsPromised);
-
+import { DataConnectTransportManager } from '../../src/network/manager';
 describe('Query Manager Tests', () => {
   let dc: DataConnect;
   let app: FirebaseApp;
@@ -50,6 +47,14 @@ describe('Query Manager Tests', () => {
   });
 
   it('should refuse to make requests to execute non-query operations', async () => {
+    vi.spyOn(
+      DataConnectTransportManager.prototype,
+      'invokeQuery'
+    ).mockResolvedValue({
+      data: 'ok',
+      errors: [],
+      extensions: {}
+    });
     const query = queryRef<string>(dc, 'q');
     const mutation = mutationRef<string>(dc, 'm');
 
@@ -59,9 +64,34 @@ describe('Query Manager Tests', () => {
     );
 
     // @ts-ignore
-    await expect(executeQuery(mutation)).to.eventually.be.rejectedWith(
-      error.message
-    );
-    expect(() => executeQuery(query)).to.not.throw(error.message);
+    await expect(executeQuery(mutation)).rejects.toThrow(error.message);
+    const result = await executeQuery(query);
+    expect(result.data).toBe('ok');
+  });
+
+  it('should retry the transport subscription after invokeSubscribe throws', () => {
+    vi.spyOn(
+      DataConnectTransportManager.prototype,
+      'invokeQuery'
+    ).mockResolvedValue({
+      data: 'ok',
+      errors: [],
+      extensions: {}
+    });
+    const invokeSubscribe = vi
+      .spyOn(DataConnectTransportManager.prototype, 'invokeSubscribe')
+      .mockImplementationOnce(() => {
+        throw new DataConnectError(Code.OTHER, 'unable to connect');
+      })
+      .mockImplementation(() => {});
+    const query = queryRef<string>(dc, 'q');
+
+    expect(() => subscribe(query, () => {})).toThrow('unable to connect');
+    expect(invokeSubscribe).toHaveBeenCalledTimes(1);
+
+    // Once the connection recovers, subscribing again must reach the transport.
+    const unsubscribe = subscribe(query, () => {});
+    expect(invokeSubscribe).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 });

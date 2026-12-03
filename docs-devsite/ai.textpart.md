@@ -22,52 +22,22 @@ export interface TextPart
 
 |  Property | Type | Description |
 |  --- | --- | --- |
-|  [codeExecutionResult](./ai.textpart.md#textpartcodeexecutionresult) | never |  |
-|  [executableCode](./ai.textpart.md#textpartexecutablecode) | never |  |
-|  [functionCall](./ai.textpart.md#textpartfunctioncall) | never |  |
-|  [functionResponse](./ai.textpart.md#textpartfunctionresponse) | never |  |
-|  [inlineData](./ai.textpart.md#textpartinlinedata) | never |  |
+|  [speechMetadata](./ai.textpart.md#textpartspeechmetadata) | [SpeechMetadata](./ai.speechmetadata.md#speechmetadata_interface) | <b><i>(Public Preview)</i></b> Structured speech metadata used to guide speech generation for this text. |
 |  [text](./ai.textpart.md#textparttext) | string |  |
 |  [thought](./ai.textpart.md#textpartthought) | boolean |  |
+|  [type](./ai.textpart.md#textparttype) | 'text' |  |
 
-## TextPart.codeExecutionResult
+## TextPart.speechMetadata
 
-<b>Signature:</b>
+> This API is provided as a preview for developers and may change based on feedback that we receive. Do not use this API in a production environment.
+> 
 
-```typescript
-codeExecutionResult?: never;
-```
-
-## TextPart.executableCode
+Structured speech metadata used to guide speech generation for this text.
 
 <b>Signature:</b>
 
 ```typescript
-executableCode?: never;
-```
-
-## TextPart.functionCall
-
-<b>Signature:</b>
-
-```typescript
-functionCall?: never;
-```
-
-## TextPart.functionResponse
-
-<b>Signature:</b>
-
-```typescript
-functionResponse?: never;
-```
-
-## TextPart.inlineData
-
-<b>Signature:</b>
-
-```typescript
-inlineData?: never;
+speechMetadata?: SpeechMetadata;
 ```
 
 ## TextPart.text
@@ -84,4 +54,12 @@ text: string;
 
 ```typescript
 thought?: boolean;
+```
+
+## TextPart.type
+
+<b>Signature:</b>
+
+```typescript
+type: 'text';
 ```

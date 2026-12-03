@@ -21,7 +21,7 @@ import {
   ReCaptchaEnterpriseProvider,
   ReCaptchaV3Provider
 } from './providers';
-export { Unsubscribe, PartialObserver } from '@firebase/util';
+export type { Unsubscribe, PartialObserver } from '@firebase/util';
 
 /**
  * The Firebase App Check service interface.
@@ -77,6 +77,16 @@ export interface CustomProviderOptions {
    * service.
    */
   getToken: () => Promise<AppCheckToken>;
+  /**
+   * Function to get a limited-use App Check token through a custom provider
+   * service.
+   * <br/>
+   * If you don't expect the consumers of your custom provider to request
+   * limited-use tokens, you can omit this method when implementing your custom
+   * provider. If you do so, whenever a limited-use token is requested, the
+   * {@link CustomProviderOptions.getToken} method will be invoked instead.
+   */
+  getLimitedUseToken?: () => Promise<AppCheckToken>;
 }
 
 /**

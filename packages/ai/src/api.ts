@@ -35,9 +35,6 @@ import { GoogleAIBackend } from './backend';
 import { TemplateGenerativeModel } from './models/template-generative-model';
 import { logger } from './logger';
 
-export { TemplateChatSession } from './public-types';
-export { ChatSession } from './methods/chat-session';
-export { ChatSessionBase } from './methods/chat-session-base';
 export { LiveSession } from './methods/live-session';
 export * from './requests/schema-builder';
 export {
@@ -47,16 +44,11 @@ export {
   TemplateGenerativeModel,
   AIError
 };
-export {
-  Backend,
-  VertexAIBackend,
-  GoogleAIBackend,
-  AgentPlatformBackend
-} from './backend';
+export { Backend, GoogleAIBackend, AgentPlatformBackend } from './backend';
 export {
   startAudioConversation,
-  AudioConversationController,
-  StartAudioConversationOptions
+  type AudioConversationController,
+  type StartAudioConversationOptions
 } from './methods/live-session-helpers';
 
 declare module '@firebase/component' {
@@ -90,6 +82,8 @@ declare module '@firebase/component' {
  * @param app - The {@link @firebase/app#FirebaseApp} to use.
  * @param options - {@link AIOptions} that configure the AI instance.
  * @returns The default {@link AI} instance for the given {@link @firebase/app#FirebaseApp}.
+ * @throws If `options.useLimitedUseAppCheckTokens` conflicts with the options of the existing
+ * {@link AI} instance for the same app and backend.
  *
  * @public
  */
@@ -100,16 +94,35 @@ export function getAI(app: FirebaseApp = getApp(), options?: AIOptions): AI {
 
   const backend = options?.backend ?? new GoogleAIBackend();
 
-  const finalOptions: Omit<AIOptions, 'backend'> = {
-    useLimitedUseAppCheckTokens: options?.useLimitedUseAppCheckTokens ?? false
-  };
-
   const identifier = encodeInstanceIdentifier(backend);
   const aiInstance = AIProvider.getImmediate({
     identifier
   });
 
-  aiInstance.options = finalOptions;
+  const existingOptions = aiInstance.options;
+  // `options` is only ever assigned here in getAI(), so `existingOptions` is undefined if
+  // `getImmediate()` just created this instance, and set if it was created by an earlier
+  // getAI() call for the same app and backend.
+  if (existingOptions) {
+    const requested = options?.useLimitedUseAppCheckTokens;
+    const existing = !!existingOptions.useLimitedUseAppCheckTokens;
+    if (requested != null && !!requested !== existing) {
+      throw new AIError(
+        AIErrorCode.ALREADY_INITIALIZED,
+        `getAI() has already been called for app "${app.name}" and this backend ` +
+          `with useLimitedUseAppCheckTokens: ${existing}. This option cannot be ` +
+          `changed after the AI instance has been initialized. Pass the desired ` +
+          `options to the first getAI() call for this app and backend, or omit ` +
+          `useLimitedUseAppCheckTokens to reuse the existing instance.`
+      );
+    }
+    return aiInstance;
+  }
+
+  // Assign options only if this is a new instance.
+  aiInstance.options = {
+    useLimitedUseAppCheckTokens: options?.useLimitedUseAppCheckTokens ?? false
+  };
 
   return aiInstance;
 }
@@ -185,7 +198,7 @@ export function getGenerativeModel(
 /**
  * Returns a {@link LiveGenerativeModel} class for real-time, bidirectional communication.
  *
- * The Live API is only supported in modern browser windows and Node >= 22.
+ * The Live API is only supported in modern browser windows and Node \>= 22.
  *
  * @param ai - An {@link AI} instance.
  * @param modelParams - Parameters to use when setting up a {@link LiveSession}.
@@ -208,7 +221,7 @@ export function getLiveGenerativeModel(
 }
 
 /**
- * Returns a {@link TemplateGenerativeModel} class for executing server-side
+ * Returns a {@link TemplateGenerativeModel} class for executing server prompt
  * templates.
  *
  * @param ai - An {@link AI} instance.

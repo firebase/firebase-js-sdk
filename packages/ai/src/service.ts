@@ -32,38 +32,37 @@ import {
   FirebaseAuthInternal,
   FirebaseAuthInternalName
 } from '@firebase/auth-interop-types';
-import { AgentPlatformBackend, Backend, VertexAIBackend } from './backend';
+import { Backend } from './backend';
 
 export class AIService implements AI, _FirebaseService {
-  auth: FirebaseAuthInternal | null;
-  appCheck: FirebaseAppCheckInternal | null;
+  private _auth: FirebaseAuthInternal | null = null;
+  private _appCheck: FirebaseAppCheckInternal | null = null;
   _options?: Omit<AIOptions, 'backend'>;
-  location: string; // This is here for backwards-compatibility
 
   constructor(
     public app: FirebaseApp,
     public backend: Backend,
-    authProvider?: Provider<FirebaseAuthInternalName>,
-    appCheckProvider?: Provider<AppCheckInternalComponentName>,
+    private _authProvider?: Provider<FirebaseAuthInternalName>,
+    private _appCheckProvider?: Provider<AppCheckInternalComponentName>,
     public chromeAdapterFactory?: (
       mode: InferenceMode,
       window?: Window,
       params?: OnDeviceParams
     ) => ChromeAdapter | undefined
-  ) {
-    const appCheck = appCheckProvider?.getImmediate({ optional: true });
-    const auth = authProvider?.getImmediate({ optional: true });
-    this.auth = auth || null;
-    this.appCheck = appCheck || null;
+  ) {}
 
-    if (
-      backend instanceof VertexAIBackend ||
-      backend instanceof AgentPlatformBackend
-    ) {
-      this.location = backend.location;
-    } else {
-      this.location = '';
+  get auth(): FirebaseAuthInternal | null {
+    if (!this._auth && this._authProvider) {
+      this._auth = this._authProvider.getImmediate({ optional: true });
     }
+    return this._auth;
+  }
+
+  get appCheck(): FirebaseAppCheckInternal | null {
+    if (!this._appCheck && this._appCheckProvider) {
+      this._appCheck = this._appCheckProvider.getImmediate({ optional: true });
+    }
+    return this._appCheck;
   }
 
   _delete(): Promise<void> {

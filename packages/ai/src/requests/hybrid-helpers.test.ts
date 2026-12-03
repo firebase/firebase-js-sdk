@@ -15,186 +15,294 @@
  * limitations under the License.
  */
 
-import { use, expect } from 'chai';
-import { SinonStub, SinonStubbedInstance, restore, stub } from 'sinon';
 import { callCloudOrDevice } from './hybrid-helpers';
 import {
   GenerateContentRequest,
   InferenceMode,
   AIErrorCode,
-  ChromeAdapter,
   InferenceSource
 } from '../types';
 import { AIError } from '../errors';
-import sinonChai from 'sinon-chai';
-import chaiAsPromised from 'chai-as-promised';
-
-use(sinonChai);
-use(chaiAsPromised);
 
 describe('callCloudOrDevice', () => {
-  let chromeAdapter: SinonStubbedInstance<ChromeAdapter>;
-  let onDeviceCall: SinonStub;
-  let inCloudCall: SinonStub;
+  let chromeAdapter: any;
+  let onDeviceCall: any;
+  let inCloudCall: any;
   let request: GenerateContentRequest;
 
   beforeEach(() => {
-    // @ts-ignore
     chromeAdapter = {
       mode: InferenceMode.PREFER_ON_DEVICE,
-      // @ts-ignore
-      isAvailable: stub().resolves(true),
-      generateContent: stub(),
-      generateContentStream: stub(),
-      countTokens: stub()
+      isAvailable: vi.fn().mockResolvedValue(true),
+      getOnDeviceStatus: vi.fn().mockResolvedValue('available'),
+      generateContent: vi.fn(),
+      generateContentStream: vi.fn(),
+      countTokens: vi.fn()
     };
-    onDeviceCall = stub().resolves('on-device-response');
-    inCloudCall = stub().resolves('in-cloud-response');
+    onDeviceCall = vi.fn().mockResolvedValue('on-device-response');
+    inCloudCall = vi.fn().mockResolvedValue('in-cloud-response');
     request = { contents: [] };
   });
 
   afterEach(() => {
-    restore();
+    vi.restoreAllMocks();
   });
 
-  it('should call inCloudCall if chromeAdapter is undefined', async () => {
-    const result = await callCloudOrDevice(
-      request,
-      undefined,
-      onDeviceCall,
-      inCloudCall
+  async function expectAIError(
+    promise: Promise<unknown>,
+    code: AIErrorCode
+  ): Promise<void> {
+    await expect(promise).rejects.toSatisfy(
+      e => e instanceof AIError && e.code === code
     );
+  }
+
+  function expectCloud(result: any): void {
     expect(result.response).to.equal('in-cloud-response');
     expect(result.inferenceSource).to.equal(InferenceSource.IN_CLOUD);
-    expect(inCloudCall).to.have.been.calledOnce;
-    expect(onDeviceCall).to.not.have.been.called;
+    expect(inCloudCall).toHaveBeenCalledOnce();
+    expect(onDeviceCall).not.toHaveBeenCalled();
+  }
+
+  function expectOnDevice(result: any): void {
+    expect(result.response).to.equal('on-device-response');
+    expect(result.inferenceSource).to.equal(InferenceSource.ON_DEVICE);
+    expect(onDeviceCall).toHaveBeenCalledOnce();
+    expect(inCloudCall).not.toHaveBeenCalled();
+  }
+
+  it('should call inCloudCall if mode is undefined', async () => {
+    expectCloud(
+      await callCloudOrDevice(
+        request,
+        undefined,
+        chromeAdapter,
+        onDeviceCall,
+        inCloudCall
+      )
+    );
+    expect(chromeAdapter.isAvailable).not.toHaveBeenCalled();
+    expect(chromeAdapter.getOnDeviceStatus).not.toHaveBeenCalled();
+  });
+
+  it('should call inCloudCall if mode and chromeAdapter are undefined', async () => {
+    expectCloud(
+      await callCloudOrDevice(
+        request,
+        undefined,
+        undefined,
+        onDeviceCall,
+        inCloudCall
+      )
+    );
   });
 
   describe('PREFER_ON_DEVICE mode', () => {
-    beforeEach(() => {
-      chromeAdapter.mode = InferenceMode.PREFER_ON_DEVICE;
-    });
+    const mode = InferenceMode.PREFER_ON_DEVICE;
 
     it('should call onDeviceCall if available', async () => {
-      chromeAdapter.isAvailable.resolves(true);
-      const result = await callCloudOrDevice(
-        request,
-        chromeAdapter,
-        onDeviceCall,
-        inCloudCall
+      chromeAdapter.isAvailable.mockResolvedValue(true);
+      expectOnDevice(
+        await callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        )
       );
-      expect(result.response).to.equal('on-device-response');
-      expect(result.inferenceSource).to.equal(InferenceSource.ON_DEVICE);
-      expect(onDeviceCall).to.have.been.calledOnce;
-      expect(inCloudCall).to.not.have.been.called;
     });
 
     it('should call inCloudCall if not available', async () => {
-      chromeAdapter.isAvailable.resolves(false);
-      const result = await callCloudOrDevice(
-        request,
-        chromeAdapter,
-        onDeviceCall,
-        inCloudCall
+      chromeAdapter.isAvailable.mockResolvedValue(false);
+      expectCloud(
+        await callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        )
       );
-      expect(result.response).to.equal('in-cloud-response');
-      expect(result.inferenceSource).to.equal(InferenceSource.IN_CLOUD);
-      expect(inCloudCall).to.have.been.calledOnce;
-      expect(onDeviceCall).to.not.have.been.called;
+    });
+
+    it('should call inCloudCall if chromeAdapter is undefined', async () => {
+      expectCloud(
+        await callCloudOrDevice(
+          request,
+          mode,
+          undefined,
+          onDeviceCall,
+          inCloudCall
+        )
+      );
     });
   });
 
   describe('ONLY_ON_DEVICE mode', () => {
-    beforeEach(() => {
-      chromeAdapter.mode = InferenceMode.ONLY_ON_DEVICE;
-    });
+    const mode = InferenceMode.ONLY_ON_DEVICE;
 
-    it('should call onDeviceCall if available', async () => {
-      chromeAdapter.isAvailable.resolves(true);
-      const result = await callCloudOrDevice(
-        request,
-        chromeAdapter,
-        onDeviceCall,
-        inCloudCall
+    it('should call onDeviceCall if available, waiting for any download', async () => {
+      expectOnDevice(
+        await callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        )
       );
-      expect(result.response).to.equal('on-device-response');
-      expect(result.inferenceSource).to.equal(InferenceSource.ON_DEVICE);
-      expect(onDeviceCall).to.have.been.calledOnce;
-      expect(inCloudCall).to.not.have.been.called;
+      expect(chromeAdapter.getOnDeviceStatus).toHaveBeenCalledWith(request, {
+        waitForDownload: true
+      });
     });
 
-    it('should throw if not available', async () => {
-      chromeAdapter.isAvailable.resolves(false);
-      await expect(
-        callCloudOrDevice(request, chromeAdapter, onDeviceCall, inCloudCall)
-      ).to.be.rejectedWith(/on-device model is not available/);
-      expect(inCloudCall).to.not.have.been.called;
-      expect(onDeviceCall).to.not.have.been.called;
+    it('should still call onDeviceCall if the request may not be supported', async () => {
+      chromeAdapter.getOnDeviceStatus.mockResolvedValue(
+        'request-not-supported'
+      );
+      expectOnDevice(
+        await callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        )
+      );
+    });
+
+    it('should throw DEVICE_MODEL_NOT_INITIALIZED if initializeDeviceModel() was not called', async () => {
+      chromeAdapter.getOnDeviceStatus.mockResolvedValue('not-initialized');
+      await expectAIError(
+        callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        ),
+        AIErrorCode.DEVICE_MODEL_NOT_INITIALIZED
+      );
+      expect(inCloudCall).not.toHaveBeenCalled();
+      expect(onDeviceCall).not.toHaveBeenCalled();
+    });
+
+    it('should throw API_NOT_ENABLED if unavailable', async () => {
+      chromeAdapter.getOnDeviceStatus.mockResolvedValue('unavailable');
+      await expectAIError(
+        callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        ),
+        AIErrorCode.API_NOT_ENABLED
+      );
+      expect(inCloudCall).not.toHaveBeenCalled();
+      expect(onDeviceCall).not.toHaveBeenCalled();
+    });
+
+    it('should throw API_NOT_ENABLED, not call the cloud, if chromeAdapter is undefined', async () => {
+      await expectAIError(
+        callCloudOrDevice(request, mode, undefined, onDeviceCall, inCloudCall),
+        AIErrorCode.API_NOT_ENABLED
+      );
+      expect(inCloudCall).not.toHaveBeenCalled();
+      expect(onDeviceCall).not.toHaveBeenCalled();
     });
   });
 
   describe('ONLY_IN_CLOUD mode', () => {
-    beforeEach(() => {
-      chromeAdapter.mode = InferenceMode.ONLY_IN_CLOUD;
-    });
+    const mode = InferenceMode.ONLY_IN_CLOUD;
 
     it('should call inCloudCall even if on-device is available', async () => {
-      chromeAdapter.isAvailable.resolves(true);
-      const result = await callCloudOrDevice(
-        request,
-        chromeAdapter,
-        onDeviceCall,
-        inCloudCall
+      expectCloud(
+        await callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        )
       );
-      expect(result.response).to.equal('in-cloud-response');
-      expect(result.inferenceSource).to.equal(InferenceSource.IN_CLOUD);
-      expect(inCloudCall).to.have.been.calledOnce;
-      expect(onDeviceCall).to.not.have.been.called;
+      expect(chromeAdapter.isAvailable).not.toHaveBeenCalled();
+      expect(chromeAdapter.getOnDeviceStatus).not.toHaveBeenCalled();
     });
   });
 
   describe('PREFER_IN_CLOUD mode', () => {
-    beforeEach(() => {
-      chromeAdapter.mode = InferenceMode.PREFER_IN_CLOUD;
-    });
+    const mode = InferenceMode.PREFER_IN_CLOUD;
 
     it('should call inCloudCall first', async () => {
-      const result = await callCloudOrDevice(
-        request,
-        chromeAdapter,
-        onDeviceCall,
-        inCloudCall
+      expectCloud(
+        await callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        )
       );
-      expect(result.response).to.equal('in-cloud-response');
-      expect(result.inferenceSource).to.equal(InferenceSource.IN_CLOUD);
-      expect(inCloudCall).to.have.been.calledOnce;
-      expect(onDeviceCall).to.not.have.been.called;
     });
 
     it('should fall back to onDeviceCall if inCloudCall fails with AIErrorCode.FETCH_ERROR', async () => {
-      inCloudCall.rejects(
+      inCloudCall.mockRejectedValue(
         new AIError(AIErrorCode.FETCH_ERROR, 'Network error')
       );
       const result = await callCloudOrDevice(
         request,
+        mode,
         chromeAdapter,
         onDeviceCall,
         inCloudCall
       );
       expect(result.response).to.equal('on-device-response');
       expect(result.inferenceSource).to.equal(InferenceSource.ON_DEVICE);
-      expect(inCloudCall).to.have.been.calledOnce;
-      expect(onDeviceCall).to.have.been.calledOnce;
+      expect(inCloudCall).toHaveBeenCalledOnce();
+      expect(onDeviceCall).toHaveBeenCalledOnce();
+    });
+
+    it('should re-throw the cloud error if on-device is not available', async () => {
+      const error = new AIError(AIErrorCode.FETCH_ERROR, 'Network error');
+      inCloudCall.mockRejectedValue(error);
+      chromeAdapter.isAvailable.mockResolvedValue(false);
+      await expect(
+        callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        )
+      ).rejects.toThrow(error);
+      expect(onDeviceCall).not.toHaveBeenCalled();
+    });
+
+    it('should re-throw the cloud error if chromeAdapter is undefined', async () => {
+      const error = new AIError(AIErrorCode.FETCH_ERROR, 'Network error');
+      inCloudCall.mockRejectedValue(error);
+      await expect(
+        callCloudOrDevice(request, mode, undefined, onDeviceCall, inCloudCall)
+      ).rejects.toThrow(error);
+      expect(onDeviceCall).not.toHaveBeenCalled();
     });
 
     it('should re-throw other errors from inCloudCall', async () => {
       const error = new AIError(AIErrorCode.RESPONSE_ERROR, 'safety problem');
-      inCloudCall.rejects(error);
+      inCloudCall.mockRejectedValue(error);
       await expect(
-        callCloudOrDevice(request, chromeAdapter, onDeviceCall, inCloudCall)
-      ).to.be.rejectedWith(error);
-      expect(inCloudCall).to.have.been.calledOnce;
-      expect(onDeviceCall).to.not.have.been.called;
+        callCloudOrDevice(
+          request,
+          mode,
+          chromeAdapter,
+          onDeviceCall,
+          inCloudCall
+        )
+      ).rejects.toThrow(error);
+      expect(inCloudCall).toHaveBeenCalledOnce();
+      expect(onDeviceCall).not.toHaveBeenCalled();
     });
   });
 });

@@ -22,8 +22,15 @@ import {
   GenerateContentCandidate,
   GenerateContentResponse,
   AIErrorCode,
+  CodeExecutionResultPart,
+  ExecutableCodePart,
+  FileDataPart,
+  FunctionCallPart,
+  FunctionResponsePart,
   InlineDataPart,
   Part,
+  TextPart,
+  UnknownPart,
   InferenceSource
 } from '../types';
 import { AIError } from '../errors';
@@ -60,6 +67,32 @@ function hasValidCandidates(response: GenerateContentResponse): boolean {
 }
 
 /**
+ * Ensures a `Part` or `UnknownPart` object has its `type` discriminator populated.
+ *
+ * @internal
+ */
+export function assignPartType(part: Part | UnknownPart): Part {
+  if ('type' in part && part.type) {
+    return part as Part;
+  } else if (part.text !== undefined) {
+    return { ...part, type: 'text' } as TextPart;
+  } else if (part.inlineData !== undefined) {
+    return { ...part, type: 'inlineData' } as InlineDataPart;
+  } else if (part.functionCall !== undefined) {
+    return { ...part, type: 'functionCall' } as FunctionCallPart;
+  } else if (part.functionResponse !== undefined) {
+    return { ...part, type: 'functionResponse' } as FunctionResponsePart;
+  } else if (part.fileData !== undefined) {
+    return { ...part, type: 'fileData' } as FileDataPart;
+  } else if (part.executableCode !== undefined) {
+    return { ...part, type: 'executableCode' } as ExecutableCodePart;
+  } else if (part.codeExecutionResult !== undefined) {
+    return { ...part, type: 'codeExecutionResult' } as CodeExecutionResultPart;
+  }
+  return part as Part;
+}
+
+/**
  * Creates an EnhancedGenerateContentResponse object that has helper functions and
  * other modifications that improve usability.
  */
@@ -73,8 +106,21 @@ export function createEnhancedContentResponse(
    * response, since it has index 0, and 0 is a default value.
    * See: https://github.com/firebase/firebase-js-sdk/issues/8566
    */
-  if (response.candidates && !response.candidates[0].hasOwnProperty('index')) {
+  // The Google AI backend can also return an empty `candidates` array (e.g. when
+  // the prompt is blocked), so guard the first element.
+  if (
+    response.candidates?.[0] &&
+    !response.candidates[0].hasOwnProperty('index')
+  ) {
     response.candidates[0].index = 0;
+  }
+
+  if (response.candidates) {
+    for (const candidate of response.candidates) {
+      if (candidate.content?.parts) {
+        candidate.content.parts = candidate.content.parts.map(assignPartType);
+      }
+    }
   }
 
   const responseWithHelpers = addHelpers(response);
@@ -91,7 +137,7 @@ export function addHelpers(
 ): EnhancedGenerateContentResponse {
   (response as EnhancedGenerateContentResponse).text = () => {
     if (hasValidCandidates(response)) {
-      return getText(response, part => !part.thought);
+      return getText(response, part => !('thought' in part && part.thought));
     } else if (response.promptFeedback) {
       throw new AIError(
         AIErrorCode.RESPONSE_ERROR,
@@ -105,7 +151,10 @@ export function addHelpers(
   };
   (response as EnhancedGenerateContentResponse).thoughtSummary = () => {
     if (hasValidCandidates(response)) {
-      const result = getText(response, part => !!part.thought);
+      const result = getText(
+        response,
+        part => !!('thought' in part && part.thought)
+      );
       return result === '' ? undefined : result;
     } else if (response.promptFeedback) {
       throw new AIError(
@@ -164,8 +213,9 @@ export function getText(
   const textStrings = [];
   if (response.candidates?.[0].content?.parts) {
     for (const part of response.candidates?.[0].content?.parts) {
-      if (part.text && partFilter(part)) {
-        textStrings.push(part.text);
+      const typedPart = assignPartType(part);
+      if (typedPart.type === 'text' && partFilter(typedPart)) {
+        textStrings.push(typedPart.text);
       }
     }
   }
@@ -188,8 +238,9 @@ export function getFunctionCalls(
   const functionCalls: FunctionCall[] = [];
   if (response.candidates?.[0].content?.parts) {
     for (const part of response.candidates?.[0].content?.parts) {
-      if (part.functionCall) {
-        functionCalls.push(part.functionCall);
+      const typedPart = assignPartType(part);
+      if (typedPart.type === 'functionCall') {
+        functionCalls.push(typedPart.functionCall);
       }
     }
   }
@@ -212,8 +263,9 @@ export function getInlineDataParts(
 
   if (response.candidates?.[0].content?.parts) {
     for (const part of response.candidates?.[0].content?.parts) {
-      if (part.inlineData) {
-        data.push(part);
+      const typedPart = assignPartType(part);
+      if (typedPart.type === 'inlineData') {
+        data.push(typedPart);
       }
     }
   }
