@@ -46,7 +46,6 @@ export type FirebaseSqlErrorCode =
   | 'not-initialized'
   | 'not-supported'
   | 'invalid-argument'
-  | 'partial-error'
   | 'unauthorized';
 
 /**
@@ -97,8 +96,6 @@ export type Code = FirebaseSqlErrorCode;
  * transitioned to {@link FirebaseSql.isMutable} === false (i.e., after the first
  * {@link FirebaseSql.from} or {@link FirebaseSql.rpc} call).
  *
- * `Code.PARTIAL_ERROR` (`'partial-error'`): reserved error code.
- *
  * @example
  * Branch on client and platform error codes:
  * ```ts
@@ -119,7 +116,6 @@ export const Code = Object.freeze({
   NOT_INITIALIZED: 'not-initialized' as const satisfies FirebaseSqlErrorCode,
   NOT_SUPPORTED: 'not-supported' as const satisfies FirebaseSqlErrorCode,
   INVALID_ARGUMENT: 'invalid-argument' as const satisfies FirebaseSqlErrorCode,
-  PARTIAL_ERROR: 'partial-error' as const satisfies FirebaseSqlErrorCode,
   UNAUTHORIZED: 'unauthorized' as const satisfies FirebaseSqlErrorCode
 });
 
