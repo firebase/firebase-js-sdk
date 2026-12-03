@@ -47,6 +47,9 @@ export interface ReCAPTCHAState {
   errorCount?: number;
   // Whether script loading or widget setup failed so getToken() can retry.
   initFailed?: boolean;
+  // Whether a warning has already been logged for the current streak of
+  // rejected reCAPTCHA tokens (cleared on the next successful execution).
+  hasWarnedOnRejectedToken?: boolean;
   siteKey?: string;
   isEnterprise?: boolean;
 }

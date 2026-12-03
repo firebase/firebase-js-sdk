@@ -42,6 +42,7 @@ import {
   setInitialState
 } from './state';
 import { initializeAppCheck } from './api';
+import { logger } from './logger';
 import { ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from './providers';
 
 vi.mock('./util', { spy: true });
@@ -392,6 +393,7 @@ describe('recaptcha', () => {
       self.grecaptcha = fake;
       const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
       initializeAppCheck(app, { provider });
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
       const exchangeBody = { token: 'app-check-token-c', ttl: '3600s' };
       const fetchSpy = vi
         .spyOn(window, 'fetch')
@@ -417,6 +419,7 @@ describe('recaptcha', () => {
       executions[0].resolve('attestation-a');
       await first.catch(() => {});
       expect(fetchSpy).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
 
       // Not throttled: the next attempt reaches the exchange endpoint.
       const third = provider.getToken();
@@ -547,6 +550,7 @@ describe('recaptcha', () => {
           getControlledProviderSetup(isEnterprise);
         self.grecaptcha = fake;
         initializeAppCheck(app, { provider });
+        const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
         const fetchSpy = vi
           .spyOn(window, 'fetch')
           .mockImplementation(() =>
@@ -565,6 +569,7 @@ describe('recaptcha', () => {
         executions[0].resolve('attestation-1');
         expect((await first).token).toBe('app-check-token');
         expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).not.toHaveBeenCalled();
 
         // Second call returns a token without calling `callback` or `error-callback`.
         const second = provider.getToken();
@@ -574,14 +579,38 @@ describe('recaptcha', () => {
           code: 'appCheck/recaptcha-error'
         });
         expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy.mock.calls[0][0]).toContain(
+          'did not report a successful attestation'
+        );
 
-        // Third call invokes `callback` and is not throttled.
-        const third = provider.getToken();
+        // Another consecutive silent rejection does not repeat the warning.
+        const secondRepeat = provider.getToken();
         await until(() => executions.length === 3);
+        executions[2].resolve('error-token-no-callbacks-2');
+        await expect(secondRepeat).rejects.toMatchObject({
+          code: 'appCheck/recaptcha-error'
+        });
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+
+        // Next call invokes `callback`, is not throttled, and resets the warning
+        // streak so a future episode warns again.
+        const third = provider.getToken();
+        await until(() => executions.length === 4);
         getRenderParams().callback();
-        executions[2].resolve('attestation-3');
+        executions[3].resolve('attestation-3');
         expect((await third).token).toBe('app-check-token');
         expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+        const fourth = provider.getToken();
+        await until(() => executions.length === 5);
+        executions[4].resolve('error-token-new-episode');
+        await expect(fourth).rejects.toMatchObject({
+          code: 'appCheck/recaptcha-error'
+        });
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        expect(warnSpy).toHaveBeenCalledTimes(2);
       }
     );
 
@@ -1121,6 +1150,33 @@ describe('recaptcha', () => {
       } as unknown as GreCAPTCHATopLevel;
       expect(utils.getRecaptcha(false)).toBeUndefined();
       expect(utils.getRecaptcha(true)).toBe(self.grecaptcha.enterprise);
+    });
+
+    it('logs a warning and marks initFailed when grecaptcha.render() throws, then retries on getToken()', async () => {
+      const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+      const originalRender = fullClient.render.bind(fullClient);
+      const renderSpy = vi
+        .spyOn(fullClient, 'render')
+        .mockImplementationOnce(() => {
+          throw new Error('Missing required parameters: sitekey');
+        })
+        .mockImplementation(originalRender);
+      self.grecaptcha = fullClient;
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+      await expect(initializeV3(app, FAKE_SITE_KEY)).rejects.toMatchObject({
+        code: 'appCheck/recaptcha-error'
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toBe(
+        'Failed to render reCAPTCHA widget: Missing required parameters: sitekey'
+      );
+      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(true);
+
+      setInitialState(app, { ...getStateReference(app), activated: true });
+      expect(await getToken(app)).toBe('fake_recaptcha_token');
+      expect(renderSpy).toHaveBeenCalledTimes(2);
+      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
     });
   });
 });

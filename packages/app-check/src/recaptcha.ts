@@ -19,6 +19,7 @@ import { FirebaseApp, _setTrustedScriptSrc } from '@firebase/app';
 import { getStateReference } from './state';
 import { Deferred } from '@firebase/util';
 import { AppCheckError, ERROR_FACTORY } from './errors';
+import { logger } from './logger';
 import {
   getRecaptcha,
   isRecaptchaClientLoaded,
@@ -225,7 +226,10 @@ function queueWidgetRender(
       renderInvisibleWidget(app, siteKey, activeGrecaptcha, container);
       onSettled();
       initialized.resolve(activeGrecaptcha);
-    } catch (_e) {
+    } catch (e) {
+      logger.warn(
+        `Failed to render reCAPTCHA widget: ${(e as Error)?.message || e}`
+      );
       onFail();
     }
   });
@@ -362,7 +366,17 @@ export async function getToken(
     (stateAfter?.successCount ?? 0) <= successCountBefore ||
     (stateAfter?.errorCount ?? 0) !== errorCountBefore
   ) {
+    if (stateAfter && !stateAfter.hasWarnedOnRejectedToken) {
+      stateAfter.hasWarnedOnRejectedToken = true;
+      logger.warn(
+        'reCAPTCHA did not report a successful attestation for this request; ' +
+          'skipping the App Check token exchange.'
+      );
+    }
     throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
+  }
+  if (stateAfter) {
+    stateAfter.hasWarnedOnRejectedToken = false;
   }
 
   return token;
