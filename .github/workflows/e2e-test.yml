@@ -30,6 +30,7 @@ jobs:
   test:
     name: Run E2E Smoke Tests
     runs-on: ubuntu-latest
+    if: github.server_url == 'https://github.com'
 
     defaults:
       run:

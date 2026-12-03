@@ -91,6 +91,7 @@
     "dev": "rollup -c -w",
     "test": "run-p --npm-path npm lint test:all",
     "test:all": "run-s --npm-path npm test:unit test:integration test:browser:integration:prodbackend",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:unit": "vitest run",
     "test:integration": "firebase emulators:exec --config test/firebase.json --project emulatedproject --only auth \"run-s --npm-path npm test:browser:integration:local test:node:integration:local test:webdriver\"",
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",

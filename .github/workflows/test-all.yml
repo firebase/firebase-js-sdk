@@ -31,6 +31,7 @@ env:
 jobs:
   build:
     name: Build the SDK
+    if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
@@ -98,9 +99,8 @@ jobs:
         xvfb-run yarn lerna run --no-bail --ignore '{@firebase/auth*,@firebase/firestore*,firebase-firestore-integration-test}' test:ci
         node scripts/print_test_logs.js
       env:
+        COVERAGE: 'true'
         FIREBASE_TOKEN: ${{ secrets.FIREBASE_CLI_TOKEN }}
-    - name: Generate coverage file
-      run: yarn ci:coverage
     - name: Merge and fix coverage files for test-the-rest
       run: |
        # Clear out any existing master file just in case
@@ -155,9 +155,8 @@ jobs:
         xvfb-run yarn lerna run test:ci --no-bail --scope '@firebase/auth*' --concurrency 1
         node scripts/print_test_logs.js
       env:
+        COVERAGE: 'true'
         FIREBASE_TOKEN: ${{ secrets.FIREBASE_CLI_TOKEN }}
-    - name: Generate coverage file
-      run: yarn ci:coverage
     - name: Merge and fix coverage files for test-auth
       run: |
         # 1. Smash all Node and Browser coverage files into one giant file
@@ -204,10 +203,9 @@ jobs:
       run: |
         yarn --cwd packages/firestore run-p --npm-path npm test:browser test:node:emulator
       env:
+        COVERAGE: 'true'
         FIREBASE_TOKEN: ${{ secrets.FIREBASE_CLI_TOKEN }}
         EXPERIMENTAL_MODE: true
-    - name: Generate coverage file
-      run: yarn ci:coverage
     - name: Merge and fix coverage files for test-firestore
       run: |
         # 1. Smash all Node and Browser coverage files into one giant file

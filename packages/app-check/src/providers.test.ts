@@ -29,7 +29,12 @@ import { deleteApp, FirebaseApp } from '@firebase/app';
 
 import * as client from './client';
 import * as recaptcha from './recaptcha';
-import { ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from './providers';
+import { logger } from './logger';
+import {
+  CustomProvider,
+  ReCaptchaEnterpriseProvider,
+  ReCaptchaV3Provider
+} from './providers';
 
 vi.mock('./client', { spy: true });
 vi.mock('./recaptcha', { spy: true });
@@ -467,5 +472,187 @@ describe('ReCaptchaEnterpriseProvider', () => {
 
     await expect(provider.getToken()).rejects.toThrow('1d');
     expect(exchangeTokenStub).not.toHaveBeenCalled();
+  });
+});
+
+describe('CustomProvider', () => {
+  function makeJwtWithIat(iatSeconds: number): string {
+    const header = btoa(JSON.stringify({ alg: 'none' }));
+    const payload = btoa(JSON.stringify({ iat: iatSeconds }));
+    return `${header}.${payload}.sig`;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1000000 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('getToken() calls getToken option and extracts iat without logging debug warning', async () => {
+    const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+    const jwt = makeJwtWithIat(123);
+    const getTokenOption = vi.fn().mockResolvedValue({
+      token: jwt,
+      expireTimeMillis: 2000000
+    });
+    const getLimitedUseTokenOption = vi.fn();
+    const provider = new CustomProvider({
+      getToken: getTokenOption,
+      getLimitedUseToken: getLimitedUseTokenOption
+    });
+
+    const result = await provider.getToken();
+    expect(getTokenOption).toHaveBeenCalledTimes(1);
+    expect(getLimitedUseTokenOption).not.toHaveBeenCalled();
+    expect(debugSpy).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      token: jwt,
+      expireTimeMillis: 2000000,
+      issuedAtTimeMillis: 123000
+    });
+  });
+
+  it('getToken(false) calls getToken option and does not call getLimitedUseToken', async () => {
+    const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+    const getTokenOption = vi.fn().mockResolvedValue({
+      token: 'standard-token',
+      expireTimeMillis: 2000000
+    });
+    const getLimitedUseTokenOption = vi.fn();
+    const provider = new CustomProvider({
+      getToken: getTokenOption,
+      getLimitedUseToken: getLimitedUseTokenOption
+    });
+
+    const result = await provider.getToken(false);
+    expect(getTokenOption).toHaveBeenCalledTimes(1);
+    expect(getLimitedUseTokenOption).not.toHaveBeenCalled();
+    expect(debugSpy).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      token: 'standard-token',
+      expireTimeMillis: 2000000,
+      issuedAtTimeMillis: 1000000
+    });
+  });
+
+  it('getToken(true) calls getLimitedUseToken when provided and extracts iat without debug warning', async () => {
+    const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+    const jwt = makeJwtWithIat(456);
+    const getTokenOption = vi.fn();
+    const getLimitedUseTokenOption = vi.fn().mockResolvedValue({
+      token: jwt,
+      expireTimeMillis: 2000000
+    });
+    const provider = new CustomProvider({
+      getToken: getTokenOption,
+      getLimitedUseToken: getLimitedUseTokenOption
+    });
+
+    const result = await provider.getToken(true);
+    expect(getLimitedUseTokenOption).toHaveBeenCalledTimes(1);
+    expect(getTokenOption).not.toHaveBeenCalled();
+    expect(debugSpy).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      token: jwt,
+      expireTimeMillis: 2000000,
+      issuedAtTimeMillis: 456000
+    });
+  });
+
+  it('getToken(true) falls back to getToken and logs debug warning when getLimitedUseToken is omitted', async () => {
+    const debugSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
+    const jwt = makeJwtWithIat(789);
+    const getTokenOption = vi.fn().mockResolvedValue({
+      token: jwt,
+      expireTimeMillis: 2000000
+    });
+    const provider = new CustomProvider({
+      getToken: getTokenOption
+    });
+
+    const result = await provider.getToken(true);
+    expect(getTokenOption).toHaveBeenCalledTimes(1);
+    expect(debugSpy).toHaveBeenCalledTimes(1);
+    expect(debugSpy.mock.calls[0][0]).toContain('getLimitedUseToken');
+    expect(debugSpy.mock.calls[0][0]).toContain('getToken');
+    expect(result).toEqual({
+      token: jwt,
+      expireTimeMillis: 2000000,
+      issuedAtTimeMillis: 789000
+    });
+  });
+
+  describe('isEqual()', () => {
+    const standardFn = (): Promise<{
+      token: string;
+      expireTimeMillis: number;
+    }> => Promise.resolve({ token: 'a', expireTimeMillis: 1 });
+    const limitedFn = (): Promise<{
+      token: string;
+      expireTimeMillis: number;
+    }> => Promise.resolve({ token: 'b', expireTimeMillis: 1 });
+    const otherFn = (): Promise<{ token: string; expireTimeMillis: number }> =>
+      Promise.resolve({ token: 'c', expireTimeMillis: 1 });
+
+    it('returns true when both omit getLimitedUseToken and getToken matches', () => {
+      const p1 = new CustomProvider({ getToken: standardFn });
+      const p2 = new CustomProvider({ getToken: standardFn });
+      expect(p1.isEqual(p2)).toBe(true);
+    });
+
+    it('returns true when both have identical getToken and getLimitedUseToken', () => {
+      const p1 = new CustomProvider({
+        getToken: standardFn,
+        getLimitedUseToken: limitedFn
+      });
+      const p2 = new CustomProvider({
+        getToken: standardFn,
+        getLimitedUseToken: limitedFn
+      });
+      expect(p1.isEqual(p2)).toBe(true);
+    });
+
+    it('returns false when only one provider defines getLimitedUseToken', () => {
+      const p1 = new CustomProvider({
+        getToken: standardFn,
+        getLimitedUseToken: limitedFn
+      });
+      const p2 = new CustomProvider({ getToken: standardFn });
+      expect(p1.isEqual(p2)).toBe(false);
+      expect(p2.isEqual(p1)).toBe(false);
+    });
+
+    it('returns false when getLimitedUseToken differs', () => {
+      const p1 = new CustomProvider({
+        getToken: standardFn,
+        getLimitedUseToken: limitedFn
+      });
+      const p2 = new CustomProvider({
+        getToken: standardFn,
+        getLimitedUseToken: otherFn
+      });
+      expect(p1.isEqual(p2)).toBe(false);
+    });
+
+    it('returns false when getToken differs even if getLimitedUseToken matches', () => {
+      const p1 = new CustomProvider({
+        getToken: standardFn,
+        getLimitedUseToken: limitedFn
+      });
+      const p2 = new CustomProvider({
+        getToken: otherFn,
+        getLimitedUseToken: limitedFn
+      });
+      expect(p1.isEqual(p2)).toBe(false);
+    });
+
+    it('returns false for non-CustomProvider values', () => {
+      const p1 = new CustomProvider({ getToken: standardFn });
+      expect(p1.isEqual(new ReCaptchaV3Provider('key'))).toBe(false);
+      expect(p1.isEqual(null)).toBe(false);
+    });
   });
 });

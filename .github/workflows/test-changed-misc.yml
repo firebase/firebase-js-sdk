@@ -27,6 +27,7 @@ jobs:
   test:
     name: Test Misc Packages If Changed
     runs-on: ubuntu-latest
+    if: github.server_url == 'https://github.com'
 
     steps:
     - name: Checkout Repo

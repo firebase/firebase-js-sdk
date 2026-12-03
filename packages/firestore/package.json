@@ -32,6 +32,7 @@
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all:ci",
     "test:all:ci": "run-s --npm-path npm assertion-id:check test:browser test:node:emulator test:lite:browser test:browser:prod:enterprise test:lite:browser:enterprise",
     "test:all": "run-p --npm-path npm test:browser test:lite:browser test:node:emulator test:minified test:browser:prod:enterprise test:lite:browser:enterprise",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "FIRESTORE_TARGET_BACKEND=prod vitest run --project=browser",
     "test:browser:emulator:debug": "FIRESTORE_TARGET_BACKEND=emulator vitest --project=browser --browser.headless=false",
     "test:browser:emulator": "FIRESTORE_TARGET_BACKEND=emulator vitest run --project=browser",

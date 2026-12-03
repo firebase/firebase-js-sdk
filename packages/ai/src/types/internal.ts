@@ -27,6 +27,6 @@ export interface ApiSettings {
   automaticDataCollectionEnabled?: boolean;
   backend: Backend;
   getAuthToken?: () => Promise<FirebaseAuthTokenData | null>;
-  getAppCheckToken?: () => Promise<AppCheckTokenResult>;
+  getAppCheckToken?: () => Promise<AppCheckTokenResult | undefined>;
   inferenceMode?: InferenceMode;
 }
