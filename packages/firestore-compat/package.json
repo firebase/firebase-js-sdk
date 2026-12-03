@@ -38,6 +38,7 @@
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",
     "test:all:ci": "yarn test:ci",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "vitest run --project=browser",
     "test:node": "vitest run --project=node",
     "trusted-type-check": "tsec -p tsconfig.json --noEmit",

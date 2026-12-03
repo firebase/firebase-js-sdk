@@ -48,6 +48,7 @@
     "type-check": "yarn tsc --noEmit",
     "trusted-type-check": "tsec -p tsconfig.json --noEmit",
     "test:all": "yarn testsetup && vitest run",
+    "test:coverage": "yarn testsetup && COVERAGE=true vitest run",
     "test:browser:debug": "yarn testsetup && vitest --project=browser --browser.headless=false"
   },
   "peerDependencies": {
