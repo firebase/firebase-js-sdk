@@ -139,7 +139,7 @@ The cached or newly created [FirebaseSql](./sql.firebasesql.md#firebasesql_class
 
 #### Exceptions
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown when `app` is not an object with an `options` property (note that passing `undefined` as `app` falls back to the default app via `getApp()`<!-- -->, which throws `FirebaseError` `app/no-app` if no default app exists), `app.options.projectId` is missing/empty, `serviceConfig` is null or not an object, `serviceId` or `location` is missing/empty, or `port` is not an integer in `1..65535`<!-- -->.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown when `app.options.projectId` is missing/empty, `serviceConfig` is null or not an object, `serviceId` or `location` is missing/empty, or `port` is not an integer in `1..65535`<!-- -->.
 
 `TypeError` Thrown synchronously (before cache lookup) when `serviceConfig.host` cannot be parsed as a valid URL host by `new URL(...)` (such as `''`<!-- -->). Note that a scheme or path in `serviceConfig.host` is not rejected by `URL` and silently produces a wrong endpoint.
 

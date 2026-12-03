@@ -457,7 +457,7 @@ describe('FirebaseSql', () => {
       vi.unstubAllGlobals();
     });
 
-    it('supports both overloads (default app and explicit app) and validates app/settings arguments', async () => {
+    it('supports both overloads (default app and explicit app) and validates settings arguments', async () => {
       expect(() => FirebaseSql.initializeSql(defaultServiceConfig, {})).toThrow(
         /no-app/
       );
@@ -467,35 +467,6 @@ describe('FirebaseSql', () => {
         headers: { 'X-App': 'default' }
       });
       expect(fromDefault.app).toBe(defaultApp);
-
-      // Explicit undefined app falls back to default app
-      const fromUndefinedApp = FirebaseSql.initializeSql(
-        undefined as unknown as FirebaseApp,
-        defaultServiceConfig,
-        { headers: { 'X-App': 'default' } }
-      );
-      expect(fromUndefinedApp).toBe(fromDefault);
-
-      // Invalid first argument throws INVALID_ARGUMENT
-      for (const invalidApp of ['invalid', null]) {
-        let caughtErr: unknown;
-        try {
-          FirebaseSql.initializeSql(
-            invalidApp as unknown as FirebaseApp,
-            defaultServiceConfig,
-            {}
-          );
-        } catch (err) {
-          caughtErr = err;
-        }
-        expect(caughtErr).toBeInstanceOf(FirebaseSqlError);
-        expect((caughtErr as FirebaseSqlError).code).toBe(
-          Code.INVALID_ARGUMENT
-        );
-        expect((caughtErr as FirebaseSqlError).category).toBe(
-          FirebaseSqlErrorCategory.SQL_CLIENT
-        );
-      }
 
       // Non-object settings throw INVALID_ARGUMENT in both 2-arg and 3-arg forms
       for (const invalidSettings of [null, undefined, 'bad', 123, []]) {
@@ -760,8 +731,7 @@ describe('FirebaseSql', () => {
       // Now an instance is cached: malformed headers MUST still throw TypeError before ALREADY_INITIALIZED
       for (const badHeaders of [
         { 'Invalid Header': 'val' },
-        { 'X-Val': 'a\nb' },
-        null as unknown as HeadersInit
+        { 'X-Val': 'a\nb' }
       ]) {
         expect(() =>
           FirebaseSql.initializeSql(app, defaultServiceConfig, {
@@ -810,33 +780,6 @@ describe('getSql()', () => {
     await Promise.all(getApps().map(app => deleteApp(app)));
   });
 
-  it('throws FirebaseSqlError(INVALID_ARGUMENT) when first argument is invalid', () => {
-    initializeApp({ projectId: 'test-project' });
-
-    for (const invalidApp of ['invalid', null]) {
-      let caughtError: unknown;
-      try {
-        FirebaseSql.getSql(
-          invalidApp as unknown as FirebaseApp,
-          defaultServiceConfig
-        );
-      } catch (err) {
-        caughtError = err;
-      }
-
-      expect(caughtError).toBeInstanceOf(FirebaseSqlError);
-      expect((caughtError as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
-      );
-      expect((caughtError as FirebaseSqlError).category).toBe(
-        FirebaseSqlErrorCategory.SQL_CLIENT
-      );
-      expect((caughtError as FirebaseSqlError).message).toBe(
-        'First argument passed to getSql() must be a FirebaseApp or ServiceConfig instance.'
-      );
-    }
-  });
-
   describe('app resolution', () => {
     it('throws app/no-app when no default FirebaseApp is initialized', async () => {
       await Promise.all(getApps().map(app => deleteApp(app)));
@@ -853,20 +796,6 @@ describe('getSql()', () => {
         'https://firebasedataconnect.googleapis.com/v1/projects/test-project/locations/us-central1/services/my-service/postgrest'
       );
       expect(client.schemaName).toBeUndefined();
-    });
-
-    it('resolves the default FirebaseApp when first argument is explicitly undefined', () => {
-      const defaultApp = initializeApp({ projectId: 'test-project' });
-      const client = FirebaseSql.getSql(
-        undefined as unknown as FirebaseApp,
-        defaultServiceConfig
-      );
-
-      expect(client).toBeInstanceOf(FirebaseSql.FirebaseSql);
-      expect(client.app).toBe(defaultApp);
-      expect(client.restUrl).toBe(
-        'https://firebasedataconnect.googleapis.com/v1/projects/test-project/locations/us-central1/services/my-service/postgrest'
-      );
     });
 
     it('throws FirebaseSqlError(INVALID_ARGUMENT) when projectId is missing or empty in app options', () => {

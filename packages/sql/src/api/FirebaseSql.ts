@@ -794,7 +794,7 @@ export function initializeSql(
     rawServiceConfig = appOrServiceConfig as Readonly<ServiceConfig>;
     rawSettings = serviceConfigOrSettings as Readonly<FirebaseSqlSettings>;
   } else {
-    app = validateFirebaseApp(appOrServiceConfig, 'initializeSql');
+    app = appOrServiceConfig as FirebaseApp;
     rawServiceConfig = serviceConfigOrSettings as Readonly<ServiceConfig>;
     rawSettings = settings as Readonly<FirebaseSqlSettings>;
   }
@@ -950,9 +950,7 @@ export function getSql(serviceConfig: Readonly<ServiceConfig>): FirebaseSql;
  * @returns The cached or newly created {@link FirebaseSql} client instance for `app`.
  *
  * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
- * Thrown when `app` is not an object with an `options` property (note that passing `undefined` as
- * `app` falls back to the default app via `getApp()`, which throws `FirebaseError` `app/no-app` if
- * no default app exists), `app.options.projectId` is missing/empty, `serviceConfig` is null or not an
+ * Thrown when `app.options.projectId` is missing/empty, `serviceConfig` is null or not an
  * object, `serviceId` or `location` is missing/empty, or `port` is not an integer in `1..65535`.
  * @throws `TypeError`
  * Thrown synchronously (before cache lookup) when `serviceConfig.host` cannot be parsed as a valid URL
@@ -1010,7 +1008,7 @@ export function getSql(
     app = getApp();
     rawServiceConfig = appOrServiceConfig as Readonly<ServiceConfig>;
   } else {
-    app = validateFirebaseApp(appOrServiceConfig, 'getSql');
+    app = appOrServiceConfig as FirebaseApp;
     rawServiceConfig = serviceConfig;
   }
 
@@ -1134,23 +1132,6 @@ export function getInstanceIdentifier(
   });
 }
 
-function validateFirebaseApp(
-  app: unknown,
-  functionName: 'initializeSql' | 'getSql'
-): FirebaseApp {
-  if (app === undefined) {
-    return getApp();
-  }
-  if (!app || typeof app !== 'object' || !('options' in app)) {
-    throw new FirebaseSqlError(
-      Code.INVALID_ARGUMENT,
-      `First argument passed to ${functionName}() must be a FirebaseApp or ServiceConfig instance.`,
-      FirebaseSqlErrorCategory.SQL_CLIENT
-    );
-  }
-  return app as FirebaseApp;
-}
-
 function cloneAndValidateSettings(rawSettings: unknown): {
   settingsSnapshot: FirebaseSqlSettings;
   headers: Headers;
@@ -1198,35 +1179,16 @@ function cloneAndValidateSettings(rawSettings: unknown): {
     };
   }
 
-  if (typeof rawHeaders === 'object' && rawHeaders !== null) {
-    const clonedRecord: Record<string, string> = {};
-    for (const [key, value] of Object.entries(rawHeaders)) {
-      clonedRecord[key] = String(value);
-    }
-    const headers = new Headers(clonedRecord);
-    validateHeaders(headers);
-    return {
-      settingsSnapshot: { headers: clonedRecord },
-      headers
-    };
+  const clonedRecord: Record<string, string> = {};
+  for (const [key, value] of Object.entries(rawHeaders)) {
+    clonedRecord[key] = String(value);
   }
-
-  // Malformed HeadersInit (e.g., null, primitive) — let Fetch Headers throw TypeError.
-  const headers = new Headers(rawHeaders as HeadersInit);
+  const headers = new Headers(clonedRecord);
   validateHeaders(headers);
   return {
-    settingsSnapshot: { headers: rawHeaders },
+    settingsSnapshot: { headers: clonedRecord },
     headers
   };
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    !(value instanceof Headers)
-  );
 }
 
 function arrayElementsEqual(left: unknown, right: unknown): boolean {
@@ -1282,23 +1244,22 @@ function headersInitEqual(
     }
     return arrayElementsEqual(left, right);
   }
-  if (isPlainObject(left) && isPlainObject(right)) {
-    const leftKeys = Object.keys(left);
-    const rightKeys = Object.keys(right);
-    if (leftKeys.length !== rightKeys.length) {
+  const leftRecord = left as Record<string, string>;
+  const rightRecord = right as Record<string, string>;
+  const leftKeys = Object.keys(leftRecord);
+  const rightKeys = Object.keys(rightRecord);
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+  for (const key of leftKeys) {
+    if (
+      !Object.prototype.hasOwnProperty.call(rightRecord, key) ||
+      leftRecord[key] !== rightRecord[key]
+    ) {
       return false;
     }
-    for (const key of leftKeys) {
-      if (
-        !Object.prototype.hasOwnProperty.call(right, key) ||
-        left[key] !== right[key]
-      ) {
-        return false;
-      }
-    }
-    return true;
   }
-  return false;
+  return true;
 }
 
 type FirebaseSqlState = FirebaseSqlStateActive | FirebaseSqlStateTerminated;
