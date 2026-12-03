@@ -363,7 +363,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       h.setResponder(req => {
         if (req.url.searchParams.get('id') === 'eq.1') {
           req.tracker.clientError = new FirebaseSqlError(
-            Code.UNAUTHORIZED,
+            Code.UNAUTHENTICATED,
             'Auth token refresh failed',
             FirebaseSqlErrorCategory.SQL_CLIENT
           );
@@ -378,7 +378,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
 
       expect(res1.success).toBe(false);
       if (!res1.success) {
-        expect(res1.error.code).toBe(Code.UNAUTHORIZED);
+        expect(res1.error.code).toBe(Code.UNAUTHENTICATED);
         expect(res1.status).toBe(0);
       }
 
@@ -1154,7 +1154,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
 
       // Case 1: Execution A records clientError while Execution B succeeds with 200 OK
       const errorA = new FirebaseSqlError(
-        Code.UNAUTHORIZED,
+        Code.UNAUTHENTICATED,
         'Auth token refresh failed on A',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -1189,7 +1189,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
 
       // Case 2: Execution A and Execution B record two distinct FirebaseSqlErrors concurrently
       const distinctErr1 = new FirebaseSqlError(
-        Code.UNAUTHORIZED,
+        Code.UNAUTHENTICATED,
         'Distinct client error 1',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );

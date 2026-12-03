@@ -41,12 +41,12 @@ describe('FirebaseSqlError', () => {
 
   it('formats toString() with optional details and hint', () => {
     const basicError = new FirebaseSqlError(
-      Code.UNAUTHORIZED,
+      Code.UNAUTHENTICATED,
       'Missing auth token',
       FirebaseSqlErrorCategory.SQL_PLATFORM
     );
     expect(basicError.toString()).toBe(
-      'FirebaseSqlError[code=unauthorized]: Missing auth token'
+      'FirebaseSqlError[code=unauthenticated]: Missing auth token'
     );
 
     const detailedError = new FirebaseSqlError(

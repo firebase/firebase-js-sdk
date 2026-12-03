@@ -1580,7 +1580,7 @@ describe('FirebaseSql end-to-end operations', () => {
 
       const platformRes = await sql.from('users').select().retry(false);
       expect(platformRes.success).toBe(false);
-      expect(platformRes.error?.code).toBe(Code.UNAUTHORIZED);
+      expect(platformRes.error?.code).toBe(Code.PERMISSION_DENIED);
       expect(platformRes.error?.category).toBe(
         FirebaseSqlErrorCategory.SQL_PLATFORM
       );

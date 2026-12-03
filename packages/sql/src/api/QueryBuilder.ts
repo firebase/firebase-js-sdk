@@ -377,7 +377,7 @@ export interface QueryBuilder {
    * using `alias:table!fkey_name(...)` from `error.hint`), out-of-bounds `.range()` offsets
    * (`'PGRST103'`, HTTP `416`), missing table privileges (`'42501'`; note that PostgreSQL Row-Level
    * Security `USING` policies never raise errors on reads—they silently omit unauthorized rows and
-   * return `200`), or gateway auth failures (`Code.UNAUTHORIZED`). Chain
+   * return `200`), or gateway auth failures (`Code.UNAUTHENTICATED` / `Code.PERMISSION_DENIED`). Chain
    * {@link Builder.throwOnError} to reject instead.
    *
    * @param columns - Comma-separated PostgREST projection string (defaults to `'*'`). Supports aliases (`'eventCode:code'`), JSON operators (`'metadata->level, metadata->>track'`), and foreign-table embeddings (`'*, venue:venues(name, city), registrations(attendee_email, role)'` or `'venues!inner(city)'`).

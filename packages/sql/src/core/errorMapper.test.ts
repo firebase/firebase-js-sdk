@@ -96,7 +96,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
   });
 
   describe('Google OnePlatform nested error envelopes (SQL_PLATFORM)', () => {
-    it('unwraps 401 UNAUTHENTICATED and 403 PERMISSION_DENIED to Code.UNAUTHORIZED', () => {
+    it('unwraps 401 UNAUTHENTICATED to Code.UNAUTHENTICATED and 403 PERMISSION_DENIED to Code.PERMISSION_DENIED', () => {
       const unauth = mapPostgrestFailureToFirebaseSqlError(
         {
           error: {
@@ -109,7 +109,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         'Unauthorized'
       );
 
-      expect(unauth.code).toBe(Code.UNAUTHORIZED);
+      expect(unauth.code).toBe(Code.UNAUTHENTICATED);
       expect(unauth.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(unauth.message).toBe('Firebase App Check token is invalid.');
       expect(unauth.details).toBeUndefined();
@@ -128,12 +128,12 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         'Forbidden'
       );
 
-      expect(permDenied.code).toBe(Code.UNAUTHORIZED);
+      expect(permDenied.code).toBe(Code.PERMISSION_DENIED);
       expect(permDenied.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(permDenied.status).toBe(403);
     });
 
-    it('maps 400 INVALID_ARGUMENT / FAILED_PRECONDITION to Code.INVALID_ARGUMENT and stringifies array details', () => {
+    it('passes through 400 FAILED_PRECONDITION as kebab-case and stringifies array details', () => {
       const detailsList = [
         {
           '@type': 'type.googleapis.com/google.rpc.PreconditionFailure',
@@ -153,14 +153,14 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         'Bad Request'
       );
 
-      expect(mapped.code).toBe(Code.INVALID_ARGUMENT);
+      expect(mapped.code).toBe('failed-precondition');
       expect(mapped.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(mapped.message).toBe('Service schema is not configured.');
       expect(mapped.details).toBe(JSON.stringify(detailsList));
       expect(mapped.status).toBe(400);
     });
 
-    it('maps 501 UNIMPLEMENTED to Code.NOT_SUPPORTED and 404 NOT_FOUND to Code.OTHER', () => {
+    it('maps 501 UNIMPLEMENTED to Code.UNIMPLEMENTED, 404 NOT_FOUND to Code.NOT_FOUND, 429 RESOURCE_EXHAUSTED to Code.RESOURCE_EXHAUSTED, and 504 DEADLINE_EXCEEDED to Code.DEADLINE_EXCEEDED', () => {
       const notImpl = mapPostgrestFailureToFirebaseSqlError(
         {
           error: {
@@ -172,7 +172,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         501,
         'Not Implemented'
       );
-      expect(notImpl.code).toBe(Code.NOT_SUPPORTED);
+      expect(notImpl.code).toBe(Code.UNIMPLEMENTED);
       expect(notImpl.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(notImpl.status).toBe(501);
 
@@ -187,9 +187,41 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         404,
         'Not Found'
       );
-      expect(notFound.code).toBe(Code.OTHER);
+      expect(notFound.code).toBe(Code.NOT_FOUND);
       expect(notFound.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(notFound.status).toBe(404);
+
+      const quotaExceeded = mapPostgrestFailureToFirebaseSqlError(
+        {
+          error: {
+            code: 429,
+            message: 'Quota exceeded.',
+            status: 'RESOURCE_EXHAUSTED'
+          }
+        },
+        429,
+        'Too Many Requests'
+      );
+      expect(quotaExceeded.code).toBe(Code.RESOURCE_EXHAUSTED);
+      expect(quotaExceeded.category).toBe(
+        FirebaseSqlErrorCategory.SQL_PLATFORM
+      );
+      expect(quotaExceeded.status).toBe(429);
+
+      const deadline = mapPostgrestFailureToFirebaseSqlError(
+        {
+          error: {
+            code: 504,
+            message: 'Deadline exceeded.',
+            status: 'DEADLINE_EXCEEDED'
+          }
+        },
+        504,
+        'Gateway Timeout'
+      );
+      expect(deadline.code).toBe(Code.DEADLINE_EXCEEDED);
+      expect(deadline.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
+      expect(deadline.status).toBe(504);
     });
   });
 
@@ -285,7 +317,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         500,
         'Internal Server Error'
       );
-      expect(plain500.code).toBe(Code.OTHER);
+      expect(plain500.code).toBe(Code.INTERNAL);
       expect(plain500.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(plain500.message).toBe('Something went wrong');
       expect(plain500.status).toBe(500);
@@ -315,7 +347,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         403,
         'Forbidden'
       );
-      expect(text403.code).toBe(Code.UNAUTHORIZED);
+      expect(text403.code).toBe(Code.PERMISSION_DENIED);
       expect(text403.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(text403.status).toBe(403);
     });
@@ -338,7 +370,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         ''
       );
 
-      expect(mapped.code).toBe(Code.NOT_SUPPORTED);
+      expect(mapped.code).toBe(Code.UNIMPLEMENTED);
       expect(mapped.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(mapped.message).toBe('Method not implemented by backend.');
       expect(mapped.details).toBe(JSON.stringify(detailsList));
@@ -358,7 +390,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         401,
         'Unauthorized'
       );
-      expect(withDescription.code).toBe(Code.UNAUTHORIZED);
+      expect(withDescription.code).toBe(Code.UNAUTHENTICATED);
       expect(withDescription.category).toBe(
         FirebaseSqlErrorCategory.SQL_PLATFORM
       );
@@ -386,7 +418,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         503,
         ''
       );
-      expect(errorOnly.code).toBe(Code.OTHER);
+      expect(errorOnly.code).toBe(Code.UNAVAILABLE);
       expect(errorOnly.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(errorOnly.message).toBe('temporarily_unavailable');
       expect(errorOnly.status).toBe(503);
@@ -403,7 +435,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         503,
         'Service Unavailable'
       );
-      expect(unavailable.code).toBe(Code.OTHER);
+      expect(unavailable.code).toBe(Code.UNAVAILABLE);
       expect(unavailable.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(unavailable.message).toBe('Backend unavailable');
       expect(unavailable.details).toBe(JSON.stringify([{ retryDelay: '1s' }]));
@@ -418,7 +450,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         500,
         ''
       );
-      expect(unimplemented.code).toBe(Code.NOT_SUPPORTED);
+      expect(unimplemented.code).toBe(Code.UNIMPLEMENTED);
       expect(unimplemented.category).toBe(
         FirebaseSqlErrorCategory.SQL_PLATFORM
       );
@@ -432,7 +464,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         429,
         ''
       );
-      expect(jsonString429.code).toBe(Code.OTHER);
+      expect(jsonString429.code).toBe(Code.RESOURCE_EXHAUSTED);
       expect(jsonString429.category).toBe(
         FirebaseSqlErrorCategory.SQL_PLATFORM
       );
@@ -463,7 +495,7 @@ describe('mapPostgrestFailureToFirebaseSqlError', () => {
         500,
         'Internal Server Error'
       );
-      expect(mappedDate.code).toBe(Code.OTHER);
+      expect(mappedDate.code).toBe(Code.INTERNAL);
       expect(mappedDate.category).toBe(FirebaseSqlErrorCategory.SQL_PLATFORM);
       expect(mappedDate.message).toBe('Internal Server Error');
       expect(mappedDate.details).toBeUndefined();
