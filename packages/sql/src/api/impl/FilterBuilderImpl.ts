@@ -532,7 +532,7 @@ export class FilterBuilderImpl<T, Method = unknown> implements FilterBuilder<
         if (this._context.resources === null) {
           return this._fail(
             new FirebaseSqlError(
-              Code.NOT_INITIALIZED,
+              Code.TERMINATED,
               'FirebaseSql instance has been terminated.',
               FirebaseSqlErrorCategory.SQL_CLIENT
             ),

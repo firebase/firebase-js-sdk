@@ -43,7 +43,7 @@ import { FirebaseError } from '@firebase/util';
 export type FirebaseSqlErrorCode =
   | 'other'
   | 'already-initialized'
-  | 'not-initialized'
+  | 'terminated'
   | 'not-supported'
   | 'invalid-argument'
   | 'unauthorized';
@@ -56,7 +56,7 @@ export type FirebaseSqlErrorCode =
  * ```ts
  * import { Code } from 'firebase/sql';
  *
- * const expected: Code = Code.NOT_INITIALIZED;
+ * const expected: Code = Code.TERMINATED;
  * ```
  *
  * @public
@@ -75,7 +75,7 @@ export type Code = FirebaseSqlErrorCode;
  * {@link FirebaseSql.setHeaders} or {@link Builder.setHeader}), or HTTP 400 non-PostgREST gateway
  * rejection.
  *
- * `Code.NOT_INITIALIZED` (`'not-initialized'`): client method ({@link FirebaseSql.setHeaders},
+ * `Code.TERMINATED` (`'terminated'`): client method ({@link FirebaseSql.setHeaders},
  * {@link FirebaseSql.from}, {@link FirebaseSql.rpc}) or builder operation called or settled after
  * {@link terminate} or `deleteApp()`.
  *
@@ -113,7 +113,7 @@ export const Code = Object.freeze({
   OTHER: 'other' as const satisfies FirebaseSqlErrorCode,
   ALREADY_INITIALIZED:
     'already-initialized' as const satisfies FirebaseSqlErrorCode,
-  NOT_INITIALIZED: 'not-initialized' as const satisfies FirebaseSqlErrorCode,
+  TERMINATED: 'terminated' as const satisfies FirebaseSqlErrorCode,
   NOT_SUPPORTED: 'not-supported' as const satisfies FirebaseSqlErrorCode,
   INVALID_ARGUMENT: 'invalid-argument' as const satisfies FirebaseSqlErrorCode,
   UNAUTHORIZED: 'unauthorized' as const satisfies FirebaseSqlErrorCode

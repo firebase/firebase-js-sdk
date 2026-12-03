@@ -64,7 +64,7 @@ describe('FirebaseSqlError', () => {
 
   it('serializes cleanly via toJSON(), and JSON.stringify() and supports round-trip re-instantiation', () => {
     const minimalError = new FirebaseSqlError(
-      Code.NOT_INITIALIZED,
+      Code.TERMINATED,
       'Service not initialized',
       FirebaseSqlErrorCategory.SQL_CLIENT
     );
@@ -72,7 +72,7 @@ describe('FirebaseSqlError', () => {
 
     expect(minimalJson).toEqual({
       name: 'FirebaseSqlError',
-      code: 'not-initialized',
+      code: 'terminated',
       message: 'Service not initialized',
       category: 'sql-client'
     });

@@ -171,7 +171,7 @@ describe('FirebaseSql', () => {
       expect(client.isMutable).toBe(false);
       expect(() => client.from('users')).toThrow(
         expect.objectContaining({
-          code: Code.NOT_INITIALIZED,
+          code: Code.TERMINATED,
           category: FirebaseSqlErrorCategory.SQL_CLIENT
         })
       );
@@ -218,7 +218,7 @@ describe('FirebaseSql', () => {
       expect(context.abortSignal.reason).toBeInstanceOf(FirebaseSqlError);
       expect(context.abortSignal.reason).toEqual(
         expect.objectContaining({
-          code: Code.NOT_INITIALIZED,
+          code: Code.TERMINATED,
           category: FirebaseSqlErrorCategory.SQL_CLIENT
         })
       );
@@ -246,7 +246,7 @@ describe('FirebaseSql', () => {
       );
       expect(replacementContext.abortSignal.reason).toEqual(
         expect.objectContaining({
-          code: Code.NOT_INITIALIZED,
+          code: Code.TERMINATED,
           category: FirebaseSqlErrorCategory.SQL_CLIENT
         })
       );
@@ -363,7 +363,7 @@ describe('FirebaseSql', () => {
       expect(headers2['x-op']).toBeUndefined();
     });
 
-    it('transitions isMutable to false on rpc() and throws NOT_INITIALIZED on setHeaders() after terminate() from either mutable or immutable state', async () => {
+    it('transitions isMutable to false on rpc() and throws TERMINATED on setHeaders() after terminate() from either mutable or immutable state', async () => {
       const app = initializeApp({ projectId: 'proj-1' });
 
       const sqlFromMutable = FirebaseSql.getSql(app, {
@@ -381,7 +381,7 @@ describe('FirebaseSql', () => {
       }
       expect(errAfterMutableTerminate).toBeInstanceOf(FirebaseSqlError);
       expect((errAfterMutableTerminate as FirebaseSqlError).code).toBe(
-        Code.NOT_INITIALIZED
+        Code.TERMINATED
       );
       expect((errAfterMutableTerminate as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
@@ -406,7 +406,7 @@ describe('FirebaseSql', () => {
       }
       expect(errAfterImmutableTerminate).toBeInstanceOf(FirebaseSqlError);
       expect((errAfterImmutableTerminate as FirebaseSqlError).code).toBe(
-        Code.NOT_INITIALIZED
+        Code.TERMINATED
       );
       expect((errAfterImmutableTerminate as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
@@ -596,7 +596,7 @@ describe('FirebaseSql', () => {
       );
 
       // When client is terminated, invalid HTTP header syntax still throws TypeError
-      // and disallowed headers still throw INVALID_ARGUMENT before NOT_INITIALIZED.
+      // and disallowed headers still throw INVALID_ARGUMENT before TERMINATED.
       await FirebaseSql.terminate(sql);
       expect(() => sql.setHeaders({ 'Invalid Header': 'val' })).toThrow(
         TypeError
@@ -1637,7 +1637,7 @@ describe('FirebaseSql end-to-end operations', () => {
   });
 
   describe('terminate() lifecycle on client methods and active builders', () => {
-    it('throws NOT_INITIALIZED on from/rpc after terminate(), while pre-existing builders chain normally and fail on await', async () => {
+    it('throws TERMINATED on from/rpc after terminate(), while pre-existing builders chain normally and fail on await', async () => {
       const app = initializeApp({ projectId: 'proj-1' });
       const sql = FirebaseSql.getSql(app, defaultServiceConfig);
 
@@ -1653,7 +1653,7 @@ describe('FirebaseSql end-to-end operations', () => {
       // Re-entrant terminate()
       await expect(FirebaseSql.terminate(sql)).resolves.toBeUndefined();
 
-      // Direct client methods throw synchronously with NOT_INITIALIZED
+      // Direct client methods throw synchronously with TERMINATED
       for (const call of [() => sql.from('users'), () => sql.rpc('my_fn')]) {
         let syncErr: unknown;
         try {
@@ -1662,7 +1662,7 @@ describe('FirebaseSql end-to-end operations', () => {
           syncErr = err;
         }
         expect(syncErr).toBeInstanceOf(FirebaseSqlError);
-        expect((syncErr as FirebaseSqlError).code).toBe(Code.NOT_INITIALIZED);
+        expect((syncErr as FirebaseSqlError).code).toBe(Code.TERMINATED);
         expect((syncErr as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -1681,12 +1681,12 @@ describe('FirebaseSql end-to-end operations', () => {
       expect(res1.success).toBe(false);
       expect(res1.status).toBe(0);
       expect(res1.error).toBeInstanceOf(FirebaseSqlError);
-      expect(res1.error?.code).toBe(Code.NOT_INITIALIZED);
+      expect(res1.error?.code).toBe(Code.TERMINATED);
       expect(res1.error?.category).toBe(FirebaseSqlErrorCategory.SQL_CLIENT);
 
       const res2 = await chainedSelect;
       expect(res2.success).toBe(false);
-      expect(res2.error?.code).toBe(Code.NOT_INITIALIZED);
+      expect(res2.error?.code).toBe(Code.TERMINATED);
 
       let rpcThrown: unknown;
       try {
@@ -1695,7 +1695,7 @@ describe('FirebaseSql end-to-end operations', () => {
         rpcThrown = err;
       }
       expect(rpcThrown).toBeInstanceOf(FirebaseSqlError);
-      expect((rpcThrown as FirebaseSqlError).code).toBe(Code.NOT_INITIALIZED);
+      expect((rpcThrown as FirebaseSqlError).code).toBe(Code.TERMINATED);
       expect((rpcThrown as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -1703,7 +1703,7 @@ describe('FirebaseSql end-to-end operations', () => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
 
-    it('throws NOT_INITIALIZED before argument validation on from() and rpc() after terminate() and deleteApp()', async () => {
+    it('throws TERMINATED before argument validation on from() and rpc() after terminate() and deleteApp()', async () => {
       const terminationModes: Array<{
         label: string;
         shutdown: (
@@ -1747,7 +1747,7 @@ describe('FirebaseSql end-to-end operations', () => {
           }
           expect(caughtErr).toBeInstanceOf(FirebaseSqlError);
           expect((caughtErr as FirebaseSqlError).code).toBe(
-            Code.NOT_INITIALIZED
+            Code.TERMINATED
           );
           expect((caughtErr as FirebaseSqlError).category).toBe(
             FirebaseSqlErrorCategory.SQL_CLIENT

@@ -478,7 +478,7 @@ export interface TransformBuilder<
    * {@link OperationFailure} with `res.status === 0`, `res.error.category === 'sql-client'`, and
    * `res.error.code === 'other'` (or rejects with {@link FirebaseSqlError} where
    * `err.status === undefined` when {@link Builder.throwOnError} is enabled; note that calling
-   * {@link terminate} mid-request yields `code === 'not-initialized'` instead of `'other'`).
+   * {@link terminate} mid-request yields `code === 'terminated'` instead of `'other'`).
    *
    * Write-safety and reuse caveat: aborting cancels only the client-side `fetch`—a mutation that
    * has already reached the server may still commit, and the resulting `code: 'other'` failure is

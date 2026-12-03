@@ -187,10 +187,10 @@ try {
   {
     id: 'client-terminate-lifecycle',
     category: 'Client & ServiceConfig',
-    title: '3. terminate() & Code.NOT_INITIALIZED Lifecycle',
-    apiSymbols: ['terminate', 'Code.NOT_INITIALIZED'],
+    title: '3. terminate() & Code.TERMINATED Lifecycle',
+    apiSymbols: ['terminate', 'Code.TERMINATED'],
     description:
-      'Terminates an isolated client instance and verifies that builders created before termination settle with Code.NOT_INITIALIZED.',
+      'Terminates an isolated client instance and verifies that builders created before termination settle with Code.TERMINATED.',
     code: `const tempSql = getSql(app, {
   serviceId: 'YOUR_SERVICE_ID',
   location: 'us-central1',
@@ -200,7 +200,7 @@ const pendingQuery = tempSql.from('events').select('id, title');
 await terminate(tempSql);
 
 const res = await pendingQuery;
-// res.success === false && res.error.code === Code.NOT_INITIALIZED`,
+// res.success === false && res.error.code === Code.TERMINATED`,
     run: async () => {
       const app = getFirebaseApp();
       const { serviceId, location } = getActiveConnection();
@@ -223,8 +223,8 @@ const res = await pendingQuery;
         }
         const passed =
           !res.success &&
-          res.error.code === Code.NOT_INITIALIZED &&
-          syncThrowCode === Code.NOT_INITIALIZED;
+          res.error.code === Code.TERMINATED &&
+          syncThrowCode === Code.TERMINATED;
         return {
           passed,
           status: res.status,

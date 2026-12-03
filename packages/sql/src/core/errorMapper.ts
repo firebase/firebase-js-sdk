@@ -82,7 +82,7 @@ function mapPlatformStatusToCode(
  * identical tiers of error responses:
  *
  * 1. `SQL_CLIENT`: Local client or network transport failures (offline, network drops, client termination
- *    via `NOT_INITIALIZED`, or invalid client configuration).
+ *    via `TERMINATED`, or invalid client configuration).
  * 2. `SQL_PLATFORM`: Google OnePlatform / ESF pre-adapter JSON envelopes (`{ error: { code, message, status, details } }`)
  *    emitted by Google Cloud infrastructure before reaching PostgREST (e.g. invalid App Check token,
  *    IAM authentication/permission rejections, quota limits).

@@ -137,7 +137,7 @@ function createHarness(): TestHarness {
     async (input, init): Promise<Response> => {
       if (ctx.resources === null) {
         tracker.clientError = new FirebaseSqlError(
-          Code.NOT_INITIALIZED,
+          Code.TERMINATED,
           'FirebaseSql instance has been terminated.',
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -1070,7 +1070,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(defaultResult.success).toBe(false);
       if (!defaultResult.success) {
         expect(defaultResult.error).toBeInstanceOf(FirebaseSqlError);
-        expect(defaultResult.error.code).toBe(Code.NOT_INITIALIZED);
+        expect(defaultResult.error.code).toBe(Code.TERMINATED);
         expect(defaultResult.error.category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -1086,7 +1086,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       }
       expect(rejectedError).toBeInstanceOf(FirebaseSqlError);
       expect((rejectedError as FirebaseSqlError).code).toBe(
-        Code.NOT_INITIALIZED
+        Code.TERMINATED
       );
       expect((rejectedError as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
@@ -1094,7 +1094,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(h.requests).toHaveLength(0);
     });
 
-    it('fails with NOT_INITIALIZED when context.resources becomes null mid-flight and resets tracker.clientError on re-execution', async () => {
+    it('fails with TERMINATED when context.resources becomes null mid-flight and resets tracker.clientError on re-execution', async () => {
       const h = createHarness();
       const qb = h.queryBuilder('users');
 
@@ -1136,13 +1136,13 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       const inFlightDefault = await qb.select();
       expect(inFlightDefault.success).toBe(false);
       if (!inFlightDefault.success) {
-        expect(inFlightDefault.error.code).toBe(Code.NOT_INITIALIZED);
+        expect(inFlightDefault.error.code).toBe(Code.TERMINATED);
         expect(inFlightDefault.status).toBe(0);
       }
 
       h.context.resources = createActiveContext().resources;
       await expect(qb.select().throwOnError()).rejects.toMatchObject({
-        code: Code.NOT_INITIALIZED,
+        code: Code.TERMINATED,
         category: FirebaseSqlErrorCategory.SQL_CLIENT
       });
     });
@@ -1371,7 +1371,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(onRejected).toHaveBeenCalledTimes(1);
       expect(caughtReason).toBeInstanceOf(FirebaseSqlError);
       expect((caughtReason as FirebaseSqlError).code).toBe(
-        Code.NOT_INITIALIZED
+        Code.TERMINATED
       );
       expect((caughtReason as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT

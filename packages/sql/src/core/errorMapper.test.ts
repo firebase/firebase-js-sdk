@@ -23,7 +23,7 @@ import { mapPostgrestFailureToFirebaseSqlError } from './errorMapper';
 describe('mapPostgrestFailureToFirebaseSqlError', () => {
   it('returns an existing FirebaseSqlError instance unchanged', () => {
     const existing = new FirebaseSqlError(
-      Code.NOT_INITIALIZED,
+      Code.TERMINATED,
       'Already terminated',
       FirebaseSqlErrorCategory.SQL_CLIENT
     );
