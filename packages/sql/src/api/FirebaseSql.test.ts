@@ -1295,7 +1295,7 @@ describe('FirebaseSql end-to-end operations', () => {
       expect(mockFetch.mock.calls[2][1]?.method).toBe('HEAD');
     });
 
-    it('rejects dot-segments, percent-encodes /, ../, ?, and # in from() and rpc(), and preserves raw Error on blank from()', async () => {
+    it('rejects dot-segments, percent-encodes /, ../, ?, and # in from() and rpc(), and throws FirebaseSqlError(INVALID_ARGUMENT) on blank from()', async () => {
       const app = initializeApp({ projectId: 'proj-1' });
       const sql = FirebaseSql.getSql(app, defaultServiceConfig);
 
@@ -1336,8 +1336,13 @@ describe('FirebaseSql end-to-end operations', () => {
         } catch (err) {
           blankErr = err;
         }
-        expect(blankErr).toBeInstanceOf(Error);
-        expect(blankErr).not.toBeInstanceOf(FirebaseSqlError);
+        expect(blankErr).toBeInstanceOf(FirebaseSqlError);
+        expect((blankErr as FirebaseSqlError).code).toBe(
+          Code.INVALID_ARGUMENT
+        );
+        expect((blankErr as FirebaseSqlError).category).toBe(
+          FirebaseSqlErrorCategory.SQL_CLIENT
+        );
       }
 
       const mockFetch = vi
