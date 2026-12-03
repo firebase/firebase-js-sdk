@@ -45,8 +45,8 @@ import {
 import { AttributesStore } from './attributes-store';
 import { TelemetryStore } from './telemetry-store';
 import { OnErrorLogRecordProcessor } from './logging/on-error-log-record-processor';
+import type { SessionSampler } from './sampling/session-sampler';
 import { createTracingProvider } from './tracing/tracing-provider';
-
 interface TracingRuntime {
   createTracingProvider: typeof createTracingProvider;
   register(instrumentations: Instrumentation[]): void;
@@ -231,7 +231,8 @@ class BreadcrumbsFeatureImpl implements CrashlyticsFeatureInternal {
     crashlyticsOptions: CrashlyticsOptions,
     attributesStore: AttributesStore,
     telemetryStore: TelemetryStore,
-    dynamicHeaderProviders: DynamicHeaderProvider[] = []
+    dynamicHeaderProviders: DynamicHeaderProvider[] = [],
+    sessionSampler?: SessionSampler
   ): {
     tracingProvider: TracerProvider | null;
     onErrorSpanProcessor?: OnErrorSpanProcessor;
@@ -239,13 +240,13 @@ class BreadcrumbsFeatureImpl implements CrashlyticsFeatureInternal {
     if (!this.hasTracerInstrumentation() || !tracingRuntime) {
       return { tracingProvider: null, onErrorSpanProcessor: undefined };
     }
-
     return tracingRuntime.createTracingProvider(
       app,
       crashlyticsOptions,
       attributesStore,
       telemetryStore,
-      dynamicHeaderProviders
+      dynamicHeaderProviders,
+      sessionSampler
     );
   }
 

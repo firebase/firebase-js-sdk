@@ -411,7 +411,8 @@ describe('Generate Content', { timeout: 90_000 }, () => {
         const response = await result.response;
         const trimmedText = response.text().trim();
         expect(trimmedText).toBe('Mountain View');
-        expect(response.usageMetadata).toBeUndefined(); // Note: This is incorrect behavior.
+        expect(response.usageMetadata).toBeDefined();
+        expect(response.usageMetadata?.totalTokenCount).toBeGreaterThan(0);
       });
     });
   });
