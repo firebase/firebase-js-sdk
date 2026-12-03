@@ -135,6 +135,61 @@ describe('core/user/token_manager', () => {
 
         expect(tokens).toEqual('new-access-token');
       });
+
+      it('shares one in-flight refresh between concurrent callers', async () => {
+        Object.assign(stsTokenManager, {
+          accessToken: 'old-access-token',
+          refreshToken: 'old-refresh-token',
+          expirationTime: now - 1
+        });
+
+        const tokens = await Promise.all([
+          stsTokenManager.getToken(auth, false),
+          stsTokenManager.getToken(auth, false)
+        ]);
+        expect(mock.calls).toHaveLength(1);
+        expect(tokens).toEqual(['new-access-token', 'new-access-token']);
+
+        await stsTokenManager.getToken(auth, true);
+        expect(mock.calls).toHaveLength(2);
+      });
+    });
+
+    it('starts a new request for a forced refresh while one is in flight', async () => {
+      const responses: Array<(accessToken: string) => void> = [];
+      fetch.tearDown();
+      fetch.setUpWithOverride(
+        () =>
+          new Promise<Response>(resolve =>
+            responses.push(accessToken =>
+              resolve(
+                new Response(
+                  JSON.stringify({
+                    'access_token': accessToken,
+                    'refresh_token': 'new-refresh-token',
+                    'expires_in': '3600'
+                  })
+                )
+              )
+            )
+          )
+      );
+      Object.assign(stsTokenManager, {
+        accessToken: 'old-access-token',
+        refreshToken: 'old-refresh-token',
+        expirationTime: now - 1
+      });
+
+      const expired = stsTokenManager.getToken(auth, false);
+      await vi.waitFor(() => expect(responses).toHaveLength(1));
+      const forced = stsTokenManager.getToken(auth, true);
+      await vi.waitFor(() => expect(responses).toHaveLength(2));
+
+      responses[1]('forced-access-token');
+      expect(await forced).toBe('forced-access-token');
+      responses[0]('stale-access-token');
+      await expired;
+      expect(stsTokenManager.accessToken).toBe('forced-access-token');
     });
 
     it('returns non-null if the refresh token is missing but token still valid', async () => {

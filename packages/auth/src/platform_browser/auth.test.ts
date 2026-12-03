@@ -18,6 +18,7 @@
 import { FirebaseApp } from '@firebase/app';
 import {
   Auth,
+  PersistedUserValidation,
   Persistence,
   PopupRedirectResolver
 } from '../model/public_types';
@@ -143,7 +144,8 @@ describe('core/auth/initializeAuth', () => {
       persistence: Persistence | Persistence[],
       popupRedirectResolver?: PopupRedirectResolver,
       authDomain = FAKE_APP.options.authDomain,
-      blockMiddleware = false
+      blockMiddleware = false,
+      persistedUserValidation?: PersistedUserValidation
     ): Promise<Auth> {
       const auth = new AuthImpl(
         FAKE_APP,
@@ -162,7 +164,8 @@ describe('core/auth/initializeAuth', () => {
 
       _initializeAuthInstance(auth, {
         persistence,
-        popupRedirectResolver
+        popupRedirectResolver,
+        persistedUserValidation
       });
 
       if (blockMiddleware) {
@@ -493,6 +496,138 @@ describe('core/auth/initializeAuth', () => {
         setTimeout(resolve, 200);
       });
       expect(authStateChangeCalls).toBe(1);
+    });
+
+    describe('persistedUserValidation', () => {
+      let removeSpy: MockInstance;
+      let setSpy: MockInstance;
+
+      const invalidatedError = (): Error =>
+        _createError(AuthErrorCode.USER_DISABLED, { appName: 'app' });
+
+      const deferReload = (): {
+        resolve: () => void;
+        reject: (error: Error) => void;
+      } => {
+        const reload = { resolve: () => {}, reject: (_: Error) => {} };
+        reloadStub.mockReturnValue(
+          new Promise<void>((resolve, reject) =>
+            Object.assign(reload, { resolve, reject })
+          )
+        );
+        return reload;
+      };
+
+      // Lets the background reload handling run to completion.
+      const flush = (): Promise<void> =>
+        new Promise(resolve => setTimeout(resolve));
+
+      const initWith = (
+        persistedUserValidation: PersistedUserValidation
+      ): Promise<Auth> =>
+        initAndWait(
+          inMemoryPersistence,
+          undefined,
+          FAKE_APP.options.authDomain,
+          false,
+          persistedUserValidation
+        );
+
+      beforeEach(() => {
+        const stub = _getInstance<PersistenceInternal>(inMemoryPersistence);
+        vi.spyOn(stub, '_get').mockResolvedValue(
+          testUser(oldAuth, 'uid').toJSON()
+        );
+        removeSpy = vi.spyOn(stub, '_remove').mockResolvedValue();
+        setSpy = vi.spyOn(stub, '_set').mockResolvedValue();
+      });
+
+      it('background: restores the user before the reload settles', async () => {
+        reloadStub.mockReturnValue(new Promise(() => {}));
+
+        const auth = await initWith({ mode: 'background' });
+        expect(auth.currentUser?.uid).toBe('uid');
+        expect(setSpy).not.toHaveBeenCalled();
+      });
+
+      it('background: persists the user once the reload succeeds', async () => {
+        reloadStub.mockImplementation(async (user: UserInternal) => {
+          await Promise.resolve();
+          Object.assign(user, { displayName: 'reloaded' });
+        });
+
+        await initWith({ mode: 'background' });
+        await vi.waitFor(() =>
+          expect(setSpy).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ displayName: 'reloaded' })
+          )
+        );
+      });
+
+      it('background: signs out the user once the reload finds it invalidated', async () => {
+        const reload = deferReload();
+        const auth = await initWith({ mode: 'background' });
+        const states: Array<string | null> = [];
+        auth.onAuthStateChanged(user => states.push(user?.uid ?? null));
+        await vi.waitFor(() => expect(states).toEqual(['uid']));
+
+        reload.reject(invalidatedError());
+        await vi.waitFor(() => expect(states).toEqual(['uid', null]));
+        expect(auth.currentUser).toBeNull();
+        expect(removeSpy).toHaveBeenCalled();
+      });
+
+      it('background: keeps the user when the reload fails', async () => {
+        const reload = deferReload();
+        const auth = await initWith({ mode: 'background' });
+        removeSpy.mockClear();
+
+        reload.reject(
+          _createError(AuthErrorCode.NETWORK_REQUEST_FAILED, { appName: 'app' })
+        );
+        await flush();
+        expect(auth.currentUser?.uid).toBe('uid');
+        expect(removeSpy).not.toHaveBeenCalled();
+      });
+
+      it('background: ignores the reload once auth is deleted', async () => {
+        const reload = deferReload();
+        const auth = await initWith({ mode: 'background' });
+        await (auth as AuthImpl)._delete();
+        setSpy.mockClear();
+
+        reload.resolve();
+        await flush();
+        expect(setSpy).not.toHaveBeenCalled();
+      });
+
+      it('background: does not sign out a user who signed in since', async () => {
+        const reload = deferReload();
+        const auth = (await initWith({
+          mode: 'background'
+        })) as AuthInternal;
+        await auth._updateCurrentUser(testUser(auth, 'other'));
+
+        reload.reject(invalidatedError());
+        await flush();
+        expect(auth.currentUser?.uid).toBe('other');
+      });
+
+      it('timeout: clears an invalidated user when the reload settles in time', async () => {
+        reloadStub.mockRejectedValue(invalidatedError());
+
+        const auth = await initWith({ mode: 'timeout', timeoutMs: 60_000 });
+        expect(auth.currentUser).toBeNull();
+        expect(removeSpy).toHaveBeenCalled();
+      });
+
+      it('timeout: restores the user when the reload does not settle in time', async () => {
+        reloadStub.mockReturnValue(new Promise(() => {}));
+
+        const auth = await initWith({ mode: 'timeout', timeoutMs: 1 });
+        expect(auth.currentUser?.uid).toBe('uid');
+      });
     });
 
     describe('#tryRedirectSignIn', () => {

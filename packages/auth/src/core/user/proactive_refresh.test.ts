@@ -77,6 +77,13 @@ describe('core/user/proactive_refresh', () => {
     expect(getTokenStub.mock.calls.length).toBe(3);
   });
 
+  it('does not force a refresh of an expired token', async () => {
+    user.stsTokenManager.expirationTime = 1;
+    proactiveRefresh._start();
+    await nextTimer();
+    expect(getTokenStub).toHaveBeenCalledWith(false);
+  });
+
   it('stops getting token when _stop is called', async () => {
     setExpirationTime(1000);
     proactiveRefresh._start();
