@@ -594,7 +594,7 @@ describe('platform_browser/persistence/indexed_db', () => {
         await persistence._set(key, 'v1');
         callback.mockClear();
 
-        let releaseFirstPoll!: () => void;
+        let releaseFirstPoll: (() => void) | undefined;
         let firstPollStarted!: () => void;
         const firstPollStartedPromise = new Promise<void>(res => {
           firstPollStarted = res;
@@ -602,36 +602,46 @@ describe('platform_browser/persistence/indexed_db', () => {
         const originalWithRetries = (persistence as any)._withRetries.bind(
           persistence
         );
-        vi.spyOn(persistence as any, '_withRetries').mockImplementationOnce(
-          async (op, shouldContinue) => {
+        const withRetriesSpy = vi
+          .spyOn(persistence as any, '_withRetries')
+          .mockImplementationOnce(async (op, shouldContinue) => {
+            // Read the 'v1' snapshot first so Poll #1 cannot observe 'v2' directly;
+            // only the queued follow-up poll can discover 'v2'.
+            const snapshot = await originalWithRetries(op, shouldContinue);
             firstPollStarted();
             await new Promise<void>(res => {
               releaseFirstPoll = res;
             });
-            return originalWithRetries(op, shouldContinue);
-          }
-        );
-
-        // Start Poll #1 before writing v2
-        (persistence as any).schedulePoll();
-        await firstPollStartedPromise;
-
-        // While Poll #1 is in flight, write v2 and send a broadcast -> must queue a follow-up poll
-        await _putObject(db, key, 'v2');
-        const channel = new BroadcastChannel(_BROADCAST_CHANNEL_NAME);
-        try {
-          channel.postMessage({ key });
-          await vi.waitFor(() => {
-            expect((persistence as any).pollQueued).toBe(true);
+            return snapshot;
           });
-        } finally {
-          channel.close();
-        }
 
-        releaseFirstPoll();
-        await vi.waitFor(() => {
-          expect(callback).toHaveBeenCalledWith('v2');
-        });
+        try {
+          // Start Poll #1 before writing v2
+          (persistence as any).schedulePoll();
+          await firstPollStartedPromise;
+
+          // While Poll #1 is in flight, write v2 and send a broadcast -> must queue a follow-up poll
+          await _putObject(db, key, 'v2');
+          const channel = new BroadcastChannel(_BROADCAST_CHANNEL_NAME);
+          try {
+            channel.postMessage({ key });
+            await vi.waitFor(() => {
+              expect((persistence as any).pollQueued).toBe(true);
+            });
+          } finally {
+            channel.close();
+          }
+
+          releaseFirstPoll?.();
+          releaseFirstPoll = undefined;
+          await vi.waitFor(() => {
+            expect(callback).toHaveBeenCalledExactlyOnceWith('v2');
+          });
+          expect(withRetriesSpy).toHaveBeenCalledTimes(2);
+          expect((persistence as any).pollQueued).toBe(false);
+        } finally {
+          releaseFirstPoll?.();
+        }
       });
 
       it('should reject _set and _remove on commit-time transaction abort without updating localCache or broadcasting', async () => {
@@ -819,6 +829,58 @@ describe('platform_browser/persistence/indexed_db', () => {
 
         expect(callback).not.toHaveBeenCalled();
         (persistence as any)['pendingWrites'] = 0;
+      });
+
+      it('should skip overlapping polling ticks while a poll is already in flight', async () => {
+        await persistence._set(key, 'v1');
+        callback.mockClear();
+
+        let releaseFirstPoll: (() => void) | undefined;
+        let firstPollStarted!: () => void;
+        const firstPollStartedPromise = new Promise<void>(res => {
+          firstPollStarted = res;
+        });
+        const originalWithRetries = (persistence as any)._withRetries.bind(
+          persistence
+        );
+        const withRetriesSpy = vi
+          .spyOn(persistence as any, '_withRetries')
+          .mockImplementationOnce(async (op, shouldContinue) => {
+            const snapshot = await originalWithRetries(op, shouldContinue);
+            firstPollStarted();
+            await new Promise<void>(res => {
+              releaseFirstPoll = res;
+            });
+            return snapshot;
+          });
+
+        try {
+          // Tick 1 starts Poll #1 and holds it open across multiple interval ticks.
+          vi.advanceTimersByTime(_POLLING_INTERVAL_MS);
+          await firstPollStartedPromise;
+
+          // Subsequent ticks while Poll #1 is in flight must not set pollQueued.
+          vi.advanceTimersByTime(_POLLING_INTERVAL_MS * 2);
+          expect((persistence as any).pollQueued).toBe(false);
+
+          // Write v2 before releasing Poll #1; because no follow-up poll was queued,
+          // completing Poll #1 must not immediately kick off a 0ms-gap Poll #2.
+          await _putObject(db, key, 'v2');
+          releaseFirstPoll?.();
+          releaseFirstPoll = undefined;
+          await waitForScheduledPoll();
+          await Promise.resolve();
+
+          expect(withRetriesSpy).toHaveBeenCalledTimes(1);
+          expect(callback).not.toHaveBeenCalled();
+
+          // The next regular interval tick resumes polling normally and picks up 'v2'.
+          await waitUntilPoll();
+          expect(withRetriesSpy).toHaveBeenCalledTimes(2);
+          expect(callback).toHaveBeenCalledExactlyOnceWith('v2');
+        } finally {
+          releaseFirstPoll?.();
+        }
       });
     });
   });
@@ -1202,6 +1264,8 @@ describe('platform_browser/persistence/indexed_db', () => {
       window.dispatchEvent(new Event('pageshow'));
       expect((persistence as any).isClosing).toBe(false);
       expect((persistence as any).pollTimer).not.toBeNull();
+      await waitForScheduledPoll();
+      expect(callback).not.toHaveBeenCalled();
 
       await _putObject(db, key, 'new-value');
       await waitUntilPoll();
@@ -1319,12 +1383,21 @@ describe('platform_browser/persistence/indexed_db', () => {
 
       // Intercept IDB transaction inside the real _withRetries loop to simulate pagehide
       // closing the DB right as _poll() attempts to read.
+      let txThrew = false;
       const originalTransaction = IDBDatabase.prototype.transaction;
       const txSpy = vi
         .spyOn(IDBDatabase.prototype, 'transaction')
         .mockImplementationOnce(function (this: IDBDatabase, storeNames, mode) {
           window.dispatchEvent(new Event('pagehide'));
-          return originalTransaction.call(this, storeNames, mode);
+          // Synchronously close the connection because onPageHide() closes dbPromise
+          // in a microtask; this forces an InvalidStateError into _withRetries's catch block.
+          this.close();
+          try {
+            return originalTransaction.call(this, storeNames, mode);
+          } catch (e) {
+            txThrew = true;
+            throw e;
+          }
         });
       const openDbSpy = vi.spyOn(persistence as any, '_openDb');
 
@@ -1335,6 +1408,7 @@ describe('platform_browser/persistence/indexed_db', () => {
       }
 
       // _openDb should only have been called once (for the initial attempt), never retried after pagehide
+      expect(txThrew).toBe(true);
       expect(openDbSpy).toHaveBeenCalledTimes(1);
       expect((persistence as any).isClosing).toBe(true);
       expect((persistence as any).dbPromise).toBeNull();

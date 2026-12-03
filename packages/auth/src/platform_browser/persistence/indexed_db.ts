@@ -938,10 +938,11 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   private startPolling(): void {
     this.stopPolling();
 
-    this.pollTimer = setInterval(
-      () => this.schedulePoll(),
-      _POLLING_INTERVAL_MS
-    );
+    this.pollTimer = setInterval(() => {
+      if (!this.activePollPromise) {
+        this.schedulePoll();
+      }
+    }, _POLLING_INTERVAL_MS);
   }
 
   private stopPolling(): void {

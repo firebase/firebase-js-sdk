@@ -294,4 +294,44 @@ describe('core/user/user_impl', () => {
       expect(copy.metadata.toJSON()).toEqual(user.metadata.toJSON());
     });
   });
+
+  describe('_assign', () => {
+    it('syncs internal accessToken with stsTokenManager so subsequent getIdToken does not echo-persist or re-notify', async () => {
+      stsTokenManager.updateFromServerResponse({
+        idToken: 'initial-token',
+        refreshToken: 'initial-refresh-token',
+        expiresIn: '100000'
+      } as IdTokenResponse);
+      const user = new UserImpl({
+        uid: 'uid',
+        auth,
+        stsTokenManager,
+        displayName: 'initial-name'
+      });
+
+      const updatedTokenManager = new StsTokenManager();
+      updatedTokenManager.updateFromServerResponse({
+        idToken: 'updated-token',
+        refreshToken: 'updated-refresh-token',
+        expiresIn: '100000'
+      } as IdTokenResponse);
+      const updatedUser = new UserImpl({
+        uid: 'uid',
+        auth,
+        stsTokenManager: updatedTokenManager,
+        displayName: 'updated-name'
+      });
+
+      const persistSpy = vi.spyOn(auth, '_persistUserIfCurrent');
+      const notifySpy = vi.spyOn(auth, '_notifyListenersIfCurrent');
+
+      user._assign(updatedUser);
+      const token = await user.getIdToken();
+
+      expect(user.displayName).toBe('updated-name');
+      expect(token).toBe('updated-token');
+      expect(persistSpy).not.toHaveBeenCalled();
+      expect(notifySpy).not.toHaveBeenCalled();
+    });
+  });
 });

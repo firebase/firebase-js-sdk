@@ -225,6 +225,9 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       }
 
       const user = await this.assertedPersistence.getCurrentUser();
+      if (this._deleted) {
+        return;
+      }
 
       if (!this.currentUser && !user) {
         // No change, do nothing (was signed out and remained signed out).
@@ -233,8 +236,22 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
 
       // If the same user is to be synchronized.
       if (this.currentUser && user && this.currentUser.uid === user.uid) {
+        const previousAccessToken =
+          this._currentUser.stsTokenManager.accessToken;
         // Data update, simply copy data changes.
         this._currentUser._assign(user);
+        if (
+          this._currentUser.stsTokenManager.accessToken &&
+          !this._currentUser.stsTokenManager.isExpired
+        ) {
+          if (
+            previousAccessToken !==
+            this._currentUser.stsTokenManager.accessToken
+          ) {
+            this.notifyAuthListeners();
+          }
+          return;
+        }
         sameUserToSync = this._currentUser;
         return;
       }
@@ -259,9 +276,9 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       this.notifyAuthListeners();
     });
 
-    if (sameUserToSync) {
-      // Run outside this.queue() because getIdToken() may call _persistUserIfCurrent().
-      // If tokens changed from previous user tokens, this will trigger notifyAuthListeners.
+    if (sameUserToSync && !this._deleted) {
+      // Run outside this.queue() because getIdToken() may call _persistUserIfCurrent()
+      // after refreshing an expired or missing access token from STS.
       await (sameUserToSync as UserInternal).getIdToken();
     }
   }
@@ -477,6 +494,9 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     }
 
     return this.queue(async () => {
+      if (this._deleted) {
+        return;
+      }
       await this.directlySetCurrentUser(
         user as UserInternal | null,
         /* persistBeforeUpdatingState */ true
@@ -752,7 +772,7 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
   }
 
   private notifyAuthListeners(): void {
-    if (!this._isInitialized) {
+    if (!this._isInitialized || this._deleted) {
       return;
     }
 
@@ -841,7 +861,7 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       if (this.currentUser && this.currentUser !== user) {
         this._currentUser._stopProactiveRefresh();
       }
-      if (user && this.isProactiveRefreshEnabled) {
+      if (user && this.isProactiveRefreshEnabled && !this._deleted) {
         user._startProactiveRefresh();
       }
 
@@ -872,6 +892,12 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     }
 
     if (persistBeforeUpdatingState && !skipPersistence) {
+      if (this._deleted) {
+        if (this.currentUser) {
+          this._currentUser._stopProactiveRefresh();
+        }
+        return;
+      }
       updateInMemoryState();
     }
   }

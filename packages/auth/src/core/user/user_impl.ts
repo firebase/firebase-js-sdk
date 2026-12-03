@@ -141,6 +141,7 @@ export class UserImpl implements UserInternal {
     this.providerData = user.providerData.map(userInfo => ({ ...userInfo }));
     this.metadata._copy(user.metadata);
     this.stsTokenManager._assign(user.stsTokenManager);
+    this.accessToken = this.stsTokenManager.accessToken;
   }
 
   _clone(auth: AuthInternal): UserInternal {

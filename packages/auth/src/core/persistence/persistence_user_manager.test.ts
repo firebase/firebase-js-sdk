@@ -73,6 +73,26 @@ describe('core/persistence/persistence_user_manager', () => {
       expect(manager.persistence).toBe(persistence);
     });
 
+    it('swallows rejections from auth._onStorageEvent in storage event listener', async () => {
+      const { persistence, stub } = makePersistence();
+      stub._isAvailable.mockResolvedValue(true);
+      const onStorageEventSpy = vi
+        .spyOn(auth, '_onStorageEvent')
+        .mockRejectedValueOnce(new Error('DB_TIMEOUT'));
+
+      const manager = await PersistenceUserManager.create(auth, [persistence]);
+      const listener = stub._addListener.mock.calls[0][1];
+      listener(null);
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(onStorageEventSpy).toHaveBeenCalledTimes(1);
+      manager.delete();
+      expect(stub._removeListener).toHaveBeenCalledWith(
+        'firebase:authUser:test-api-key:test-app',
+        listener
+      );
+    });
+
     it('chooses the first one with a user', async () => {
       const a = makePersistence();
       const b = makePersistence();
@@ -241,6 +261,29 @@ describe('core/persistence/persistence_user_manager', () => {
       const b = makePersistence(PersistenceType.LOCAL, true);
       const user = testUser(auth, 'uid-stale');
       a.stub._isAvailable.mockResolvedValue(false);
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(user.toJSON());
+      b.stub._get.mockResolvedValue(user.toJSON());
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(out.persistence).toBe(a.persistence);
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
+      expect(b.stub._remove).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
+    });
+
+    it('purges readable non-migratable secondary store when primary times out with an existing user and migrationHierarchy is empty', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.SESSION, false);
+      const user = testUser(auth, 'uid-no-migration-target');
       a.stub._probeAvailability = vi
         .fn()
         .mockResolvedValue({ available: false, timedOut: true });

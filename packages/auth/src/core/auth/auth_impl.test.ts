@@ -87,6 +87,7 @@ describe('core/auth/auth_impl', () => {
   });
 
   afterEach(() => {
+    auth._stopProactiveRefresh();
     vi.restoreAllMocks();
   });
 
@@ -188,8 +189,8 @@ describe('core/auth/auth_impl', () => {
 
     it('preserves previous user, proactive refresh, and listeners when setCurrentUser fails during account switch', async () => {
       auth._startProactiveRefresh();
-      const userA = testUser(auth, 'user-a');
-      const userB = testUser(auth, 'user-b');
+      const userA = testUser(auth, 'user-a', undefined, true);
+      const userB = testUser(auth, 'user-b', undefined, true);
       await auth._updateCurrentUser(userA);
 
       const stopASpy = vi.spyOn(userA, '_stopProactiveRefresh');
@@ -215,9 +216,8 @@ describe('core/auth/auth_impl', () => {
     });
 
     it('does not resurrect replaced or signed-out user if _persistUserIfCurrent races with pending signOut or switch', async () => {
-      auth._startProactiveRefresh();
-      const userA = testUser(auth, 'user-a');
-      const userB = testUser(auth, 'user-b');
+      const userA = testUser(auth, 'user-a', undefined, true);
+      const userB = testUser(auth, 'user-b', undefined, true);
       await auth._updateCurrentUser(userA);
 
       // Gate removeCurrentUser so signOut stays in flight while _persistUserIfCurrent(userA) is called
@@ -737,6 +737,21 @@ describe('core/auth/auth_impl', () => {
           // This should never be called on a storage event.
           expect(beforeStateCallback).not.toHaveBeenCalled();
         });
+
+        it('should reject with tenant-id-mismatch and preserve currentUser if storage user has a different tenant', async () => {
+          const newUser = testUser(auth, 'other-uid', undefined, true);
+          newUser.tenantId = 'other-tenant-id';
+          persistenceStub._get.mockReturnValue(
+            Promise.resolve(newUser.toJSON())
+          );
+
+          const promise = auth._onStorageEvent();
+          await expect(promise).rejects.toThrow('(auth/tenant-id-mismatch)');
+          await expect(promise).rejects.toBeInstanceOf(FirebaseError);
+          expect(auth.currentUser).toBe(user);
+          expect(authStateCallback).not.toHaveBeenCalled();
+          expect(idTokenCallback).not.toHaveBeenCalled();
+        });
       });
 
       describe('does not echo-write back to persistence', () => {
@@ -765,6 +780,63 @@ describe('core/auth/auth_impl', () => {
           expect(authStateCallback).toHaveBeenCalled();
           expect(persistenceStub._remove).not.toHaveBeenCalled();
           expect(persistenceStub._set).not.toHaveBeenCalled();
+        });
+
+        it('syncs same-user non-expired token refresh without calling _set and avoids echo-write on subsequent getIdToken', async () => {
+          persistenceStub._remove.mockClear();
+          persistenceStub._set.mockClear();
+          persistenceStub._remove.mockRejectedValue(new Error('DB_TIMEOUT'));
+          persistenceStub._set.mockRejectedValue(new Error('DB_TIMEOUT'));
+
+          const userObj = user.toJSON();
+          (userObj['stsTokenManager'] as any)['accessToken'] =
+            'refreshed-cross-tab-token';
+          persistenceStub._get.mockReturnValue(Promise.resolve(userObj));
+
+          await auth._onStorageEvent();
+
+          expect(
+            (auth.currentUser as UserInternal)?.stsTokenManager.accessToken
+          ).toBe('refreshed-cross-tab-token');
+          expect(idTokenCallback).toHaveBeenCalledTimes(1);
+          expect(authStateCallback).not.toHaveBeenCalled();
+          expect(persistenceStub._set).not.toHaveBeenCalled();
+          expect(persistenceStub._remove).not.toHaveBeenCalled();
+
+          // Calling getIdToken() inside/after a listener must not echo-write or re-notify
+          const token = await auth.currentUser!.getIdToken();
+          expect(token).toBe('refreshed-cross-tab-token');
+          expect(persistenceStub._set).not.toHaveBeenCalled();
+          expect(idTokenCallback).toHaveBeenCalledTimes(1);
+        });
+
+        it('still refreshes and persists an expired same-user token received from storage', async () => {
+          mockFetch.setUp();
+          try {
+            const { apiKey, tokenApiHost, apiScheme } = auth.config;
+            const endpoint = `${apiScheme}://${tokenApiHost}${Endpoint.TOKEN}?key=${apiKey}`;
+            mockFetch.mock(endpoint, {
+              'access_token': 'sts-refreshed-token',
+              'refresh_token': 'sts-refresh-token',
+              'expires_in': '3600'
+            });
+
+            persistenceStub._set.mockClear();
+            const userObj = user.toJSON();
+            (userObj['stsTokenManager'] as any)['expirationTime'] = 1;
+            persistenceStub._get.mockReturnValue(Promise.resolve(userObj));
+
+            await auth._onStorageEvent();
+
+            expect(
+              (auth.currentUser as UserInternal)?.stsTokenManager.accessToken
+            ).toBe('sts-refreshed-token');
+            expect(persistenceStub._set).toHaveBeenCalledTimes(1);
+            expect(idTokenCallback).toHaveBeenCalledTimes(1);
+            expect(authStateCallback).not.toHaveBeenCalled();
+          } finally {
+            mockFetch.tearDown();
+          }
         });
       });
     });
@@ -810,6 +882,109 @@ describe('core/auth/auth_impl', () => {
       await (auth as AuthImpl)._delete();
       await auth._updateCurrentUser(testUser(auth, 'blah'));
       expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('ignores in-flight _onStorageEvent when deleted while awaiting storage', async () => {
+      auth._startProactiveRefresh();
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      auth.onAuthStateChanged(stateSpy);
+      auth.onIdTokenChanged(tokenSpy);
+      await auth.authStateReady();
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+
+      const incomingUser = testUser(auth, 'incoming-uid', undefined, true);
+      let resolveGet!: (val: unknown) => void;
+      let getStarted!: () => void;
+      const getStartedPromise = new Promise<void>(res => {
+        getStarted = res;
+      });
+      persistenceStub._get.mockImplementationOnce(
+        () =>
+          new Promise(res => {
+            resolveGet = res;
+            getStarted();
+          })
+      );
+
+      const storageEventPromise = auth._onStorageEvent();
+      await getStartedPromise;
+      await (auth as AuthImpl)._delete();
+      resolveGet(incomingUser.toJSON());
+      await storageEventPromise;
+
+      expect(auth.currentUser).toBeNull();
+      expect(stateSpy).not.toHaveBeenCalled();
+      expect(tokenSpy).not.toHaveBeenCalled();
+    });
+
+    it('skips post-queue getIdToken in _onStorageEvent if deleted before queue finishes', async () => {
+      const user = testUser(auth, 'uid', undefined, true);
+      await auth._updateCurrentUser(user);
+      const tokenSpy = vi.fn();
+      auth.onIdTokenChanged(tokenSpy);
+      await auth.authStateReady();
+      tokenSpy.mockClear();
+
+      const expiredObj = user.toJSON();
+      (expiredObj['stsTokenManager'] as any)['expirationTime'] = 1;
+      persistenceStub._get.mockReturnValue(Promise.resolve(expiredObj));
+
+      const getIdTokenSpy = vi.spyOn(user, 'getIdToken');
+      const originalAssign = user._assign.bind(user);
+      vi.spyOn(user, '_assign').mockImplementation(u => {
+        originalAssign(u);
+        void (auth as AuthImpl)._delete();
+      });
+
+      await auth._onStorageEvent();
+
+      expect(getIdTokenSpy).not.toHaveBeenCalled();
+      expect(tokenSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not start proactive refresh or notify listeners if deleted while _updateCurrentUser awaits persistence', async () => {
+      auth._startProactiveRefresh();
+      const userA = testUser(auth, 'user-a', undefined, true);
+      const userB = testUser(auth, 'user-b', undefined, true);
+      await auth._updateCurrentUser(userA);
+
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      auth.onAuthStateChanged(stateSpy);
+      auth.onIdTokenChanged(tokenSpy);
+      await auth.authStateReady();
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+
+      const stopASpy = vi.spyOn(userA, '_stopProactiveRefresh');
+      const startBSpy = vi.spyOn(userB, '_startProactiveRefresh');
+
+      let releaseSet!: () => void;
+      let setStarted!: () => void;
+      const setStartedPromise = new Promise<void>(res => {
+        setStarted = res;
+      });
+      persistenceStub._set.mockImplementationOnce(
+        () =>
+          new Promise<void>(res => {
+            releaseSet = res;
+            setStarted();
+          })
+      );
+
+      const updatePromise = auth._updateCurrentUser(userB);
+      await setStartedPromise;
+      await (auth as AuthImpl)._delete();
+      releaseSet();
+      await updatePromise;
+
+      expect(stopASpy).toHaveBeenCalledTimes(1);
+      expect(startBSpy).not.toHaveBeenCalled();
+      expect(auth.currentUser).toBe(userA);
+      expect(stateSpy).not.toHaveBeenCalled();
+      expect(tokenSpy).not.toHaveBeenCalled();
     });
   });
 
