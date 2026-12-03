@@ -145,12 +145,11 @@ export async function getToken(
   let shouldCallListeners = false;
 
   /**
-   * DEBUG MODE
-   * If debug mode is set, and there is no cached token, fetch a new App
-   * Check token using the debug token, and return it directly.
+   * There are no valid tokens in memory or indexedDB (or forceRefresh was
+   * requested). Request a new token from the exchange endpoint.
    */
-  if (isDebugMode()) {
-    try {
+  try {
+    if (isDebugMode()) {
       const debugToken = await getDebugToken();
       // Avoid making another call to the exchange endpoint if one is in flight.
       let exchangePromise = state.exchangeTokenPromise;
@@ -164,47 +163,21 @@ export async function getToken(
         );
         shouldCallListeners = true;
       }
-      const tokenFromDebugExchange: AppCheckTokenInternal =
-        await exchangePromise;
-      // Write debug token to indexedDB.
-      await writeTokenToStorage(app, tokenFromDebugExchange);
-      // Write debug token to state.
-      state.token = tokenFromDebugExchange;
-      return { token: tokenFromDebugExchange.token };
-    } catch (e) {
-      if (
-        (e as FirebaseError).code === `appCheck/${AppCheckError.THROTTLED}` ||
-        (e as FirebaseError).code ===
-          `appCheck/${AppCheckError.INITIAL_THROTTLE}`
-      ) {
-        // Warn if throttled, but do not treat it as an error.
-        logger.warn((e as FirebaseError).message);
-      } else if (shouldLogErrors) {
-        logger.error(e);
+      token = await exchangePromise;
+    } else {
+      // Avoid making another call to the exchange endpoint if one is in flight.
+      let exchangePromise = state.exchangeTokenPromise;
+      if (!exchangePromise) {
+        // state.provider is populated in initializeAppCheck()
+        // ensureActivated() at the top of this function checks that
+        // initializeAppCheck() has been called.
+        exchangePromise = startExchange(state, signal =>
+          state.provider!.getToken(false, signal)
+        );
+        shouldCallListeners = true;
       }
-      // Return dummy token and error
-      return makeDummyTokenResult(e as FirebaseError);
+      token = await exchangePromise;
     }
-  }
-
-  /**
-   * There are no valid tokens in memory or indexedDB and we are not in
-   * debug mode.
-   * Request a new token from the exchange endpoint.
-   */
-  try {
-    // Avoid making another call to the exchange endpoint if one is in flight.
-    let exchangePromise = state.exchangeTokenPromise;
-    if (!exchangePromise) {
-      // state.provider is populated in initializeAppCheck()
-      // ensureActivated() at the top of this function checks that
-      // initializeAppCheck() has been called.
-      exchangePromise = startExchange(state, signal =>
-        state.provider!.getToken(false, signal)
-      );
-      shouldCallListeners = true;
-    }
-    token = await exchangePromise;
   } catch (e) {
     if (
       (e as FirebaseError).code === `appCheck/${AppCheckError.THROTTLED}` ||
@@ -445,10 +418,16 @@ export function notifyTokenListeners(
         // the supplied error handler. A 3P observer always has an error
         // handler.
         observer.error!(token.error);
+      } else if (
+        observer.type === ListenerType.INTERNAL &&
+        (token.error != null || token.internalError != null)
+      ) {
+        // Internal (2P) listeners only hear about new valid tokens:
+        // - `error` carries a placeholder token, not a credential.
+        // - `internalError` carries the previously valid token they already
+        //   received, and some consumers (e.g. RTDB) do not deduplicate.
+        continue;
       } else {
-        // If the token has no error field, always return the token.
-        // If this is a 2P listener, return the token, whether or not it
-        // has an error field.
         observer.next(token);
       }
     } catch (e) {
