@@ -41,7 +41,6 @@ import {
   getStateReference,
   setInitialState
 } from './state';
-import { RECAPTCHA_INIT_TIMEOUT } from './constants';
 import { initializeAppCheck } from './api';
 import { ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from './providers';
 
@@ -659,7 +658,7 @@ describe('recaptcha', () => {
     );
   });
 
-  describe('two-stage loader and init deadline', () => {
+  describe('two-stage loader and init recovery', () => {
     function installStubGrecaptcha(
       isEnterprise: boolean,
       queued: Array<() => void>
@@ -741,9 +740,8 @@ describe('recaptcha', () => {
       { name: 'V3', init: initializeV3, isEnterprise: false },
       { name: 'Enterprise', init: initializeEnterprise, isEnterprise: true }
     ])(
-      'times out when hop 2 stalls, reloads on retry, and ignores stale ready() callbacks ($name)',
+      'marks initFailed on exchange-deadline abort when hop 2 stalls, reloads on retry, and ignores stale ready() callbacks ($name)',
       async ({ init, isEnterprise }) => {
-        vi.useFakeTimers();
         const queued: Array<() => void> = [];
         const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
         const target = isEnterprise ? fullClient.enterprise : fullClient;
@@ -761,9 +759,15 @@ describe('recaptcha', () => {
               const attempt = appended;
               removeSpies.push(vi.spyOn(node, 'remove'));
               queueMicrotask(() => {
-                // Hop 1 (api.js / enterprise.js) loads and installs only the
-                // { ready } stub; hop 2 only loads on attempt 2.
+                // Hop 1 (api.js / enterprise.js) loads, installs only the
+                // { ready } stub, and injects the gstatic client script; hop 2
+                // only finishes on attempt 2.
                 installStubGrecaptcha(isEnterprise, queued);
+                const secondHop = document.createElement('script');
+                vi.spyOn(secondHop, 'src', 'get').mockReturnValue(
+                  'https://www.gstatic.com/recaptcha/releases/test/recaptcha__en.js'
+                );
+                originalAppendChild(secondHop);
                 node.onload?.(new Event('load'));
                 if (attempt === 2) {
                   queueMicrotask(() => {
@@ -787,23 +791,34 @@ describe('recaptcha', () => {
           () => 'ok',
           (err: { code?: string }) => err.code
         );
+        setInitialState(app, { ...getStateReference(app), activated: true });
 
-        await vi.advanceTimersByTimeAsync(RECAPTCHA_INIT_TIMEOUT - 1);
+        const controller = new AbortController();
+        const firstTokenPromise = getToken(app, controller.signal);
+        // Let hop 1's microtask install the stub and queue ready().
+        await Promise.resolve();
         expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
+        expect(queued.length).toBe(1);
 
-        await vi.advanceTimersByTimeAsync(1);
+        // Simulate startExchange()'s 60 s exchange deadline firing while hop 2
+        // is still stalled.
+        controller.abort();
+        await expect(firstTokenPromise).rejects.toMatchObject({
+          code: 'appCheck/exchange-timeout'
+        });
         expect(await initOutcome).toBe('appCheck/recaptcha-error');
         expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(true);
         expect(removeSpies[0]).toHaveBeenCalledTimes(1);
-        expect(queued.length).toBe(1);
+        expect(
+          document.querySelectorAll(
+            'script[src^="https://www.gstatic.com/recaptcha/"]'
+          ).length
+        ).toBe(0);
 
         // Retry from getToken() must re-inject the loader script despite the
         // existing { ready } stub, and must not render twice when both queued
         // callbacks drain.
-        setInitialState(app, { ...getStateReference(app), activated: true });
-        const tokenPromise = getToken(app);
-        await vi.advanceTimersByTimeAsync(0);
-        expect(await tokenPromise).toBe('fake_recaptcha_token');
+        expect(await getToken(app)).toBe('fake_recaptcha_token');
         expect(appended).toBe(2);
         expect(queued.length).toBe(0);
         expect(renderSpy).toHaveBeenCalledTimes(1);
@@ -815,9 +830,8 @@ describe('recaptcha', () => {
       { name: 'V3', init: initializeV3, isEnterprise: false },
       { name: 'Enterprise', init: initializeEnterprise, isEnterprise: true }
     ])(
-      'reloads on retry when a pre-existing host-page stub fails hop 2 ($name)',
+      'reloads on retry when a pre-existing host-page stub stalls and the exchange deadline aborts ($name)',
       async ({ init, isEnterprise }) => {
-        vi.useFakeTimers();
         const queued: Array<() => void> = [];
         // Simulate a host-page <script> that ran api.js / enterprise.js before
         // App Check initialized, leaving only the { ready } stub.
@@ -862,21 +876,24 @@ describe('recaptcha', () => {
         // No duplicate script is injected on the initial attempt.
         expect(appended).toBe(0);
 
-        await vi.advanceTimersByTimeAsync(RECAPTCHA_INIT_TIMEOUT);
+        setInitialState(app, { ...getStateReference(app), activated: true });
+        const controller = new AbortController();
+        const firstTokenPromise = getToken(app, controller.signal);
+
+        controller.abort();
+        await expect(firstTokenPromise).rejects.toMatchObject({
+          code: 'appCheck/exchange-timeout'
+        });
         expect(await initOutcome).toBe('appCheck/recaptcha-error');
         expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(true);
 
-        setInitialState(app, { ...getStateReference(app), activated: true });
-        const tokenPromise = getToken(app);
-        await vi.advanceTimersByTimeAsync(0);
-        expect(await tokenPromise).toBe('fake_recaptcha_token');
+        expect(await getToken(app)).toBe('fake_recaptcha_token');
         expect(appended).toBe(1);
         expect(renderSpy).toHaveBeenCalledTimes(1);
       }
     );
 
-    it('reuses a slow hop-2 client that arrives after timeout without reloading', async () => {
-      vi.useFakeTimers();
+    it('reuses a slow hop-2 client that arrives after an exchange-deadline abort without reloading', async () => {
       const queued: Array<() => void> = [];
       const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
       const renderSpy = vi.spyOn(fullClient, 'render');
@@ -901,10 +918,18 @@ describe('recaptcha', () => {
         () => 'ok',
         (err: { code?: string }) => err.code
       );
-      await vi.advanceTimersByTimeAsync(RECAPTCHA_INIT_TIMEOUT);
+      setInitialState(app, { ...getStateReference(app), activated: true });
+      const controller = new AbortController();
+      const firstTokenPromise = getToken(app, controller.signal);
+      await Promise.resolve();
+
+      controller.abort();
+      await expect(firstTokenPromise).rejects.toMatchObject({
+        code: 'appCheck/exchange-timeout'
+      });
       expect(await initOutcome).toBe('appCheck/recaptcha-error');
 
-      // Slow hop 2 finally lands before the next getToken() call. The timed-out
+      // Slow hop 2 finally lands before the next getToken() call. The failed
       // attempt's callback must be a no-op so render() isn't called early.
       installFullClientFromStub(
         false,
@@ -914,14 +939,13 @@ describe('recaptcha', () => {
       );
       expect(renderSpy).not.toHaveBeenCalled();
 
-      setInitialState(app, { ...getStateReference(app), activated: true });
       const token = await getToken(app);
       expect(token).toBe('fake_recaptcha_token');
       expect(appended).toBe(1);
       expect(renderSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('succeeds on a slow but healthy first hop-2 load (25 s)', async () => {
+    it('succeeds on a slow but healthy first hop-2 load (50 s)', async () => {
       vi.useFakeTimers();
       const queued: Array<() => void> = [];
       const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
@@ -944,7 +968,7 @@ describe('recaptcha', () => {
                 fullClient,
                 /* mutateInPlace= */ true
               );
-            }, 25 * 1000);
+            }, 50 * 1000);
             return node;
           }
           return originalAppendChild(node);
@@ -955,7 +979,7 @@ describe('recaptcha', () => {
       setInitialState(app, { ...getStateReference(app), activated: true });
       const tokenPromise = getToken(app);
 
-      await vi.advanceTimersByTimeAsync(25 * 1000);
+      await vi.advanceTimersByTimeAsync(50 * 1000);
       expect(await tokenPromise).toBe('fake_recaptcha_token');
       expect(appended).toBe(1);
       expect(renderSpy).toHaveBeenCalledTimes(1);
@@ -1000,7 +1024,8 @@ describe('recaptcha', () => {
         }
       );
 
-      // Rejects immediately on hop-2 error without waiting for RECAPTCHA_INIT_TIMEOUT.
+      // Rejects immediately on hop-2 error without waiting for the 60 s
+      // exchange deadline.
       await expect(initializeV3(app, FAKE_SITE_KEY)).rejects.toMatchObject({
         code: 'appCheck/recaptcha-error'
       });
@@ -1016,30 +1041,78 @@ describe('recaptcha', () => {
       expect(appended).toBe(2);
     });
 
-    it('releases an aborted getToken() call while initialized is still pending without failing other callers', async () => {
+    it('releases concurrent callers without a signal when an exchange-deadline abort fails pending init', async () => {
       const queued: Array<() => void> = [];
       installStubGrecaptcha(false, queued);
       const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+      const renderSpy = vi.spyOn(fullClient, 'render');
       setInitialState(app, { ...getStateReference(app), activated: true });
       void initializeV3(app, FAKE_SITE_KEY);
 
       const controller = new AbortController();
       const timedOutCaller = getToken(app, controller.signal);
-      const healthyCaller = getToken(app);
+      // Simulates a concurrent getLimitedUseToken() call, which passes no signal.
+      const noSignalCaller = getToken(app);
 
       controller.abort();
       await expect(timedOutCaller).rejects.toMatchObject({
         code: 'appCheck/exchange-timeout'
       });
-      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
+      await expect(noSignalCaller).rejects.toMatchObject({
+        code: 'appCheck/recaptcha-error'
+      });
+      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(true);
 
+      // If hop 2 later lands, the stale callback is ignored and the next call
+      // reuses the loaded client cleanly.
       installFullClientFromStub(
         false,
         queued,
         fullClient,
         /* mutateInPlace= */ true
       );
-      expect(await healthyCaller).toBe('fake_recaptcha_token');
+      expect(renderSpy).not.toHaveBeenCalled();
+      expect(await getToken(app)).toBe('fake_recaptcha_token');
+      expect(renderSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not mark initFailed for an already-aborted signal or an abort after init completes', async () => {
+      const queued: Array<() => void> = [];
+      installStubGrecaptcha(false, queued);
+      const fullClient = getFakeGreCAPTCHA() as GreCAPTCHATopLevel;
+      setInitialState(app, { ...getStateReference(app), activated: true });
+      const initPromise = initializeV3(app, FAKE_SITE_KEY);
+
+      const alreadyAborted = new AbortController();
+      alreadyAborted.abort();
+      await expect(getToken(app, alreadyAborted.signal)).rejects.toMatchObject({
+        code: 'appCheck/exchange-timeout'
+      });
+      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
+
+      // Finish initialization, then abort while awaiting execute's ready().
+      installFullClientFromStub(
+        false,
+        queued,
+        fullClient,
+        /* mutateInPlace= */ true
+      );
+      await initPromise;
+      const heldReady: Array<() => void> = [];
+      vi.spyOn(self.grecaptcha!, 'ready').mockImplementation(cb => {
+        heldReady.push(cb);
+      });
+
+      const postInitController = new AbortController();
+      const tokenPromise = getToken(app, postInitController.signal);
+      await Promise.resolve();
+      postInitController.abort();
+      heldReady.splice(0).forEach(cb => cb());
+
+      await expect(tokenPromise).rejects.toMatchObject({
+        code: 'appCheck/exchange-timeout'
+      });
+      expect(getStateReference(app).reCAPTCHAState?.initFailed).toBe(false);
     });
 
     it('getRecaptcha(false) ignores an enterprise-only stub object on self.grecaptcha', () => {

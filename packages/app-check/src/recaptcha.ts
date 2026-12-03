@@ -19,7 +19,6 @@ import { FirebaseApp, _setTrustedScriptSrc } from '@firebase/app';
 import { getStateReference } from './state';
 import { Deferred } from '@firebase/util';
 import { AppCheckError, ERROR_FACTORY } from './errors';
-import { RECAPTCHA_INIT_TIMEOUT } from './constants';
 import {
   getRecaptcha,
   isRecaptchaClientLoaded,
@@ -32,6 +31,11 @@ export const RECAPTCHA_URL = 'https://www.google.com/recaptcha/api.js';
 export const RECAPTCHA_ENTERPRISE_URL =
   'https://www.google.com/recaptcha/enterprise.js';
 const RECAPTCHA_CLIENT_SCRIPT_ORIGIN = 'https://www.gstatic.com/recaptcha/';
+
+// Maps an in-flight initialization Deferred to its fail/cleanup callback so an
+// exchange-deadline abort in getToken() can mark initFailed and clean up
+// stalled script tags without adding a separate init timer.
+const INIT_FAIL_HANDLERS = new WeakMap<Deferred<GreCAPTCHA>, () => void>();
 
 export function initializeV3(
   app: FirebaseApp,
@@ -54,8 +58,8 @@ function initialize(
   isRetry: boolean = false
 ): Promise<GreCAPTCHA> {
   const initialized = new Deferred<GreCAPTCHA>();
-  // Attach a no-op handler so an ignored background init failure (e.g. from
-  // RECAPTCHA_INIT_TIMEOUT) does not trigger an unhandled rejection.
+  // Attach a no-op handler so an ignored background init failure does not
+  // trigger an unhandled rejection.
   void initialized.promise.catch(() => {});
 
   const state = getStateReference(app);
@@ -68,18 +72,12 @@ function initialize(
     initFailed: false
   };
 
-  let settled = false;
-  let initTimer: ReturnType<typeof setTimeout> | undefined;
   let apiScript: HTMLScriptElement | undefined;
   let clientScript: HTMLScriptElement | undefined;
   let onClientScriptError: (() => void) | undefined;
 
   const cleanup = (): void => {
-    settled = true;
-    if (initTimer !== undefined) {
-      clearTimeout(initTimer);
-      initTimer = undefined;
-    }
+    INIT_FAIL_HANDLERS.delete(initialized);
     if (clientScript && onClientScriptError) {
       clientScript.removeEventListener('error', onClientScriptError);
       onClientScriptError = undefined;
@@ -98,6 +96,8 @@ function initialize(
     clientScript = undefined;
     failInitialization(app, initialized);
   };
+
+  INIT_FAIL_HANDLERS.set(initialized, () => fail(true));
 
   const divId = makeDiv(app);
 
@@ -131,8 +131,9 @@ function initialize(
         }
         if (!isRecaptchaClientLoaded(loadedGrecaptcha)) {
           // api.js / enterprise.js only installs a { ready } stub and injects
-          // the real client script from gstatic.com; fail fast if that second
-          // script errors instead of waiting for RECAPTCHA_INIT_TIMEOUT.
+          // the real client script from gstatic.com; fail immediately if that
+          // second script errors instead of waiting for the 60 s exchange
+          // deadline.
           clientScript = Array.from(document.scripts).find(
             script =>
               !scriptsBefore.has(script) &&
@@ -155,7 +156,8 @@ function initialize(
           loadedGrecaptcha,
           divId,
           initialized,
-          cleanup
+          cleanup,
+          () => fail(true)
         );
       },
       () => {
@@ -170,12 +172,9 @@ function initialize(
       grecaptcha!,
       divId,
       initialized,
-      cleanup
+      cleanup,
+      () => fail(true)
     );
-  }
-
-  if (!settled) {
-    initTimer = setTimeout(() => fail(true), RECAPTCHA_INIT_TIMEOUT);
   }
 
   return initialized.promise;
@@ -203,37 +202,39 @@ function queueWidgetRender(
   grecaptcha: GreCAPTCHA,
   container: string,
   initialized: Deferred<GreCAPTCHA>,
-  onSettled: () => void
+  onSettled: () => void,
+  onFail: () => void
 ): void {
   grecaptcha.ready(() => {
-    // Ignore stale ready() callbacks from an attempt that already timed out or
+    // Ignore stale ready() callbacks from an attempt that already failed or
     // was superseded by a retry so we don't render twice into the same div.
     const currentState = getStateReference(app).reCAPTCHAState;
     if (currentState?.initialized !== initialized || currentState.initFailed) {
       return;
     }
-    onSettled();
     const activeGrecaptcha = isRecaptchaClientLoaded(grecaptcha)
       ? grecaptcha
       : (getRecaptcha(isEnterprise) ?? grecaptcha);
     if (!isRecaptchaClientLoaded(activeGrecaptcha)) {
-      failInitialization(app, initialized);
+      onFail();
       return;
     }
     try {
       // Invisible widgets allow us to set a different siteKey for each widget,
       // so we use them to support multiple apps
       renderInvisibleWidget(app, siteKey, activeGrecaptcha, container);
+      onSettled();
       initialized.resolve(activeGrecaptcha);
     } catch (_e) {
-      failInitialization(app, initialized);
+      onFail();
     }
   });
 }
 
 function awaitWithSignal<T>(
   promise: Promise<T>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onAbortCallback?: () => void
 ): Promise<T> {
   if (!signal) {
     return promise;
@@ -244,6 +245,7 @@ function awaitWithSignal<T>(
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => {
       reject(exchangeTimeoutError());
+      onAbortCallback?.();
     };
     signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
@@ -274,6 +276,12 @@ function makeDiv(app: FirebaseApp): string {
   return divId;
 }
 
+/**
+ * Obtains a reCAPTCHA attestation token. `signal` is the exchange-deadline
+ * signal from `startExchange()` (not a per-caller abort signal); if it aborts
+ * while initialization is still pending, initialization is marked failed so a
+ * later call reloads the script.
+ */
 export async function getToken(
   app: FirebaseApp,
   signal?: AbortSignal
@@ -295,10 +303,10 @@ export async function getToken(
     });
     reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
   }
-  const recaptcha = await awaitWithSignal(
-    reCAPTCHAState.initialized.promise,
-    signal
-  );
+  const initialized = reCAPTCHAState.initialized;
+  const recaptcha = await awaitWithSignal(initialized.promise, signal, () => {
+    INIT_FAIL_HANDLERS.get(initialized)?.();
+  });
   throwIfGivenUp(signal);
 
   const stateBefore = getStateReference(app).reCAPTCHAState!;
