@@ -273,7 +273,7 @@ Embedded relation syntax and `.returns()` shapes: many-to-one (FK on parent, suc
 
 `jsonb` operators (`->` vs. `->>`<!-- -->): single-arrow `'level:metadata->level'` extracts a typed JSON value (`number | boolean | object | null`<!-- -->) for numeric/boolean comparisons and numeric sorting; double-arrow `'track:metadata->>track'` extracts plain `text` (`string | null`<!-- -->) for string equality (`.eq()`<!-- -->) and pattern matching (`.ilike()`<!-- -->).
 
-Error handling: resolves to [OperationFailure](./sql.operationfailure.md#operationfailure_interface) (`{ success: false, error: FirebaseSqlError }`<!-- -->) on invalid column names (`'42703'`<!-- -->), ambiguous foreign-key embeddings (`'PGRST201'`<!-- -->—disambiguate using `alias:table!fkey_name(...)` from `error.hint`<!-- -->), out-of-bounds `.range()` offsets (`'PGRST103'`<!-- -->, HTTP `416`<!-- -->), missing table privileges (`'42501'`<!-- -->; note that PostgreSQL Row-Level Security `USING` policies never raise errors on reads—they silently omit unauthorized rows and return `200`<!-- -->), or gateway auth failures (`Code.UNAUTHORIZED`<!-- -->). Chain [Builder.throwOnError()](./sql.builder.md#builderthrowonerror) to reject instead.
+Error handling: resolves to [OperationFailure](./sql.operationfailure.md#operationfailure_interface) (`{ success: false, error: FirebaseSqlError }`<!-- -->) on invalid column names (`'42703'`<!-- -->), ambiguous foreign-key embeddings (`'PGRST201'`<!-- -->—disambiguate using `alias:table!fkey_name(...)` from `error.hint`<!-- -->), out-of-bounds `.range()` offsets (`'PGRST103'`<!-- -->, HTTP `416`<!-- -->), missing table privileges (`'42501'`<!-- -->; note that PostgreSQL Row-Level Security `USING` policies never raise errors on reads—they silently omit unauthorized rows and return `200`<!-- -->), or gateway auth failures (`Code.UNAUTHENTICATED` / `Code.PERMISSION_DENIED`<!-- -->). Chain [Builder.throwOnError()](./sql.builder.md#builderthrowonerror) to reject instead.
 
 <b>Signature:</b>
 
@@ -467,27 +467,6 @@ if (!archiveRes.success) {
   console.error('Archive failed:', archiveRes.error.message);
 } else {
   console.log(`Archived ${archiveRes.count} events.`);
-}
-
-```
-
-### Example 3
-
-Request a rolled-back preview of an update (only if the server permits `Prefer: tx=rollback`<!-- -->):
-
-```ts
-// WARNING: If the backend's PostgREST db-tx-end setting does not allow overrides,
-// PostgREST ignores Prefer: tx=rollback and this UPDATE COMMITS while still returning 2xx.
-const previewRes = await sql
-  .from('events')
-  .update({ ticket_price: 79.0 })
-  .eq('code', 'FIREBASE-SUMMIT-2026')
-  .select('id, code, ticket_price')
-  .rollback()
-  .returns<Array<{ id: string; code: string; ticket_price: number }>>();
-
-if (!previewRes.success) {
-  console.error('Preview failed:', previewRes.error.message);
 }
 
 ```
