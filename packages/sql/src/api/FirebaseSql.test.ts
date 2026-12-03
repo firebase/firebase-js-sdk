@@ -616,7 +616,7 @@ describe('FirebaseSql', () => {
       );
     });
 
-    it('throws plain Error on blank from() without transitioning mutable state, registering token listeners, or locking headers', async () => {
+    it('throws FirebaseSqlError(INVALID_ARGUMENT) on blank from() without transitioning mutable state, registering token listeners, or locking headers', async () => {
       const app = initializeApp({ projectId: 'proj-1' });
       const sql = FirebaseSql.getSql(app, defaultServiceConfig);
 
@@ -636,8 +636,13 @@ describe('FirebaseSql', () => {
         } catch (err) {
           caughtErr = err;
         }
-        expect(caughtErr).toBeInstanceOf(Error);
-        expect(caughtErr).not.toBeInstanceOf(FirebaseSqlError);
+        expect(caughtErr).toBeInstanceOf(FirebaseSqlError);
+        expect((caughtErr as FirebaseSqlError).code).toBe(
+          Code.INVALID_ARGUMENT
+        );
+        expect((caughtErr as FirebaseSqlError).category).toBe(
+          FirebaseSqlErrorCategory.SQL_CLIENT
+        );
         expect((caughtErr as Error).message).toBe(
           'Invalid relation name: relation must be a non-empty string.'
         );
@@ -1612,7 +1617,7 @@ describe('FirebaseSql end-to-end operations', () => {
       );
     });
 
-    it('propagates synchronous plain Error unwrapped on from("") and .csv().stripNulls()', () => {
+    it('throws FirebaseSqlError(INVALID_ARGUMENT) on from("") and propagates synchronous plain Error on .csv().stripNulls()', () => {
       const app = initializeApp({ projectId: 'proj-1' });
       const sql = FirebaseSql.getSql(app, defaultServiceConfig);
 
@@ -1622,8 +1627,13 @@ describe('FirebaseSql end-to-end operations', () => {
       } catch (err) {
         emptyFromErr = err;
       }
-      expect(emptyFromErr).toBeInstanceOf(Error);
-      expect(emptyFromErr).not.toBeInstanceOf(FirebaseSqlError);
+      expect(emptyFromErr).toBeInstanceOf(FirebaseSqlError);
+      expect((emptyFromErr as FirebaseSqlError).code).toBe(
+        Code.INVALID_ARGUMENT
+      );
+      expect((emptyFromErr as FirebaseSqlError).category).toBe(
+        FirebaseSqlErrorCategory.SQL_CLIENT
+      );
 
       let csvStripErr: unknown;
       try {

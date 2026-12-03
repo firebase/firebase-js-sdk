@@ -489,8 +489,10 @@ export class FirebaseSql {
 
   private _encodeTableName(table: string): string {
     if (!table || typeof table !== 'string' || table.trim() === '') {
-      throw new Error(
-        'Invalid relation name: relation must be a non-empty string.'
+      throw new FirebaseSqlError(
+        Code.INVALID_ARGUMENT,
+        'Invalid relation name: relation must be a non-empty string.',
+        FirebaseSqlErrorCategory.SQL_CLIENT
       );
     }
     return this._encodePathSegment(table);
@@ -535,10 +537,8 @@ export class FirebaseSql {
    * Thrown synchronously when called after {@link terminate} or `deleteApp()` (evaluated before
    * argument validation). Obtain a fresh client via {@link (getSql:1) | getSql()}.
    * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
-   * Thrown synchronously when `table` is `'.'` or `'..'`. Pass a valid PostgreSQL relation identifier.
-   * @throws `Error`
-   * Thrown synchronously when `table` is empty (`''`) or whitespace-only. Provide a non-blank table
-   * or view name.
+   * Thrown synchronously when `table` is empty (`''`), whitespace-only, `'.'`, or `'..'`. Pass a
+   * non-blank, valid PostgreSQL relation identifier.
    *
    * @example
    * Reuse a table `QueryBuilder` across concurrent `Promise.all` reads:
