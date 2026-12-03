@@ -345,7 +345,7 @@ export class FirebaseSql {
    * Thrown synchronously if `headers` is a malformed `HeadersInit` or contains invalid HTTP header
    * names or values rejected by the Fetch `Headers` constructor (for example, spaces in header
    * names, CR/LF, or non-Latin-1 characters). Evaluated before lifecycle state checks.
-   * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
+   * @throws {@link FirebaseSqlError} (`reserved-header`, category `'sql-client'`)
    * Thrown synchronously if any header name (trimmed, case-insensitive) matches a protected auth,
    * impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed header
    * (`Authorization`, `X-Firebase-Auth-Impersonate`, `x-firebase-auth-token`,

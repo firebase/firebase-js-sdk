@@ -1639,16 +1639,16 @@ const cityEvents = await sql
     id: 'builder-setheader-and-guard',
     category: 'Builder & Errors',
     title: '32. setHeader() Correlation ID & Protected Header Rejection',
-    apiSymbols: ['Builder.setHeader', 'Code.INVALID_ARGUMENT'],
+    apiSymbols: ['Builder.setHeader', 'Code.RESERVED_HEADER'],
     description:
-      'Attaches a custom per-request header and verifies that setting protected Firebase headers throws Code.INVALID_ARGUMENT synchronously.',
+      'Attaches a custom per-request header and verifies that setting protected Firebase headers throws Code.RESERVED_HEADER synchronously.',
     code: `const res = await sql
   .from('events')
   .select('id, code')
   .limit(1)
   .setHeader('x-correlation-id', 'docs-runner-trace-01');
 
-// Attempting .setHeader('Authorization', 'Bearer ...') throws FirebaseSqlError (invalid-argument)`,
+// Attempting .setHeader('Authorization', 'Bearer ...') throws FirebaseSqlError (reserved-header)`,
     run: async () => {
       const sql = getActiveSql();
       const res = await sql
@@ -1670,7 +1670,7 @@ const cityEvents = await sql
         }
       }
       return {
-        passed: res.data.length === 1 && blockedCode === Code.INVALID_ARGUMENT,
+        passed: res.data.length === 1 && blockedCode === Code.RESERVED_HEADER,
         status: res.status,
         summary: `Custom header succeeded; protected header rejected with ${blockedCode}`,
         payload: { data: res.data, protectedHeaderBlockedWith: blockedCode }

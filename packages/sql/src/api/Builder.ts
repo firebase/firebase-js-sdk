@@ -646,7 +646,7 @@ export interface Builder<
    * @param value - Valid HTTP header ByteString value (Latin-1 characters with no CR or LF).
    * @returns This builder for continued chaining.
    *
-   * @throws {@link FirebaseSqlError} synchronously with `code: 'invalid-argument'` ({@link (Code:variable) | Code.INVALID_ARGUMENT}) and `category: 'sql-client'` if `name` is a protected Firebase, `Authorization`, or PostgREST header.
+   * @throws {@link FirebaseSqlError} synchronously with `code: 'reserved-header'` ({@link (Code:variable) | Code.RESERVED_HEADER}) and `category: 'sql-client'` if `name` is a protected Firebase, `Authorization`, or PostgREST header.
    * @throws `TypeError` synchronously if `name` or `value` is rejected by `Headers.set(name, value)` (for example, spaces in `name`, CR/LF, or non-Latin-1 characters).
    *
    * @example

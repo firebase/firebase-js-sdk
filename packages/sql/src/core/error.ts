@@ -46,6 +46,7 @@ export type FirebaseSqlErrorCode =
   | 'terminated'
   | 'not-supported'
   | 'invalid-argument'
+  | 'reserved-header'
   | 'unauthorized';
 
 /**
@@ -70,10 +71,12 @@ export type Code = FirebaseSqlErrorCode;
  * Compare against `error.code` when handling `'sql-client'` and `'sql-platform'` errors.
  *
  * `Code.INVALID_ARGUMENT` (`'invalid-argument'`): missing `projectId`, `serviceId`, or `location`
- * (in {@link (getSql:1) | getSql()}), invalid `port`, dot-segment resource name (`'.'` or `'..'`,
- * in {@link FirebaseSql.from} or {@link FirebaseSql.rpc}), disallowed HTTP header (in
- * {@link FirebaseSql.setHeaders} or {@link Builder.setHeader}), or HTTP 400 non-PostgREST gateway
- * rejection.
+ * (in {@link (getSql:1) | getSql()}), invalid `port`, blank or dot-segment resource name (`''`,
+ * `'.'`, or `'..'`, in {@link FirebaseSql.from} or {@link FirebaseSql.rpc}), or HTTP 400
+ * non-PostgREST gateway rejection.
+ *
+ * `Code.RESERVED_HEADER` (`'reserved-header'`): disallowed/protected HTTP header passed to
+ * {@link FirebaseSql.setHeaders} or {@link Builder.setHeader}.
  *
  * `Code.TERMINATED` (`'terminated'`): client method ({@link FirebaseSql.setHeaders},
  * {@link FirebaseSql.from}, {@link FirebaseSql.rpc}) or builder operation called or settled after
@@ -116,6 +119,7 @@ export const Code = Object.freeze({
   TERMINATED: 'terminated' as const satisfies FirebaseSqlErrorCode,
   NOT_SUPPORTED: 'not-supported' as const satisfies FirebaseSqlErrorCode,
   INVALID_ARGUMENT: 'invalid-argument' as const satisfies FirebaseSqlErrorCode,
+  RESERVED_HEADER: 'reserved-header' as const satisfies FirebaseSqlErrorCode,
   UNAUTHORIZED: 'unauthorized' as const satisfies FirebaseSqlErrorCode
 });
 

@@ -708,7 +708,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       }
       expect(disallowedErr).toBeInstanceOf(FirebaseSqlError);
       expect((disallowedErr as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
+        Code.RESERVED_HEADER
       );
       expect((disallowedErr as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
@@ -727,7 +727,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
         }
         expect(paddedErr).toBeInstanceOf(FirebaseSqlError);
         expect((paddedErr as FirebaseSqlError).code).toBe(
-          Code.INVALID_ARGUMENT
+          Code.RESERVED_HEADER
         );
         expect((paddedErr as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
@@ -767,7 +767,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(disallowedToStringCalls).toBe(1);
       expect(statefulDisallowedErr).toBeInstanceOf(FirebaseSqlError);
       expect((statefulDisallowedErr as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
+        Code.RESERVED_HEADER
       );
       expect((statefulDisallowedErr as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT

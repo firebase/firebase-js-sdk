@@ -482,7 +482,7 @@ describe('FirebaseSql', () => {
         }
         expect(errHeaders).toBeInstanceOf(FirebaseSqlError);
         expect((errHeaders as FirebaseSqlError).code).toBe(
-          Code.INVALID_ARGUMENT
+          Code.RESERVED_HEADER
         );
         expect((errHeaders as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
@@ -496,7 +496,7 @@ describe('FirebaseSql', () => {
         }
         expect(errTuples).toBeInstanceOf(FirebaseSqlError);
         expect((errTuples as FirebaseSqlError).code).toBe(
-          Code.INVALID_ARGUMENT
+          Code.RESERVED_HEADER
         );
         expect((errTuples as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
@@ -576,7 +576,7 @@ describe('FirebaseSql', () => {
       expect(wireHeaders['x-allowed']).toBe('safe-value');
 
       // When client is immutable, invalid HTTP header syntax still throws TypeError
-      // and disallowed headers still throw INVALID_ARGUMENT before ALREADY_INITIALIZED.
+      // and disallowed headers still throw RESERVED_HEADER before ALREADY_INITIALIZED.
       expect(sql.isMutable).toBe(false);
       expect(() => sql.setHeaders({ 'Invalid Header': 'val' })).toThrow(
         TypeError
@@ -589,14 +589,14 @@ describe('FirebaseSql', () => {
       }
       expect(immutableDisallowedErr).toBeInstanceOf(FirebaseSqlError);
       expect((immutableDisallowedErr as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
+        Code.RESERVED_HEADER
       );
       expect((immutableDisallowedErr as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
 
       // When client is terminated, invalid HTTP header syntax still throws TypeError
-      // and disallowed headers still throw INVALID_ARGUMENT before TERMINATED.
+      // and disallowed headers still throw RESERVED_HEADER before TERMINATED.
       await FirebaseSql.terminate(sql);
       expect(() => sql.setHeaders({ 'Invalid Header': 'val' })).toThrow(
         TypeError
@@ -609,7 +609,7 @@ describe('FirebaseSql', () => {
       }
       expect(terminatedDisallowedErr).toBeInstanceOf(FirebaseSqlError);
       expect((terminatedDisallowedErr as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
+        Code.RESERVED_HEADER
       );
       expect((terminatedDisallowedErr as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
@@ -1449,7 +1449,7 @@ describe('FirebaseSql end-to-end operations', () => {
         expect(mutableSql.isMutable).toBe(true);
         expect(setHeadersErr).toBeInstanceOf(FirebaseSqlError);
         expect((setHeadersErr as FirebaseSqlError).code).toBe(
-          Code.INVALID_ARGUMENT
+          Code.RESERVED_HEADER
         );
         expect((setHeadersErr as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
@@ -1463,7 +1463,7 @@ describe('FirebaseSql end-to-end operations', () => {
         }
         expect(setHeaderErr).toBeInstanceOf(FirebaseSqlError);
         expect((setHeaderErr as FirebaseSqlError).code).toBe(
-          Code.INVALID_ARGUMENT
+          Code.RESERVED_HEADER
         );
         expect((setHeaderErr as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
