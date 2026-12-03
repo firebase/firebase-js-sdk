@@ -19,7 +19,8 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   CompositePropagator,
   W3CTraceContextPropagator,
-  ExportResult
+  ExportResult,
+  ExportResultCode
 } from '@opentelemetry/core';
 import {
   context,
@@ -55,12 +56,18 @@ import {
 } from '@opentelemetry/otlp-transformer';
 import { FetchTransport } from '../fetch-transport';
 import {
-  DEFAULT_TELEMETRY_REGION,
+  DEFAULT_REGION,
   GCP_FIREBASE_DOMAIN,
   RESOURCE_ATTRIBUTE_KEYS
 } from '../constants';
 import { CrashlyticsOptions } from '../public-types';
-import { getTelemetryEndpointUrl } from '../helpers';
+import {
+  getClientConfigUrl,
+  getOtlpExportEndpointUrl,
+  isClientConfigUrl,
+  isOtlpExportUrl
+} from '../helpers';
+import type { SessionSampler } from '../sampling/session-sampler';
 
 let unregisterInstrumentations: (() => void) | undefined;
 
@@ -84,15 +91,16 @@ export function createTracingProvider(
   crashlyticsOptions: CrashlyticsOptions,
   attributesStore: AttributesStore,
   telemetryStore: TelemetryStore,
-  dynamicHeaderProviders: DynamicHeaderProvider[] = []
+  dynamicHeaderProviders: DynamicHeaderProvider[] = [],
+  sessionSampler?: SessionSampler
 ): TracingProviderResult {
   if (typeof window === 'undefined') {
     return { tracingProvider: trace.getTracerProvider() };
   }
-  const endpointUrl = getTelemetryEndpointUrl(crashlyticsOptions);
+  const endpointUrl = getOtlpExportEndpointUrl(crashlyticsOptions);
 
   const { projectId, appId, apiKey } = app.options;
-  const region = crashlyticsOptions.region || DEFAULT_TELEMETRY_REGION;
+  const region = crashlyticsOptions.region || DEFAULT_REGION;
 
   const resourceAttributes: Record<string, string> = {
     [GCP_FIREBASE_DOMAIN]: window.location.hostname
@@ -103,7 +111,7 @@ export function createTracingProvider(
   if (appId) {
     resourceAttributes[RESOURCE_ATTRIBUTE_KEYS.GCP_FIREBASE_APP_ID] = appId;
   }
-  if (region !== DEFAULT_TELEMETRY_REGION) {
+  if (region !== DEFAULT_REGION) {
     resourceAttributes[RESOURCE_ATTRIBUTE_KEYS.CLOUD_REGION] = region;
   }
   const resource = resourceFromAttributes(resourceAttributes);
@@ -118,7 +126,8 @@ export function createTracingProvider(
       }
     },
     dynamicHeaderProviders,
-    attributesStore
+    attributesStore,
+    sessionSampler
   );
 
   const onErrorSpanProcessor = new OnErrorSpanProcessor(
@@ -150,13 +159,19 @@ export function createTracingProvider(
      `?` -> makes the `s` optional so https://api.example.com/traceversion=1 will be ignored too
      Anchor with `^` so only requests actually targeting the endpoint are ignored.
   */
-  const cleanedRegexEndpointUrl = `^${endpointUrl.replace(
-    /[.*+?^${}()|[\]\\]/g,
-    '\\$&'
-  )}`;
+  const escapeRegExp = (value: string): string =>
+    value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const cleanedRegexEndpointUrl = `^${escapeRegExp(endpointUrl)}`;
+  // Also ignore the SDK's own GetClientConfig request, so the config fetch never produces a span.
+  const clientConfigUrl = getClientConfigUrl(app.options, crashlyticsOptions);
 
   const networkInstrumentationConfig = {
-    ignoreUrls: [new RegExp(cleanedRegexEndpointUrl)]
+    ignoreUrls: [
+      new RegExp(cleanedRegexEndpointUrl),
+      ...(clientConfigUrl
+        ? [new RegExp(`^${escapeRegExp(clientConfigUrl)}`)]
+        : [])
+    ]
   };
 
   if (unregisterInstrumentations) {
@@ -179,10 +194,13 @@ export class OTLPTraceExporter
   extends OTLPExporterBase<ReadableSpan[]>
   implements SpanExporter
 {
+  private readonly endpointUrl?: string;
+
   constructor(
     config: OTLPExporterConfigBase = {},
     dynamicHeaderProviders: DynamicHeaderProvider[] = [],
-    private attributesStore?: AttributesStore
+    private attributesStore?: AttributesStore,
+    private sessionSampler?: SessionSampler
   ) {
     super(
       createOtlpNetworkExportDelegate(
@@ -210,21 +228,54 @@ export class OTLPTraceExporter
         })
       )
     );
+    this.endpointUrl = config.url;
   }
 
   override async export(
     spans: ReadableSpan[],
     resultCallback: (result: ExportResult) => void
   ): Promise<void> {
+    const filteredSpans = spans.filter(span => {
+      const url =
+        span.attributes?.['url.full'] ||
+        span.attributes?.['http.url'] ||
+        span.attributes?.['resource.url'];
+      return !isOtlpExportUrl(url, this.endpointUrl) && !isClientConfigUrl(url);
+    });
+
+    if (filteredSpans.length === 0) {
+      resultCallback({ code: ExportResultCode.SUCCESS });
+      return;
+    }
+
+    // Session sampling: drop spans of unsampled sessions before transmission and stamp the
+    // session sampling rate on spans of sampled sessions.
+    try {
+      if (
+        this.sessionSampler &&
+        !this.sessionSampler.applySampling(filteredSpans)
+      ) {
+        resultCallback({ code: ExportResultCode.SUCCESS });
+        return;
+      }
+    } catch (error) {
+      // The batch processor doesn't await export(), so fail the batch instead of rejecting.
+      resultCallback({
+        code: ExportResultCode.FAILED,
+        error: error instanceof Error ? error : new Error(String(error))
+      });
+      return;
+    }
+
     const installationIdAttribute =
       await this.attributesStore?.getInstallationIdAttribute();
 
     if (installationIdAttribute) {
-      spans.forEach(span => {
+      filteredSpans.forEach(span => {
         Object.assign(span.attributes, installationIdAttribute);
       });
     }
-    super.export(spans, resultCallback);
+    super.export(filteredSpans, resultCallback);
   }
 }
 
