@@ -627,6 +627,13 @@ function createTokenRefresher(appCheck: AppCheckService): Refresher {
     // for which we should retry, it will effectively stop the proactive refresh.
     async () => {
       const state = getStateReference(app);
+      if (state.deleted || !state.tokenRefresher?.isRunning()) {
+        return;
+      }
+      if (isOffline()) {
+        state.tokenRefresher.stop();
+        return;
+      }
       let result: AppCheckTokenResult;
       if (!state.token || !isValid(state.token)) {
         // If there is no valid token in memory, try to load one from storage
@@ -636,11 +643,11 @@ function createTokenRefresher(appCheck: AppCheckService): Refresher {
         // Before force-refreshing a token that is due, check if another tab
         // already stored a fresher valid token that isn't due yet.
         const stored = await readTokenFromStorage(app);
-        if (
-          state.deleted ||
-          !state.tokenRefresher?.isRunning() ||
-          isOffline()
-        ) {
+        if (state.deleted || !state.tokenRefresher?.isRunning()) {
+          return;
+        }
+        if (isOffline()) {
+          state.tokenRefresher.stop();
           return;
         }
         if (

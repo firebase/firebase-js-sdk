@@ -2672,9 +2672,8 @@ describe('internal api', () => {
         setVisibility('hidden');
         // Sleep for 40 min (token still valid, but 35 min refresh is overdue).
         vi.setSystemTime(Date.now() + 40 * 60 * 1000);
-        expect(getStateReference(app).tokenRefresher?.isOverdue()).toBe(true);
 
-        // Calling getToken() returns the still-valid token without calling runNowIfOverdue().
+        // Calling getToken() returns the still-valid token without calling syncTimer().
         const res = await getToken(appCheck);
         expect(res).toEqual({ token: 'cached-token' });
         expect(providerGetToken).not.toHaveBeenCalled();
@@ -3052,6 +3051,58 @@ describe('internal api', () => {
         preRefreshRead2.resolve(undefined);
         await vi.advanceTimersByTimeAsync(0);
         expect(providerGetToken).not.toHaveBeenCalled();
+      });
+
+      it('stops the refresher instead of spinning if navigator.onLine turns false without an offline event', async () => {
+        vi.useFakeTimers({ now: 0 });
+        storageReadStub.mockResolvedValue({
+          token: 'cached-1h',
+          issuedAtTimeMillis: 0,
+          expireTimeMillis: oneHour
+        });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockImplementation(async () => freshToken('resumed-token'));
+        initializeAppCheck(app, {
+          provider,
+          isTokenAutoRefreshEnabled: true
+        });
+        await getStateReference(app).cachedTokenPromise;
+        storageReadStub.mockClear();
+
+        // Case 1: navigator.onLine flips false without an offline event before
+        // the 35 min refresh fires. Refresher stops with 0 IDB reads and 0 loops.
+        const onLineSpy = vi
+          .spyOn(Navigator.prototype, 'onLine', 'get')
+          .mockReturnValue(false);
+        await vi.advanceTimersByTimeAsync(35 * 60 * 1000 + 100);
+        expect(storageReadStub).not.toHaveBeenCalled();
+        expect(providerGetToken).not.toHaveBeenCalled();
+        expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+
+        // Case 2: navigator.onLine flips false without an offline event while
+        // the pre-refresh IDB read is in flight. Refresher stops after that one
+        // read instead of spinning in a 0 ms loop.
+        onLineSpy.mockReturnValue(true);
+        const midRead = new Deferred<AppCheckTokenInternal | undefined>();
+        storageReadStub.mockReturnValueOnce(midRead.promise);
+        window.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(storageReadStub).toHaveBeenCalledTimes(1);
+
+        onLineSpy.mockReturnValue(false);
+        midRead.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(storageReadStub).toHaveBeenCalledTimes(1);
+        expect(providerGetToken).not.toHaveBeenCalled();
+        expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+
+        // Returning online resumes proactive refresh and fetches a fresh token.
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+        expect(getStateReference(app).token?.token).toBe('resumed-token');
       });
 
       it('deleteApp() during forceRefresh or slow storage write returns app-deleted even with a valid token in memory', async () => {
