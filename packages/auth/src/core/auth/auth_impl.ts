@@ -325,8 +325,18 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     }
 
     // First check to see if we have a pending redirect event.
-    const previouslyStoredUser =
-      (await this.assertedPersistence.getCurrentUser()) as UserInternal | null;
+    // Reuse the user already read by PersistenceUserManager.create() to avoid a
+    // second storage read (which stalls for 2.5s if IndexedDB is blocked behind
+    // another tab's transaction).
+    const initial = this.assertedPersistence._consumeInitialUser();
+    const previouslyStoredUser = (
+      initial.hasValue
+        ? initial.user
+        : await this.assertedPersistence.getCurrentUser()
+    ) as UserInternal | null;
+    const initialUserJson = previouslyStoredUser
+      ? JSON.stringify(previouslyStoredUser.toJSON())
+      : null;
     let futureCurrentUser = previouslyStoredUser;
     let needsTocheckMiddleware = false;
     if (popupRedirectResolver && this.config.authDomain) {
@@ -370,7 +380,10 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       }
 
       if (futureCurrentUser) {
-        return this.reloadAndSetCurrentUserOrClear(futureCurrentUser);
+        return this.reloadAndSetCurrentUserOrClear(
+          futureCurrentUser,
+          futureCurrentUser === previouslyStoredUser ? initialUserJson : null
+        );
       } else {
         return this.directlySetCurrentUser(null);
       }
@@ -386,10 +399,17 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       this.redirectUser &&
       this.redirectUser._redirectEventId === futureCurrentUser._redirectEventId
     ) {
-      return this.directlySetCurrentUser(futureCurrentUser);
+      return this.directlySetCurrentUser(
+        futureCurrentUser,
+        /* persistBeforeUpdatingState */ false,
+        /* skipPersistence */ futureCurrentUser === previouslyStoredUser
+      );
     }
 
-    return this.reloadAndSetCurrentUserOrClear(futureCurrentUser);
+    return this.reloadAndSetCurrentUserOrClear(
+      futureCurrentUser,
+      futureCurrentUser === previouslyStoredUser ? initialUserJson : null
+    );
   }
 
   private async tryRedirectSignIn(
@@ -430,7 +450,8 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
   }
 
   private async reloadAndSetCurrentUserOrClear(
-    user: UserInternal
+    user: UserInternal,
+    persistedUserJson: string | null = null
   ): Promise<void> {
     try {
       await _reloadWithoutSaving(user);
@@ -442,7 +463,14 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       }
     }
 
-    return this.directlySetCurrentUser(user);
+    const unchanged =
+      persistedUserJson !== null &&
+      JSON.stringify(user.toJSON()) === persistedUserJson;
+    return this.directlySetCurrentUser(
+      user,
+      /* persistBeforeUpdatingState */ false,
+      /* skipPersistence */ unchanged
+    );
   }
 
   useDeviceLanguage(): void {
@@ -734,8 +762,43 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
   async _persistUserIfCurrent(user: UserInternal): Promise<void> {
     if (user === this.currentUser) {
       return this.queue(async () => {
-        if (user === this.currentUser && !this._deleted) {
-          await this.directlySetCurrentUser(user);
+        if (user !== this.currentUser || this._deleted) {
+          return;
+        }
+        if (!this.persistenceManager) {
+          return;
+        }
+        let result: { persisted: boolean; storedUser?: UserInternal | null };
+        try {
+          result = await this.persistenceManager.setCurrentUserIfSameUid(user);
+        } catch (e) {
+          const originalMessage = (e as Error)?.message || String(e);
+          const error = _errorWithCustomMessage(
+            this,
+            AuthErrorCode.INTERNAL_ERROR,
+            `An internal AuthError has occurred: ${originalMessage}`
+          );
+          error.customData = { originalError: e };
+          throw error;
+        }
+        if (this._deleted || user !== this.currentUser) {
+          return;
+        }
+        if (!result.persisted) {
+          const stored = result.storedUser ?? null;
+          if (stored) {
+            _assert(
+              this.tenantId === stored.tenantId,
+              this,
+              AuthErrorCode.TENANT_ID_MISMATCH
+            );
+          }
+          await this.directlySetCurrentUser(
+            stored,
+            /* persistBeforeUpdatingState */ false,
+            /* skipPersistence */ true
+          );
+          this.notifyAuthListeners();
         }
       });
     }

@@ -217,15 +217,35 @@ export class Auth
       case Persistence.SESSION:
         converted = exp.browserSessionPersistence;
         break;
-      case Persistence.LOCAL:
+      case Persistence.LOCAL: {
+        const idbPersistence = exp._getInstance<exp.PersistenceInternal>(
+          exp.indexedDBLocalPersistence
+        );
+        if (this._delegate._initializationPromise) {
+          try {
+            await Promise.race([
+              this._delegate._persistenceManagerAvailable,
+              this._delegate._initializationPromise
+            ]);
+            if (
+              !this._delegate._deleted &&
+              this._delegate._getPersistence() === idbPersistence
+            ) {
+              converted = exp.indexedDBLocalPersistence;
+              break;
+            }
+          } catch {
+            // Fall through to availability probe if initialization failed or
+            // persistenceManager is unavailable.
+          }
+        }
         // Not using isIndexedDBAvailable() since it only checks if indexedDB is defined.
-        const isIndexedDBFullySupported = await exp
-          ._getInstance<exp.PersistenceInternal>(exp.indexedDBLocalPersistence)
-          ._isAvailable();
+        const isIndexedDBFullySupported = await idbPersistence._isAvailable();
         converted = isIndexedDBFullySupported
           ? exp.indexedDBLocalPersistence
           : exp.browserLocalPersistence;
         break;
+      }
       case Persistence.NONE:
         converted = exp.inMemoryPersistence;
         break;

@@ -45,11 +45,14 @@ export class PersistenceUserManager {
   private readonly fullUserKey: string;
   private readonly fullPersistenceKey: string;
   private readonly boundEventHandler: () => void;
+  private hasInitialUser: boolean;
+  private initialUser: UserInternal | null | undefined;
 
   private constructor(
     public persistence: PersistenceInternal,
     private readonly auth: AuthInternal,
-    private readonly userKey: string
+    private readonly userKey: string,
+    initialUser?: { hasValue: boolean; user: UserInternal | null }
   ) {
     const { config, name } = this.auth;
     this.fullUserKey = _persistenceKeyName(this.userKey, config.apiKey, name);
@@ -58,6 +61,8 @@ export class PersistenceUserManager {
       config.apiKey,
       name
     );
+    this.hasInitialUser = initialUser?.hasValue ?? false;
+    this.initialUser = initialUser?.user;
     this.boundEventHandler = () => {
       Promise.resolve(auth._onStorageEvent()).catch(() => {
         // Best effort; prevent unhandled rejections from background storage sync.
@@ -70,11 +75,76 @@ export class PersistenceUserManager {
     }
   }
 
+  private clearInitialUser(): void {
+    this.hasInitialUser = false;
+    this.initialUser = undefined;
+  }
+
+  _consumeInitialUser(): { hasValue: boolean; user: UserInternal | null } {
+    if (!this.hasInitialUser) {
+      return { hasValue: false, user: null };
+    }
+    const user = this.initialUser ?? null;
+    this.clearInitialUser();
+    return { hasValue: true, user };
+  }
+
   setCurrentUser(user: UserInternal): Promise<void> {
+    this.clearInitialUser();
     return this.persistence._set(this.fullUserKey, user.toJSON());
   }
 
+  async setCurrentUserIfSameUid(
+    user: UserInternal
+  ): Promise<{ persisted: boolean; storedUser?: UserInternal | null }> {
+    this.clearInitialUser();
+    if (!this.persistence._setIf) {
+      await this.persistence._set(this.fullUserKey, user.toJSON());
+      return { persisted: true };
+    }
+    const result = await this.persistence._setIf(
+      this.fullUserKey,
+      user.toJSON(),
+      existing =>
+        typeof existing === 'object' &&
+        existing !== null &&
+        existing.uid === user.uid
+    );
+    if (result.persisted) {
+      return { persisted: true };
+    }
+    const existingValue = result.existingValue ?? null;
+    if (!existingValue) {
+      return { persisted: false, storedUser: null };
+    }
+    if (typeof existingValue === 'string') {
+      const response = await getAccountInfo(this.auth, {
+        idToken: existingValue
+      }).catch(() => undefined);
+      if (!response) {
+        return { persisted: false, storedUser: null };
+      }
+      return {
+        persisted: false,
+        storedUser: await UserImpl._fromGetAccountInfoResponse(
+          this.auth,
+          response,
+          existingValue
+        )
+      };
+    }
+    try {
+      return {
+        persisted: false,
+        storedUser: UserImpl._fromJSON(this.auth, existingValue)
+      };
+    } catch {
+      return { persisted: false, storedUser: null };
+    }
+  }
+
   async getCurrentUser(): Promise<UserInternal | null> {
+    this.clearInitialUser();
     const blob = await this.persistence._get<PersistedBlob | string>(
       this.fullUserKey
     );
@@ -94,6 +164,7 @@ export class PersistenceUserManager {
   }
 
   removeCurrentUser(): Promise<void> {
+    this.clearInitialUser();
     return this.persistence._remove(this.fullUserKey);
   }
 
@@ -109,6 +180,7 @@ export class PersistenceUserManager {
       return;
     }
 
+    this.clearInitialUser();
     const currentUser = await this.getCurrentUser();
     await this.removeCurrentUser();
 
@@ -120,6 +192,7 @@ export class PersistenceUserManager {
   }
 
   delete(): void {
+    this.clearInitialUser();
     try {
       this.persistence._removeListener(
         this.fullUserKey,
@@ -151,6 +224,7 @@ export class PersistenceUserManager {
     let foundUser: UserInternal | null = null;
     let foundPersistence: PersistenceInternal | null = null;
     const unreadablePersistences = new Set<PersistenceInternal>();
+    const emptyPersistences = new Set<PersistenceInternal>();
     for (const persistence of persistenceHierarchy) {
       let blob: PersistedBlob | string | null = null;
       try {
@@ -159,28 +233,30 @@ export class PersistenceUserManager {
         unreadablePersistences.add(persistence);
         continue;
       }
+      if (!blob) {
+        emptyPersistences.add(persistence);
+        continue;
+      }
       try {
-        if (blob) {
-          let user: UserInternal;
-          if (typeof blob === 'string') {
-            const response = await getAccountInfo(auth, {
-              idToken: blob
-            }).catch(() => undefined);
-            if (!response) {
-              break;
-            }
-            user = await UserImpl._fromGetAccountInfoResponse(
-              auth,
-              response,
-              blob
-            );
-          } else {
-            user = UserImpl._fromJSON(auth, blob); // throws for unparsable blob (wrong format)
+        let user: UserInternal;
+        if (typeof blob === 'string') {
+          const response = await getAccountInfo(auth, {
+            idToken: blob
+          }).catch(() => undefined);
+          if (!response) {
+            break;
           }
-          foundUser = user;
-          foundPersistence = persistence;
-          break;
+          user = await UserImpl._fromGetAccountInfoResponse(
+            auth,
+            response,
+            blob
+          );
+        } else {
+          user = UserImpl._fromJSON(auth, blob); // throws for unparsable blob (wrong format)
         }
+        foundUser = user;
+        foundPersistence = persistence;
+        break;
       } catch {}
     }
 
@@ -205,10 +281,6 @@ export class PersistenceUserManager {
             if (await persistence._isAvailable()) {
               return persistence;
             }
-            if (persistence._lastProbeTimedOut) {
-              unreadablePersistences.add(persistence);
-              timedOutPersistences.add(persistence);
-            }
           } catch {
             return undefined;
           }
@@ -230,6 +302,14 @@ export class PersistenceUserManager {
       selectedPersistence = foundPersistence;
     }
 
+    const getInitialUser = ():
+      { hasValue: boolean; user: UserInternal | null } | undefined =>
+      foundPersistence && foundUser
+        ? { hasValue: true, user: foundUser }
+        : emptyPersistences.has(selectedPersistence)
+          ? { hasValue: true, user: null }
+          : undefined;
+
     // If we find the user in a persistence that does support migration, use
     // that migration path (of only persistences that support migration)
     const migrationHierarchy = availablePersistences.filter(
@@ -243,7 +323,12 @@ export class PersistenceUserManager {
       (!migrationHierarchy.length &&
         !timedOutPersistences.has(selectedPersistence))
     ) {
-      return new PersistenceUserManager(selectedPersistence, auth, userKey);
+      return new PersistenceUserManager(
+        selectedPersistence,
+        auth,
+        userKey,
+        getInitialUser()
+      );
     }
 
     // If the store holding the existing user only failed its availability probe
@@ -260,7 +345,7 @@ export class PersistenceUserManager {
     }
 
     // Attempt to clear the key in other persistences (except those whose _get threw or whose
-    // _isAvailable() probe timed out, so we never delete from a store we couldn't read or that
+    // availability probe timed out, so we never delete from a store we couldn't read or that
     // is blocked by another tab) and ignore errors. This helps prevent issues such as users
     // getting stuck with a previous account after signing out and refreshing the tab.
     await Promise.all(
@@ -275,6 +360,11 @@ export class PersistenceUserManager {
         }
       })
     );
-    return new PersistenceUserManager(selectedPersistence, auth, userKey);
+    return new PersistenceUserManager(
+      selectedPersistence,
+      auth,
+      userKey,
+      getInitialUser()
+    );
   }
 }

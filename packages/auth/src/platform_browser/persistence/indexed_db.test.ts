@@ -84,7 +84,6 @@ describe('platform_browser/persistence/indexed_db', () => {
     (persistence as any).localCache = {};
     (persistence as any).pendingWrites = 0;
     (persistence as any).isClosing = false;
-    (persistence as any)._lastProbeTimedOut = false;
     (persistence as any).activePollPromise = null;
     (persistence as any).stopSync();
     (persistence as any).unregisterLifecycleListeners();
@@ -723,6 +722,59 @@ describe('platform_browser/persistence/indexed_db', () => {
         expect(postMessageSpy).toHaveBeenCalledTimes(2);
       });
 
+      it('atomically persists or skips in _setIf based on current IndexedDB value without broadcasting on skip', async () => {
+        const postMessageSpy = vi.spyOn(
+          (persistence as any).broadcastChannel,
+          'postMessage'
+        );
+        await persistence._set(key, { uid: 'uid-a', v: 1 });
+        postMessageSpy.mockClear();
+
+        // Matching predicate -> persists and broadcasts
+        const matchRes = await persistence._setIf!(
+          key,
+          { uid: 'uid-a', v: 2 },
+          (existing: any) => existing?.uid === 'uid-a'
+        );
+        expect(matchRes).toEqual({ persisted: true });
+        expect(await persistence._get(key)).toEqual({ uid: 'uid-a', v: 2 });
+        expect(postMessageSpy).toHaveBeenCalledTimes(1);
+
+        // Simulate external older-SDK tab deleting key without broadcast
+        postMessageSpy.mockClear();
+        await _deleteObject(db, key);
+        const mismatchNull = await persistence._setIf!(
+          key,
+          { uid: 'uid-a', v: 3 },
+          (existing: any) => existing?.uid === 'uid-a'
+        );
+        expect(mismatchNull).toEqual({
+          persisted: false,
+          existingValue: null
+        });
+        expect(await persistence._get(key)).toBeNull();
+        expect((persistence as any).localCache[key]).toBeNull();
+        expect(postMessageSpy).not.toHaveBeenCalled();
+
+        // Simulate external older-SDK tab writing uid-b without broadcast
+        await _putObject(db, key, { uid: 'uid-b', v: 1 });
+        const mismatchOther = await persistence._setIf!(
+          key,
+          { uid: 'uid-a', v: 4 },
+          (existing: any) => existing?.uid === 'uid-a'
+        );
+        expect(mismatchOther).toEqual({
+          persisted: false,
+          existingValue: { uid: 'uid-b', v: 1 }
+        });
+        expect(await persistence._get(key)).toEqual({ uid: 'uid-b', v: 1 });
+        expect((persistence as any).localCache[key]).toEqual({
+          uid: 'uid-b',
+          v: 1
+        });
+        expect(postMessageSpy).not.toHaveBeenCalled();
+      });
+
       describe('with multiple listeners', () => {
         let otherCallback: Mock;
 
@@ -1206,6 +1258,7 @@ describe('platform_browser/persistence/indexed_db', () => {
       persistence._addListener(key, callback);
       expect(addSpy).toHaveBeenCalledWith('pagehide', expect.anything());
       expect(addSpy).toHaveBeenCalledWith('pageshow', expect.anything());
+      expect(addSpy).toHaveBeenCalledWith('focus', expect.anything());
       expect(docAddSpy).toHaveBeenCalledWith(
         'visibilitychange',
         expect.anything()
@@ -1214,6 +1267,7 @@ describe('platform_browser/persistence/indexed_db', () => {
       persistence._removeListener(key, callback);
       expect(removeSpy).toHaveBeenCalledWith('pagehide', expect.anything());
       expect(removeSpy).toHaveBeenCalledWith('pageshow', expect.anything());
+      expect(removeSpy).toHaveBeenCalledWith('focus', expect.anything());
       expect(docRemoveSpy).toHaveBeenCalledWith(
         'visibilitychange',
         expect.anything()
@@ -1324,6 +1378,66 @@ describe('platform_browser/persistence/indexed_db', () => {
 
       await waitForScheduledPoll();
       expect(callback).toHaveBeenCalledExactlyOnceWith('updated-while-frozen');
+    });
+
+    it('should catch up missed IndexedDB changes when window gains focus without visibilitychange', async () => {
+      persistence._addListener(key, callback);
+      await persistence._set(key, value);
+      callback.mockClear();
+
+      // Simulate an older-SDK side-by-side window writing directly without BroadcastChannel
+      await _putObject(db, key, 'updated-in-side-by-side-window');
+
+      window.dispatchEvent(new Event('focus'));
+
+      await waitForScheduledPoll();
+      expect(callback).toHaveBeenCalledExactlyOnceWith(
+        'updated-in-side-by-side-window'
+      );
+    });
+
+    it('should not queue a duplicate poll when window focus fires right after visibilitychange starts a poll', async () => {
+      persistence._addListener(key, callback);
+      await persistence._set(key, value);
+      callback.mockClear();
+
+      let releaseFirstPoll: (() => void) | undefined;
+      let firstPollStarted!: () => void;
+      const firstPollStartedPromise = new Promise<void>(res => {
+        firstPollStarted = res;
+      });
+      const originalWithRetries = (persistence as any)._withRetries.bind(
+        persistence
+      );
+      const withRetriesSpy = vi
+        .spyOn(persistence as any, '_withRetries')
+        .mockImplementationOnce(async (op, shouldContinue) => {
+          const snapshot = await originalWithRetries(op, shouldContinue);
+          firstPollStarted();
+          await new Promise<void>(res => {
+            releaseFirstPoll = res;
+          });
+          return snapshot;
+        });
+
+      try {
+        vi.spyOn(Document.prototype, 'visibilityState', 'get').mockReturnValue(
+          'visible'
+        );
+        document.dispatchEvent(new Event('visibilitychange'));
+        await firstPollStartedPromise;
+
+        // Back-to-back window focus during the in-flight poll should NOT set pollQueued
+        window.dispatchEvent(new Event('focus'));
+        expect((persistence as any).pollQueued).toBe(false);
+
+        releaseFirstPoll?.();
+        releaseFirstPoll = undefined;
+        await waitForScheduledPoll();
+        expect(withRetriesSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        releaseFirstPoll?.();
+      }
     });
 
     it('should allow _openDb() to resolve and open database even when isClosing is true', async () => {
@@ -1611,7 +1725,6 @@ describe('platform_browser/persistence/indexed_db', () => {
       idbAny.dbPromise = null;
       idbAny.localCache = {};
       idbAny.listeners = {};
-      idbAny._lastProbeTimedOut = false;
       idbAny.isClosing = false;
       idbAny.activePollPromise = null;
     }
@@ -1771,6 +1884,112 @@ describe('platform_browser/persistence/indexed_db', () => {
       expect(pageD.currentUser).toBeNull();
       expect(await persistence._get(userKey)).toBeNull();
       expect(await fallbackLocal._get(userKey)).toBeNull();
+    }, 20000);
+
+    it('does not resurrect signed-out or switched user from an older-SDK tab on token refresh', async () => {
+      const pageNew = createAuth();
+      await pageNew._initializeWithPersistence(defaultHierarchy);
+      pageNew._startProactiveRefresh();
+      const userA = testUser(pageNew, 'uid-10691', 'a@b.c', true);
+      await pageNew._updateCurrentUser(userA);
+
+      const { apiKey, tokenApiHost, apiScheme } = pageNew.config;
+      const tokenEndpoint = `${apiScheme}://${tokenApiHost}${Endpoint.TOKEN}?key=${apiKey}`;
+      mockFetch.mock(tokenEndpoint, {
+        'access_token': 'refreshed-token-user-a',
+        'refresh_token': 'refresh-token-user-a',
+        'expires_in': '3600'
+      });
+
+      const stateSpy = vi.fn();
+      pageNew.onAuthStateChanged(stateSpy);
+      await pageNew.authStateReady();
+      stateSpy.mockClear();
+
+      // 1. Simulate an older SDK tab signing out directly in IndexedDB (no BroadcastChannel)
+      const rawDb = await _openDatabase();
+      try {
+        await _deleteObject(rawDb, userKey);
+
+        // Token refresh in the new-SDK tab must NOT write userA back into IndexedDB
+        await pageNew.currentUser!.getIdToken(true);
+
+        expect(pageNew.currentUser).toBeNull();
+        expect(stateSpy).toHaveBeenCalledWith(null);
+        expect(await persistence._get(userKey)).toBeNull();
+
+        // 2. Simulate an older SDK tab switching from userA to userB directly in IndexedDB
+        const userA2 = testUser(pageNew, 'uid-10691', 'a@b.c', true);
+        await pageNew._updateCurrentUser(userA2);
+        stateSpy.mockClear();
+
+        const userB = testUser(pageNew, 'uid-other', 'b@b.c', true);
+        await _putObject(rawDb, userKey, userB.toJSON());
+
+        await pageNew.currentUser!.getIdToken(true);
+
+        expect(pageNew.currentUser?.uid).toBe('uid-other');
+        expect(stateSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ uid: 'uid-other' })
+        );
+        expect((await persistence._get<any>(userKey))?.uid).toBe('uid-other');
+      } finally {
+        rawDb.close();
+      }
+    }, 20000);
+
+    it('keeps blocked-IDB startup fast by reusing initial user and skipping unchanged _set, and resolves getIdToken(true) without killing listeners', async () => {
+      // Page A: sign in and persist to IndexedDB
+      const pageA = createAuth();
+      await pageA._initializeWithPersistence(defaultHierarchy);
+      const userA = testUser(pageA, 'uid-10691', 'a@b.c', true);
+      await pageA._updateCurrentUser(userA);
+      await unloadPage(pageA);
+
+      // Start readonly blocker simulating a frozen older-SDK tab
+      const blocker = await startReadonlyBlocker();
+      const pageC = createAuth();
+      try {
+        const getSpy = vi.spyOn(persistence, '_get');
+        const setSpy = vi.spyOn(persistence, '_set');
+        const startMs = Date.now();
+
+        await pageC._initializeWithPersistence(defaultHierarchy);
+        const elapsedMs = Date.now() - startMs;
+
+        // Reuses user read during PersistenceUserManager.create() and skips unchanged _set:
+        // startup finishes right after the 800ms probe timeout instead of stalling for 5.8s.
+        expect(getSpy).toHaveBeenCalledTimes(1);
+        expect(setSpy).not.toHaveBeenCalled();
+        expect(elapsedMs).toBeLessThan(2500);
+        expect((pageC as any).persistenceManager.persistence).toBe(persistence);
+        expect(pageC.currentUser?.uid).toBe('uid-10691');
+
+        // While IndexedDB is still blocked, getIdToken(true) should still resolve the fresh
+        // STS token and notify onIdTokenChanged (logging instead of rejecting).
+        const { apiKey, tokenApiHost, apiScheme } = pageC.config;
+        const tokenEndpoint = `${apiScheme}://${tokenApiHost}${Endpoint.TOKEN}?key=${apiKey}`;
+        mockFetch.mock(tokenEndpoint, {
+          'access_token': 'fresh-blocked-idb-token',
+          'refresh_token': 'refresh-token',
+          'expires_in': '3600'
+        });
+
+        const idTokenSpy = vi.fn();
+        pageC.onIdTokenChanged(idTokenSpy);
+        await pageC.authStateReady();
+        idTokenSpy.mockClear();
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const freshToken = await pageC.currentUser!.getIdToken(true);
+        expect(freshToken).toBe('fresh-blocked-idb-token');
+        expect(idTokenSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ uid: 'uid-10691' })
+        );
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        await blocker.stop();
+      }
     }, 20000);
   });
 });

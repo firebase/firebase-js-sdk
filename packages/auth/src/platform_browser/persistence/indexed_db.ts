@@ -17,6 +17,7 @@
 
 import { Persistence } from '../../model/public_types';
 import {
+  ConditionalSetResult,
   PersistedBlob,
   PersistenceInternal as InternalPersistence,
   PersistenceType,
@@ -200,7 +201,7 @@ export function _openDatabase(): Promise<IDBDatabase> {
 export async function _putObject(
   db: IDBDatabase,
   key: string,
-  value: PersistenceValue | string,
+  value: PersistenceValue,
   timeoutMs = _DB_TIMEOUT_MS
 ): Promise<void> {
   const request = getObjectStore(db, true).put({
@@ -237,31 +238,56 @@ function createTransactionAbortError(tx: IDBTransaction): Error {
     : new Error('Transaction aborted');
 }
 
-function putObjectAndDetectChange(
+interface MutationOutcome {
+  changed: boolean;
+  skipped: boolean;
+  existingValue: PersistenceValue | null;
+}
+
+function hasValueChanged(
+  existing: DBObject | undefined,
+  value: PersistenceValue
+): boolean {
+  if (existing === undefined) {
+    return true;
+  }
+  try {
+    return JSON.stringify(existing.value) !== JSON.stringify(value);
+  } catch {
+    return true;
+  }
+}
+
+function mutateObjectAndDetectChange(
   db: IDBDatabase,
   key: string,
-  value: PersistenceValue | string,
+  mutate: (
+    store: IDBObjectStore,
+    existing: DBObject | undefined
+  ) => { request: IDBRequest | null; changed: boolean },
   timeoutMs = _DB_TIMEOUT_MS
-): Promise<boolean> {
-  const store = getObjectStore(db, true);
-  const tx = store.transaction;
-  const canAwaitTransactionCommit = typeof tx?.addEventListener === 'function';
-  return new Promise<boolean>((resolve, reject) => {
+): Promise<MutationOutcome> {
+  const tx = db.transaction([DB_OBJECTSTORE_NAME], 'readwrite');
+  const store = tx.objectStore(DB_OBJECTSTORE_NAME);
+  return new Promise<MutationOutcome>((resolve, reject) => {
     let settled = false;
     let writeSucceeded = false;
-    let changed = true;
-    let activeRequest: IDBRequest | undefined;
+    let outcome: MutationOutcome = {
+      changed: true,
+      skipped: false,
+      existingValue: null
+    };
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
         try {
-          (tx ?? activeRequest?.transaction)?.abort();
+          tx.abort();
         } catch {}
         reject(new Error(DB_TIMEOUT_ERROR));
       }
     }, timeoutMs);
 
-    const finish = (result: boolean): void => {
+    const finish = (result: MutationOutcome): void => {
       if (!settled) {
         settled = true;
         clearTimeout(timer);
@@ -278,22 +304,17 @@ function putObjectAndDetectChange(
     };
 
     try {
-      if (canAwaitTransactionCommit) {
-        tx.addEventListener('complete', () => {
-          if (writeSucceeded) {
-            finish(changed);
-          }
-        });
-        tx.addEventListener('error', () =>
-          fail(tx.error ?? new Error('IndexedDB transaction error'))
-        );
-        tx.addEventListener('abort', () =>
-          fail(createTransactionAbortError(tx))
-        );
-      }
+      tx.addEventListener('complete', () => {
+        if (writeSucceeded) {
+          finish(outcome);
+        }
+      });
+      tx.addEventListener('error', () =>
+        fail(tx.error ?? new Error('IndexedDB transaction error'))
+      );
+      tx.addEventListener('abort', () => fail(createTransactionAbortError(tx)));
 
       const getRequest = store.get(key);
-      activeRequest = getRequest;
       getRequest.addEventListener('error', () => fail(getRequest.error));
       getRequest.addEventListener('success', () => {
         if (settled) {
@@ -301,113 +322,22 @@ function putObjectAndDetectChange(
         }
         try {
           const existing = getRequest.result as DBObject | undefined;
-          if (existing === undefined) {
-            changed = true;
-          } else {
-            try {
-              changed =
-                JSON.stringify(existing.value) !== JSON.stringify(value);
-            } catch {
-              changed = true;
-            }
-          }
-          const putRequest = store.put({
-            [DB_DATA_KEYPATH]: key,
-            value
-          });
-          activeRequest = putRequest;
-          putRequest.addEventListener('error', () => fail(putRequest.error));
-          putRequest.addEventListener('success', () => {
+          const existingValue = existing?.value ?? null;
+          const { request, changed } = mutate(store, existing);
+          if (!request) {
+            outcome = { changed: false, skipped: true, existingValue };
             writeSucceeded = true;
-            if (!canAwaitTransactionCommit) {
-              finish(changed);
-            }
-          });
-        } catch (e) {
-          fail(e);
-        }
-      });
-    } catch (e) {
-      fail(e);
-    }
-  });
-}
-
-function deleteObjectAndDetectChange(
-  db: IDBDatabase,
-  key: string,
-  timeoutMs = _DB_TIMEOUT_MS
-): Promise<boolean> {
-  const store = getObjectStore(db, true);
-  const tx = store.transaction;
-  const canAwaitTransactionCommit = typeof tx?.addEventListener === 'function';
-  return new Promise<boolean>((resolve, reject) => {
-    let settled = false;
-    let deleteSucceeded = false;
-    let wasPresent = false;
-    let activeRequest: IDBRequest | undefined;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        try {
-          (tx ?? activeRequest?.transaction)?.abort();
-        } catch {}
-        reject(new Error(DB_TIMEOUT_ERROR));
-      }
-    }, timeoutMs);
-
-    const finish = (result: boolean): void => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(result);
-      }
-    };
-
-    const fail = (err: unknown): void => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        reject(err);
-      }
-    };
-
-    try {
-      if (canAwaitTransactionCommit) {
-        tx.addEventListener('complete', () => {
-          if (deleteSucceeded) {
-            finish(wasPresent);
+            return;
           }
-        });
-        tx.addEventListener('error', () =>
-          fail(tx.error ?? new Error('IndexedDB transaction error'))
-        );
-        tx.addEventListener('abort', () =>
-          fail(createTransactionAbortError(tx))
-        );
-      }
-
-      const getRequest = store.get(key);
-      activeRequest = getRequest;
-      getRequest.addEventListener('error', () => fail(getRequest.error));
-      getRequest.addEventListener('success', () => {
-        if (settled) {
-          return;
-        }
-        try {
-          wasPresent = getRequest.result !== undefined;
-          const deleteRequest = store.delete(key);
-          activeRequest = deleteRequest;
-          deleteRequest.addEventListener('error', () =>
-            fail(deleteRequest.error)
-          );
-          deleteRequest.addEventListener('success', () => {
-            deleteSucceeded = true;
-            if (!canAwaitTransactionCommit) {
-              finish(wasPresent);
-            }
+          outcome = { changed, skipped: false, existingValue };
+          request.addEventListener('error', () => fail(request.error));
+          request.addEventListener('success', () => {
+            writeSucceeded = true;
           });
         } catch (e) {
+          try {
+            tx.abort();
+          } catch {}
           fail(e);
         }
       });
@@ -436,7 +366,6 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   private pollGeneration = 0;
   private isClosing = false;
   private pendingWrites = 0;
-  _lastProbeTimedOut = false;
 
   private receiver: Receiver | null = null;
   private sender: Sender | null = null;
@@ -485,6 +414,19 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     }
   };
 
+  private readonly onFocus = (): void => {
+    if (
+      !this.isClosing &&
+      this.broadcastChannel &&
+      !this.activePollPromise &&
+      Object.keys(this.listeners).length > 0
+    ) {
+      // Catch up on writes from side-by-side windows running older SDK versions
+      // that do not emit BroadcastChannel notifications.
+      this.schedulePoll();
+    }
+  };
+
   private registerLifecycleListeners(): void {
     if (
       typeof window !== 'undefined' &&
@@ -492,6 +434,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     ) {
       window.addEventListener('pagehide', this.onPageHide);
       window.addEventListener('pageshow', this.onPageShow);
+      window.addEventListener('focus', this.onFocus);
     }
     if (
       typeof document !== 'undefined' &&
@@ -508,6 +451,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
     ) {
       window.removeEventListener('pagehide', this.onPageHide);
       window.removeEventListener('pageshow', this.onPageShow);
+      window.removeEventListener('focus', this.onFocus);
     }
     if (
       typeof document !== 'undefined' &&
@@ -703,9 +647,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   }
 
   async _isAvailable(): Promise<boolean> {
-    this._lastProbeTimedOut = false;
-    const { available, timedOut } = await this._probeAvailability();
-    this._lastProbeTimedOut = timedOut;
+    const { available } = await this._probeAvailability();
     return available;
   }
 
@@ -725,17 +667,57 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   }
 
   async _set(key: string, value: PersistenceValue): Promise<void> {
-    const changed = await this._withPendingWrite(async () => {
-      const didChange = await this._withRetries((db: IDBDatabase) =>
-        putObjectAndDetectChange(db, key, value)
+    const outcome = await this._withPendingWrite(async () => {
+      const res = await this._withRetries((db: IDBDatabase) =>
+        mutateObjectAndDetectChange(db, key, (store, existing) => ({
+          changed: hasValueChanged(existing, value),
+          request: store.put({
+            [DB_DATA_KEYPATH]: key,
+            value
+          })
+        }))
       );
       this.localCache[key] = value;
-      return didChange;
+      return res;
     });
-    if (changed) {
+    if (outcome.changed) {
       this.notifyBroadcastChannel(key);
     }
     return this.notifyServiceWorker(key);
+  }
+
+  async _setIf(
+    key: string,
+    value: PersistenceValue,
+    condition: (existing: PersistenceValue | null) => boolean
+  ): Promise<ConditionalSetResult> {
+    const outcome = await this._withPendingWrite(async () => {
+      const res = await this._withRetries((db: IDBDatabase) =>
+        mutateObjectAndDetectChange(db, key, (store, existing) => {
+          const existingValue = existing?.value ?? null;
+          if (!condition(existingValue)) {
+            return { request: null, changed: false };
+          }
+          return {
+            changed: hasValueChanged(existing, value),
+            request: store.put({
+              [DB_DATA_KEYPATH]: key,
+              value
+            })
+          };
+        })
+      );
+      this.localCache[key] = res.skipped ? res.existingValue : value;
+      return res;
+    });
+    if (outcome.skipped) {
+      return { persisted: false, existingValue: outcome.existingValue };
+    }
+    if (outcome.changed) {
+      this.notifyBroadcastChannel(key);
+    }
+    await this.notifyServiceWorker(key);
+    return { persisted: true };
   }
 
   async _get<T extends PersistenceValue>(key: string): Promise<T | null> {
@@ -758,14 +740,17 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   }
 
   async _remove(key: string): Promise<void> {
-    const wasPresent = await this._withPendingWrite(async () => {
-      const existed = await this._withRetries((db: IDBDatabase) =>
-        deleteObjectAndDetectChange(db, key)
+    const outcome = await this._withPendingWrite(async () => {
+      const res = await this._withRetries((db: IDBDatabase) =>
+        mutateObjectAndDetectChange(db, key, (store, existing) => ({
+          changed: existing !== undefined,
+          request: store.delete(key)
+        }))
       );
       delete this.localCache[key];
-      return existed;
+      return res;
     });
-    if (wasPresent) {
+    if (outcome.changed) {
       this.notifyBroadcastChannel(key);
     }
     return this.notifyServiceWorker(key);

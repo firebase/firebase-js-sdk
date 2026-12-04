@@ -90,6 +90,81 @@ describe('core/user/user_impl', () => {
       expect(token).toBe('id-token-string');
       expect(user.refreshToken).toBe('refresh-token-string');
     });
+
+    it('logs warning, notifies listeners, and resolves token if persisting refreshed token fails', async () => {
+      stsTokenManager.updateFromServerResponse({
+        idToken: 'initial-id-token',
+        refreshToken: 'refresh-token-string',
+        expiresIn: '100000'
+      } as IdTokenResponse);
+      const user = new UserImpl({ uid: 'uid', auth, stsTokenManager });
+      await auth._updateCurrentUser(user);
+
+      const { apiKey, tokenApiHost, apiScheme } = auth.config;
+      const endpoint = `${apiScheme}://${tokenApiHost}${Endpoint.TOKEN}?key=${apiKey}`;
+      fetch.mock(endpoint, {
+        'access_token': 'refreshed-id-token',
+        'refresh_token': 'refresh-token-string',
+        'expires_in': '3600'
+      });
+
+      const persistSpy = vi
+        .spyOn(auth, '_persistUserIfCurrent')
+        .mockRejectedValueOnce(new Error('DB_TIMEOUT'));
+      const notifySpy = vi.spyOn(auth, '_notifyListenersIfCurrent');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const token = await user.getIdToken(true);
+
+      expect(token).toBe('refreshed-id-token');
+      expect(persistSpy).toHaveBeenCalledWith(user);
+      expect(notifySpy).toHaveBeenCalledWith(user);
+      expect(warnSpy).toHaveBeenCalled();
+    });
+
+    it('keeps proactive refresh running after a persistence write failure during token refresh', async () => {
+      vi.useFakeTimers();
+      try {
+        stsTokenManager.updateFromServerResponse({
+          idToken: 'initial-id-token',
+          refreshToken: 'refresh-token-string',
+          expiresIn: '600'
+        } as IdTokenResponse);
+        const user = new UserImpl({ uid: 'uid', auth, stsTokenManager });
+        await auth._updateCurrentUser(user);
+
+        const { apiKey, tokenApiHost, apiScheme } = auth.config;
+        const endpoint = `${apiScheme}://${tokenApiHost}${Endpoint.TOKEN}?key=${apiKey}`;
+        const route = fetch.mock(endpoint, {
+          'access_token': 'refreshed-id-token-1',
+          'refresh_token': 'refresh-token-string',
+          'expires_in': '600'
+        });
+
+        vi.spyOn(auth, '_persistUserIfCurrent').mockRejectedValueOnce(
+          new Error('DB_TIMEOUT')
+        );
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        user._startProactiveRefresh();
+        // First proactive refresh fires 5 minutes before 600s expiry (at 300s) and hits DB_TIMEOUT on persist.
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 100);
+        expect(route.calls.length).toBe(1);
+
+        // Update mock response token and verify second proactive refresh STILL fires 5 minutes later.
+        route.response = {
+          'access_token': 'refreshed-id-token-2',
+          'refresh_token': 'refresh-token-string',
+          'expires_in': '600'
+        };
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 100);
+        expect(route.calls.length).toBe(2);
+
+        user._stopProactiveRefresh();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('#getIdTokenResult', () => {

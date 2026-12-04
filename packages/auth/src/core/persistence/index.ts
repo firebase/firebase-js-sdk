@@ -37,6 +37,11 @@ export interface StorageEventListener {
   (value: PersistenceValue | null): void;
 }
 
+export interface ConditionalSetResult {
+  persisted: boolean;
+  existingValue?: PersistenceValue | null;
+}
+
 export interface PersistenceInternal extends Persistence {
   type: PersistenceType;
   _isAvailable(): Promise<boolean>;
@@ -47,8 +52,12 @@ export interface PersistenceInternal extends Persistence {
   _removeListener(key: string, listener: StorageEventListener): void;
   // Should this persistence allow migration up the chosen hierarchy?
   _shouldAllowMigration?: boolean;
-  // Whether the most recent _isAvailable() call failed due to a timeout.
-  _lastProbeTimedOut?: boolean;
   // Per-call availability probe returning timeout status without racing on shared singleton state.
   _probeAvailability?(): Promise<{ available: boolean; timedOut: boolean }>;
+  // Atomically persists value only if the currently stored value satisfies `condition`.
+  _setIf?(
+    key: string,
+    value: PersistenceValue,
+    condition: (existing: PersistenceValue | null) => boolean
+  ): Promise<ConditionalSetResult>;
 }

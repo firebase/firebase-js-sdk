@@ -271,6 +271,104 @@ describe('core/auth/auth_impl', () => {
       // Only userB should have been persisted, never a stale overwrite of userA
       expect(persistenceStub._set).toHaveBeenCalledTimes(1);
     });
+
+    it('adopts stored state instead of resurrecting user when _persistUserIfCurrent sees a UID mismatch in persistence', async () => {
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      let storedBlob: Record<string, unknown> | null = null;
+      const setIfSpy = vi.fn(
+        async (
+          _key: string,
+          value: Record<string, unknown>,
+          condition: (existing: unknown) => boolean
+        ) => {
+          if (!condition(storedBlob)) {
+            return { persisted: false, existingValue: storedBlob };
+          }
+          storedBlob = value;
+          return { persisted: true };
+        }
+      );
+      const conditionalPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _set: async (_key, val) => {
+          storedBlob = val as Record<string, unknown>;
+        },
+        _get: async <T>() => storedBlob as unknown as T,
+        _remove: async () => {
+          storedBlob = null;
+        },
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true,
+        _setIf: setIfSpy as PersistenceInternal['_setIf']
+      };
+
+      await authImpl._initializeWithPersistence([conditionalPersistence]);
+      authImpl._startProactiveRefresh();
+      const userA = testUser(authImpl, 'user-a', undefined, true);
+      const userB = testUser(authImpl, 'user-b', undefined, true);
+      await authImpl._updateCurrentUser(userA);
+
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      authImpl.onAuthStateChanged(stateSpy);
+      authImpl.onIdTokenChanged(tokenSpy);
+      await authImpl.authStateReady();
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+
+      // Case 1: External older-SDK tab signed out (storage is now null)
+      const stopASpy = vi.spyOn(userA, '_stopProactiveRefresh');
+      storedBlob = null;
+      await authImpl._persistUserIfCurrent(userA);
+
+      expect(setIfSpy).toHaveBeenCalledTimes(1);
+      expect(storedBlob).toBeNull();
+      expect(authImpl.currentUser).toBeNull();
+      expect(stopASpy).toHaveBeenCalledTimes(1);
+      expect(stateSpy).toHaveBeenCalledWith(null);
+      expect(tokenSpy).toHaveBeenCalledWith(null);
+
+      // Case 2: External older-SDK tab switched from userA to userB
+      await authImpl._updateCurrentUser(userA);
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+      storedBlob = userB.toJSON();
+      await authImpl._persistUserIfCurrent(userA);
+
+      expect((storedBlob as Record<string, unknown>)?.uid).toBe('user-b');
+      expect(authImpl.currentUser?.uid).toBe('user-b');
+      expect(stateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ uid: 'user-b' })
+      );
+
+      // Case 3: External tab switched to a user from a different tenant -> reject and preserve currentUser
+      const otherTenantUser = testUser(authImpl, 'user-c', undefined, true);
+      otherTenantUser.tenantId = 'other-tenant';
+      storedBlob = otherTenantUser.toJSON();
+      stateSpy.mockClear();
+      await expect(
+        authImpl._persistUserIfCurrent(authImpl._currentUser)
+      ).rejects.toThrow('(auth/tenant-id-mismatch)');
+      expect(authImpl.currentUser?.uid).toBe('user-b');
+      expect(stateSpy).not.toHaveBeenCalled();
+
+      authImpl._stopProactiveRefresh();
+    });
   });
 
   describe('#signOut', () => {
@@ -1740,6 +1838,85 @@ describe('core/auth/auth_impl', () => {
       expect(authImpl.currentUser).toBeNull();
       expect(removeSpy).toHaveBeenCalledTimes(1);
       expect(stateSpy).toHaveBeenCalledWith(null);
+    });
+
+    it('reuses initial user from PersistenceUserManager.create() and skips _set when reload leaves user unchanged', async () => {
+      vi.spyOn(reload, '_reloadWithoutSaving').mockResolvedValue();
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      const expectedUser = testUser(authImpl, 'startup-cached-uid');
+      const getSpy = vi.fn().mockResolvedValue(expectedUser.toJSON());
+      const setSpy = vi.fn().mockResolvedValue(undefined);
+      const mockPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _set: setSpy,
+        _get: getSpy,
+        _remove: async () => {},
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      };
+
+      await authImpl._initializeWithPersistence([mockPersistence]);
+      await authImpl.authStateReady();
+
+      expect(authImpl.currentUser?.uid).toBe('startup-cached-uid');
+      expect(getSpy).toHaveBeenCalledTimes(1);
+      expect(setSpy).not.toHaveBeenCalled();
+    });
+
+    it('persists updated user during init when reload mutates user and preserves it if _set fails', async () => {
+      vi.spyOn(reload, '_reloadWithoutSaving').mockImplementation(
+        async user => {
+          user.displayName = 'Updated On Reload';
+        }
+      );
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      const expectedUser = testUser(authImpl, 'mutated-on-reload-uid');
+      const setSpy = vi.fn().mockRejectedValue(new Error('DB_TIMEOUT'));
+      const mockPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _set: setSpy,
+        _get: async <T>() => expectedUser.toJSON() as unknown as T,
+        _remove: async () => {},
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      };
+
+      await authImpl._initializeWithPersistence([mockPersistence]);
+      await authImpl.authStateReady();
+
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      expect(authImpl.currentUser?.uid).toBe('mutated-on-reload-uid');
+      expect(authImpl.currentUser?.displayName).toBe('Updated On Reload');
     });
   });
 
