@@ -25,10 +25,23 @@ import { EXCHANGE_TOKEN_TIMEOUT } from './constants';
 export function getRecaptcha(
   isEnterprise: boolean = false
 ): GreCAPTCHA | undefined {
-  if (isEnterprise) {
-    return self.grecaptcha?.enterprise;
-  }
-  return self.grecaptcha;
+  const recaptcha = isEnterprise
+    ? self.grecaptcha?.enterprise
+    : self.grecaptcha;
+  return typeof recaptcha?.ready === 'function' ? recaptcha : undefined;
+}
+
+/**
+ * Returns true when the full reCAPTCHA client has loaded (`render` and
+ * `execute` are defined), not just the loader stub that only provides `ready`.
+ */
+export function isRecaptchaClientLoaded(
+  grecaptcha: GreCAPTCHA | undefined
+): grecaptcha is GreCAPTCHA {
+  return (
+    typeof grecaptcha?.render === 'function' &&
+    typeof grecaptcha?.execute === 'function'
+  );
 }
 
 export function ensureActivated(app: FirebaseApp): void {

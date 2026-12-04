@@ -102,8 +102,8 @@ export function initializeAppCheck(
     }
   }
 
-  const appCheck = provider.initialize({ options });
   _activate(app, options.provider, options.isTokenAutoRefreshEnabled);
+  const appCheck = provider.initialize({ options });
   // If isTokenAutoRefreshEnabled is false, do not send any requests to the
   // exchange endpoint without an explicit call from the user either directly
   // or through another Firebase library (storage, functions, etc.)

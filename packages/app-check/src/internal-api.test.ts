@@ -88,8 +88,11 @@ describe('internal api', () => {
     token: string = fakeRecaptchaToken,
     isSuccess: boolean = true
   ): MockInstance {
-    getStateReference(app).reCAPTCHAState!.succeeded = isSuccess;
-
+    if (!isSuccess) {
+      return vi
+        .spyOn(recaptcha, 'getToken')
+        .mockRejectedValue(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
+    }
     return vi.spyOn(recaptcha, 'getToken').mockResolvedValue(token);
   }
 
@@ -328,6 +331,151 @@ describe('internal api', () => {
 
       expect(errorFn1).toHaveBeenCalledTimes(1);
       expect(errorFn1.mock.calls[0][0].message).toContain('exchange error');
+    });
+
+    it('does not notify INTERNAL listeners on error results, only on real tokens', async () => {
+      const appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+        isTokenAutoRefreshEnabled: false
+      });
+      stubGetRecaptchaToken();
+      const exchangeStub = vi
+        .spyOn(client, 'exchangeToken')
+        .mockRejectedValueOnce(new Error('exchange error'))
+        .mockResolvedValueOnce(fakeRecaptchaAppCheckToken);
+      const internalListener = vi.fn();
+      const externalListener = vi.fn();
+      const externalErrorFn = vi.fn();
+
+      addTokenListener(
+        appCheck as AppCheckService,
+        ListenerType.INTERNAL,
+        internalListener
+      );
+      addTokenListener(
+        appCheck as AppCheckService,
+        ListenerType.EXTERNAL,
+        externalListener,
+        externalErrorFn
+      );
+
+      const errorResult = await getToken(appCheck as AppCheckService);
+      expect(errorResult.error?.message).toContain('exchange error');
+      expect(internalListener).not.toHaveBeenCalled();
+      expect(externalListener).not.toHaveBeenCalled();
+      expect(externalErrorFn).toHaveBeenCalledTimes(1);
+
+      const validResult = await getToken(appCheck as AppCheckService);
+      expect(validResult).toEqual({ token: fakeRecaptchaAppCheckToken.token });
+      expect(internalListener).toHaveBeenCalledTimes(1);
+      expect(internalListener).toHaveBeenCalledWith({
+        token: fakeRecaptchaAppCheckToken.token
+      });
+      expect(externalListener).toHaveBeenCalledTimes(1);
+      expect(externalListener).toHaveBeenCalledWith({
+        token: fakeRecaptchaAppCheckToken.token
+      });
+      expect(exchangeStub).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not notify INTERNAL listeners on internalError results while EXTERNAL listeners still receive the valid token', async () => {
+      const appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+        isTokenAutoRefreshEnabled: false
+      });
+      setInitialState(app, {
+        ...getStateReference(app),
+        token: fakeCachedAppCheckToken
+      });
+      stubGetRecaptchaToken();
+      const refreshError = new Error('refresh failed');
+      vi.spyOn(client, 'exchangeToken').mockRejectedValue(refreshError);
+
+      const internalListener = vi.fn();
+      const externalListener = vi.fn();
+      const externalErrorFn = vi.fn();
+      addTokenListener(
+        appCheck as AppCheckService,
+        ListenerType.INTERNAL,
+        internalListener
+      );
+      addTokenListener(
+        appCheck as AppCheckService,
+        ListenerType.EXTERNAL,
+        externalListener,
+        externalErrorFn
+      );
+      // Flush initial valid-token notification from addTokenListener().
+      await Promise.resolve();
+      internalListener.mockClear();
+      externalListener.mockClear();
+
+      const result = await getToken(appCheck as AppCheckService, true);
+      expect(result).toEqual({
+        token: fakeCachedAppCheckToken.token,
+        internalError: refreshError
+      });
+      expect(internalListener).not.toHaveBeenCalled();
+      expect(externalErrorFn).not.toHaveBeenCalled();
+      expect(externalListener).toHaveBeenCalledTimes(1);
+      expect(externalListener).toHaveBeenCalledWith({
+        token: fakeCachedAppCheckToken.token,
+        internalError: refreshError
+      });
+    });
+
+    it('notifies listeners when a new token is exchanged in debug mode and skips INTERNAL listeners on debug errors', async () => {
+      const debugState = getDebugState();
+      debugState.enabled = true;
+      debugState.token = new Deferred();
+      debugState.token.resolve('my-debug-token');
+
+      const appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+        isTokenAutoRefreshEnabled: false
+      });
+      const exchangeStub = vi
+        .spyOn(client, 'exchangeToken')
+        .mockRejectedValueOnce(new Error('debug exchange failed'))
+        .mockResolvedValueOnce(fakeRecaptchaAppCheckToken);
+
+      const internalListener = vi.fn();
+      const externalListener = vi.fn();
+      const externalErrorFn = vi.fn();
+      addTokenListener(
+        appCheck as AppCheckService,
+        ListenerType.INTERNAL,
+        internalListener
+      );
+      addTokenListener(
+        appCheck as AppCheckService,
+        ListenerType.EXTERNAL,
+        externalListener,
+        externalErrorFn
+      );
+
+      const failedResult = await getToken(appCheck as AppCheckService);
+      expect(failedResult.error?.message).toContain('debug exchange failed');
+      expect(internalListener).not.toHaveBeenCalled();
+      expect(externalListener).not.toHaveBeenCalled();
+      expect(externalErrorFn).toHaveBeenCalledTimes(1);
+
+      const appCheckService = appCheck as AppCheckService;
+      const [token1, token2] = await Promise.all([
+        getToken(appCheckService),
+        getToken(appCheckService)
+      ]);
+      expect(token1).toEqual({ token: fakeRecaptchaAppCheckToken.token });
+      expect(token2).toEqual({ token: fakeRecaptchaAppCheckToken.token });
+      expect(internalListener).toHaveBeenCalledTimes(1);
+      expect(internalListener).toHaveBeenCalledWith({
+        token: fakeRecaptchaAppCheckToken.token
+      });
+      expect(externalListener).toHaveBeenCalledTimes(1);
+      expect(externalListener).toHaveBeenCalledWith({
+        token: fakeRecaptchaAppCheckToken.token
+      });
+      expect(exchangeStub).toHaveBeenCalledTimes(2);
     });
 
     it('ignores listeners that throw', async () => {
@@ -877,11 +1025,19 @@ describe('internal api', () => {
           provider,
           isTokenAutoRefreshEnabled: false
         });
-        const listener = vi.fn();
+        const internalListener = vi.fn();
+        const externalListener = vi.fn();
+        const externalErrorFn = vi.fn();
         addTokenListener(
           appCheck as AppCheckService,
           ListenerType.INTERNAL,
-          listener
+          internalListener
+        );
+        addTokenListener(
+          appCheck as AppCheckService,
+          ListenerType.EXTERNAL,
+          externalListener,
+          externalErrorFn
         );
 
         const first = getToken(appCheck as AppCheckService);
@@ -893,17 +1049,21 @@ describe('internal api', () => {
         calls[1].resolve(makeAppToken('token-b'));
         expect(await second).toEqual({ token: 'token-b' });
 
-        expect(listener).toHaveBeenCalledTimes(2);
-        expect((listener.mock.calls[0][0].error as FirebaseError).code).toBe(
+        expect(internalListener).toHaveBeenCalledTimes(1);
+        expect(internalListener.mock.calls[0][0]).toEqual({ token: 'token-b' });
+        expect(externalErrorFn).toHaveBeenCalledTimes(1);
+        expect((externalErrorFn.mock.calls[0][0] as FirebaseError).code).toBe(
           'appCheck/exchange-timeout'
         );
-        expect(listener.mock.calls[1][0]).toEqual({ token: 'token-b' });
+        expect(externalListener).toHaveBeenCalledTimes(1);
+        expect(externalListener.mock.calls[0][0]).toEqual({ token: 'token-b' });
         const writesBefore = storageWriteStub.mock.calls.length;
 
         calls[0].resolve(makeAppToken('token-a'));
         await vi.advanceTimersByTimeAsync(0);
 
-        expect(listener).toHaveBeenCalledTimes(2);
+        expect(internalListener).toHaveBeenCalledTimes(1);
+        expect(externalListener).toHaveBeenCalledTimes(1);
         expect(storageWriteStub.mock.calls.length).toBe(writesBefore);
         expect(getStateReference(app).token?.token).toBe('token-b');
       });
@@ -916,24 +1076,34 @@ describe('internal api', () => {
           provider,
           isTokenAutoRefreshEnabled: false
         });
-        const listener = vi.fn();
+        const internalListener = vi.fn();
+        const externalListener = vi.fn();
+        const externalErrorFn = vi.fn();
         addTokenListener(
           appCheck as AppCheckService,
           ListenerType.INTERNAL,
-          listener
+          internalListener
+        );
+        addTokenListener(
+          appCheck as AppCheckService,
+          ListenerType.EXTERNAL,
+          externalListener,
+          externalErrorFn
         );
 
         const first = getToken(appCheck as AppCheckService);
         await until(() => calls.length === 1);
         await vi.advanceTimersByTimeAsync(EXCHANGE_TOKEN_TIMEOUT);
         await first;
-        expect(listener).toHaveBeenCalledTimes(1);
+        expect(internalListener).not.toHaveBeenCalled();
+        expect(externalErrorFn).toHaveBeenCalledTimes(1);
         const writesBefore = storageWriteStub.mock.calls.length;
 
         calls[0].reject(new Error('late failure'));
         await vi.advanceTimersByTimeAsync(0);
 
-        expect(listener).toHaveBeenCalledTimes(1);
+        expect(internalListener).not.toHaveBeenCalled();
+        expect(externalErrorFn).toHaveBeenCalledTimes(1);
         expect(storageWriteStub.mock.calls.length).toBe(writesBefore);
         expect(getStateReference(app).token).toBeUndefined();
         expect(getStateReference(app).exchangeTokenPromise).toBeUndefined();
@@ -1048,7 +1218,6 @@ describe('internal api', () => {
         const appCheck = initializeAppCheck(app, {
           provider: new ReCaptchaV3Provider(FAKE_SITE_KEY)
         });
-        getStateReference(app).reCAPTCHAState!.succeeded = true;
         // Only the first call, the ordinary exchange, never returns.
         const started = new Deferred<void>();
         let recaptchaCalls = 0;

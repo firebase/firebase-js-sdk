@@ -15,8 +15,6 @@
  * limitations under the License.
  */
 
-import { Deferred } from '@firebase/util';
-
 /**
  * Port from auth proactiverefresh.js
  *
@@ -24,8 +22,10 @@ import { Deferred } from '@firebase/util';
 // TODO: move it to @firebase/util?
 // TODO: allow to config whether refresh should happen in the background
 export class Refresher {
-  private pending: Deferred<unknown> | null = null;
   private nextErrorWaitInterval: number;
+  private generation = 0;
+  private running = false;
+  private timeoutId: ReturnType<typeof setTimeout> | null = null;
   constructor(
     private readonly operation: () => Promise<unknown>,
     private readonly retryPolicy: (error: unknown) => boolean,
@@ -43,60 +43,56 @@ export class Refresher {
   }
 
   start(): void {
+    this.stop();
     this.nextErrorWaitInterval = this.lowerBound;
-    this.process(true).catch(() => {
-      /* we don't care about the result */
-    });
+    this.running = true;
+    this.schedule(true, this.generation);
   }
 
   stop(): void {
-    if (this.pending) {
-      this.pending.reject('cancelled');
-      this.pending = null;
+    this.running = false;
+    this.generation++;
+    if (this.timeoutId !== null) {
+      clearTimeout(this.timeoutId);
+      this.timeoutId = null;
     }
   }
 
   isRunning(): boolean {
-    return !!this.pending;
+    return this.running;
   }
 
-  private async process(hasSucceeded: boolean): Promise<void> {
-    this.stop();
-    try {
-      this.pending = new Deferred();
-      this.pending.promise.catch(_e => {
-        /* ignore */
-      });
-      await sleep(this.getNextRun(hasSucceeded));
+  private isCurrentRun(runGeneration: number): boolean {
+    return this.running && runGeneration === this.generation;
+  }
 
-      // Why do we resolve a promise, then immediate wait for it?
-      // We do it to make the promise chain cancellable.
-      // We can call stop() which rejects the promise before the following line execute, which makes
-      // the code jump to the catch block.
-      // TODO: unit test this
-      this.pending.resolve();
-      await this.pending.promise;
-      this.pending = new Deferred();
-      this.pending.promise.catch(_e => {
-        /* ignore */
-      });
-      await this.operation();
-
-      this.pending.resolve();
-      await this.pending.promise;
-
-      this.process(true).catch(() => {
-        /* we don't care about the result */
-      });
-    } catch (error) {
-      if (this.retryPolicy(error)) {
-        this.process(false).catch(() => {
-          /* we don't care about the result */
-        });
-      } else {
-        this.stop();
-      }
+  private schedule(hasSucceeded: boolean, runGeneration: number): void {
+    if (!this.isCurrentRun(runGeneration)) {
+      return;
     }
+    const waitDuration = this.getNextRun(hasSucceeded);
+    if (!this.isCurrentRun(runGeneration)) {
+      return;
+    }
+    this.timeoutId = setTimeout(async () => {
+      this.timeoutId = null;
+      if (!this.isCurrentRun(runGeneration)) {
+        return;
+      }
+      try {
+        await this.operation();
+        this.schedule(true, runGeneration);
+      } catch (error) {
+        if (!this.isCurrentRun(runGeneration)) {
+          return;
+        }
+        if (this.retryPolicy(error)) {
+          this.schedule(false, runGeneration);
+        } else if (runGeneration === this.generation) {
+          this.stop();
+        }
+      }
+    }, waitDuration);
   }
 
   private getNextRun(hasSucceeded: boolean): number {
@@ -118,10 +114,4 @@ export class Refresher {
       return currentErrorWaitInterval;
     }
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise<void>(resolve => {
-    setTimeout(resolve, ms);
-  });
 }
