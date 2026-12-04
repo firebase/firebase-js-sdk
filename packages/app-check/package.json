@@ -27,6 +27,7 @@
     "test": "run-p --npm-path npm lint test:browser",
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:browser",
     "test:browser": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser:debug": "vitest --browser.headless=false",
     "trusted-type-check": "tsec -p tsconfig.json --noEmit",
     "api-report": "api-extractor run --local --verbose",

@@ -38,6 +38,7 @@
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",
     "test:all:ci": "yarn test:ci",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "vitest run --project=browser",
     "test:node": "vitest run --project=node",
     "trusted-type-check": "tsec -p tsconfig.json --noEmit",
@@ -59,7 +60,7 @@
     "@firebase/app-compat": "0.5.23",
     "rollup": "4.62.2",
     "rollup-plugin-sourcemaps": "0.6.3",
-    "@rollup/plugin-terser": "0.4.4",
+    "@rollup/plugin-terser": "1.0.2",
     "rollup-plugin-typescript2": "0.37.0",
     "@rollup/plugin-node-resolve": "16.0.0",
     "typescript": "5.5.4"

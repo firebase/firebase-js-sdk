@@ -17,7 +17,11 @@
 
 import { _getProvider, FirebaseApp, getApp } from '@firebase/app';
 import { CrashlyticsInternal, ErrorWithSymbol } from './types';
-import { ALREADY_LOGGED_FLAG, CRASHLYTICS_TYPE } from './constants';
+import {
+  ALREADY_LOGGED_FLAG,
+  CRASHLYTICS_TYPE,
+  ERROR_LOGGER_NAME
+} from './constants';
 import { Crashlytics, CrashlyticsOptions } from './public-types';
 import { Provider } from '@firebase/component';
 import { Attributes, SeverityNumber } from '@opentelemetry/api';
@@ -110,7 +114,7 @@ export function recordError(
     onErrorLogRecordProcessor
   } = crashlytics as CrashlyticsInternal;
 
-  const logger = loggerProvider.getLogger('error-logger');
+  const logger = loggerProvider.getLogger(ERROR_LOGGER_NAME);
   const customAttributes: Attributes = attributes ? { ...attributes } : {};
 
   if (error instanceof Error) {
