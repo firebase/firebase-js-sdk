@@ -35,7 +35,9 @@ import {
   removeTokenListener,
   formatDummyToken,
   defaultTokenErrorData,
-  getLimitedUseToken
+  getLimitedUseToken,
+  registerEventListeners,
+  updateToken
 } from './internal-api';
 import { logger } from './logger';
 import {
@@ -2904,10 +2906,11 @@ describe('internal api', () => {
         vi.useFakeTimers({ now: 0 });
         const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
         const pending1 = new Deferred<AppCheckTokenInternal>();
+        const pending2 = new Deferred<AppCheckTokenInternal>();
         const providerGetToken = vi
           .spyOn(provider, 'getToken')
           .mockReturnValueOnce(pending1.promise)
-          .mockRejectedValue(networkError());
+          .mockReturnValueOnce(pending2.promise);
 
         setVisibility('hidden');
         initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
@@ -2916,14 +2919,17 @@ describe('internal api', () => {
         expect(providerGetToken).toHaveBeenCalledTimes(1);
 
         // `online` fires while tab stays hidden; stale gen-1 failure triggers
-        // start() (gen-2) and clears wasLastFailureWhenHiddenOrOffline.
+        // start() (gen-2) and must not overwrite wasLastFailureWhenHiddenOrOffline.
         setOnline(true);
         pending1.reject(networkError());
-        await Promise.resolve();
-        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
         expect(getStateReference(app).wasLastFailureWhenHiddenOrOffline).toBe(
           false
         );
+
+        pending2.resolve(freshToken());
+        await vi.advanceTimersByTimeAsync(0);
       });
 
       it('adopting another tab token from IndexedDB while locally throttled does not wake refresher early', async () => {
@@ -3321,6 +3327,367 @@ describe('internal api', () => {
         expect(listener).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
 
+        await deleteApp(tempApp);
+      });
+
+      it('retries immediately when returning visible mid-exchange after hidden backoff, but keeps backoff on hidden -> visible -> hidden', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const hiddenHanging = new Deferred<AppCheckTokenInternal>();
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          // 6 failures build hidden backoff to 16 min (30, 60, 120, 240, 480, 960 s).
+          .mockRejectedValueOnce(networkError())
+          .mockRejectedValueOnce(networkError())
+          .mockRejectedValueOnce(networkError())
+          .mockRejectedValueOnce(networkError())
+          .mockRejectedValueOnce(networkError())
+          .mockRejectedValueOnce(networkError())
+          // 7th attempt starts while hidden, then hangs while user returns visible.
+          .mockReturnValueOnce(hiddenHanging.promise)
+          .mockResolvedValueOnce(freshToken('recovered-on-visible'));
+
+        setVisibility('hidden');
+        initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+        await getStateReference(app).cachedTokenPromise;
+
+        // 0 + 30 + 60 + 120 + 240 + 480 + 960 = 1890 s triggers attempt 7.
+        await vi.advanceTimersByTimeAsync(1890 * 1000);
+        expect(providerGetToken).toHaveBeenCalledTimes(7);
+
+        // User switches back to the tab while attempt 7 is still in flight.
+        setVisibility('visible');
+        hiddenHanging.reject(networkError());
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(8);
+        expect(getStateReference(app).token?.token).toBe(
+          'recovered-on-visible'
+        );
+
+        // Second app: hidden -> visible -> hidden mid-exchange must NOT reset
+        // backoff while hidden, and still recovers once truly visible again.
+        const tempApp = getFullApp('hidden-visible-hidden');
+        const provider2 = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const midAttempt = new Deferred<AppCheckTokenInternal>();
+        const provider2GetToken = vi
+          .spyOn(provider2, 'getToken')
+          .mockRejectedValueOnce(networkError())
+          .mockReturnValueOnce(midAttempt.promise)
+          .mockResolvedValueOnce(freshToken('recovered-later'));
+
+        setVisibility('hidden');
+        initializeAppCheck(tempApp, {
+          provider: provider2,
+          isTokenAutoRefreshEnabled: true
+        });
+        await getStateReference(tempApp).cachedTokenPromise;
+        // Attempt 1 fails (30 s wait), attempt 2 starts at 30 s and hangs.
+        await vi.advanceTimersByTimeAsync(30 * 1000);
+        expect(provider2GetToken).toHaveBeenCalledTimes(2);
+
+        // Brief switch to visible then back to hidden before attempt 2 fails.
+        setVisibility('visible');
+        setVisibility('hidden');
+        midAttempt.reject(networkError());
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(provider2GetToken).toHaveBeenCalledTimes(2);
+        expect(
+          getStateReference(tempApp).wasLastFailureWhenHiddenOrOffline
+        ).toBe(true);
+
+        // Returning visible for real retries right away.
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(provider2GetToken).toHaveBeenCalledTimes(3);
+        expect(getStateReference(tempApp).token?.token).toBe('recovered-later');
+        await deleteApp(tempApp);
+      });
+
+      it('online event after a visible wake-up failure retries immediately while still honoring throttles and non-due tokens', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockRejectedValueOnce(networkError())
+          .mockImplementationOnce(async () => freshToken('after-online'));
+
+        // Visible + navigator.onLine true, but network fails on wake -> 30 s wait.
+        initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+        await getStateReference(app).cachedTokenPromise;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+        expect(getStateReference(app).wasLastFailureWhenHiddenOrOffline).toBe(
+          false
+        );
+
+        // 100 ms later, browser fires `online`: retries immediately instead of waiting 30 s.
+        await vi.advanceTimersByTimeAsync(100);
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
+        expect(getStateReference(app).token?.token).toBe('after-online');
+
+        // With a valid non-due token (due in 35 min), `online` at 10 min does not exchange early.
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
+
+        // Active server throttle (401 5 s) is still honored when `online` fires.
+        const tempApp = getFullApp('online-throttle-check');
+        const provider2 = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const provider2GetToken = vi
+          .spyOn(provider2, 'getToken')
+          .mockRejectedValueOnce(
+            ERROR_FACTORY.create(AppCheckError.INITIAL_THROTTLE, {
+              time: '5s',
+              httpStatus: 401,
+              allowRequestsAfter: Date.now() + 5000
+            })
+          )
+          .mockImplementationOnce(async () => freshToken('after-5s'));
+
+        initializeAppCheck(tempApp, {
+          provider: provider2,
+          isTokenAutoRefreshEnabled: true
+        });
+        await getStateReference(tempApp).cachedTokenPromise;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(provider2GetToken).toHaveBeenCalledTimes(1);
+
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(provider2GetToken).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(provider2GetToken).toHaveBeenCalledTimes(2);
+        await deleteApp(tempApp);
+      });
+
+      it('proactive refresh with no token in memory respects disable, offline, and active throttle after pre-refresh IDB read', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockImplementation(async () => freshToken('should-not-fire-early'));
+        const appCheck = initializeAppCheck(app, {
+          provider,
+          isTokenAutoRefreshEnabled: true
+        }) as AppCheckService;
+        await getStateReference(app).cachedTokenPromise;
+
+        // 1. Auto-refresh disabled while pre-refresh IDB read is pending.
+        const idb1 = new Deferred<AppCheckTokenInternal | undefined>();
+        storageReadStub.mockReturnValueOnce(idb1.promise);
+        await vi.advanceTimersByTimeAsync(0);
+        setTokenAutoRefreshEnabled(appCheck, false);
+        idb1.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(providerGetToken).not.toHaveBeenCalled();
+
+        // 2. navigator.onLine turns false (no offline event) mid-IDB read.
+        const idb2 = new Deferred<AppCheckTokenInternal | undefined>();
+        storageReadStub.mockReturnValueOnce(idb2.promise);
+        setTokenAutoRefreshEnabled(appCheck, true);
+        await vi.advanceTimersByTimeAsync(0);
+        const onLineSpy = vi
+          .spyOn(Navigator.prototype, 'onLine', 'get')
+          .mockReturnValue(false);
+        idb2.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(providerGetToken).not.toHaveBeenCalled();
+        expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+
+        // 3. Throttle arriving while pre-refresh IDB read is pending: adopts a
+        // valid-but-due IDB token without hitting the provider before
+        // allowRequestsAfter elapses.
+        onLineSpy.mockReturnValue(true);
+        const listener = vi.fn();
+        addTokenListener(appCheck, ListenerType.INTERNAL, listener);
+        const idb3 = new Deferred<AppCheckTokenInternal | undefined>();
+        storageReadStub.mockReturnValueOnce(idb3.promise);
+        window.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(0);
+        getStateReference(app).allowRequestsAfter = Date.now() + 60 * 1000;
+        idb3.resolve({
+          token: 'adopted-due-token',
+          issuedAtTimeMillis: Date.now() - 58 * 60 * 1000,
+          expireTimeMillis: Date.now() + 2 * 60 * 1000
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(listener).toHaveBeenCalledWith({ token: 'adopted-due-token' });
+        expect(providerGetToken).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(60 * 1000);
+        expect(providerGetToken).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+      });
+
+      it('ignores stale refresher generation when offline -> online restarts during pre-refresh IDB read', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockImplementation(async () => freshToken('gen2-token'));
+        initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+        await getStateReference(app).cachedTokenPromise;
+
+        const idbGen1 = new Deferred<AppCheckTokenInternal | undefined>();
+        const idbGen2 = new Deferred<AppCheckTokenInternal | undefined>();
+        storageReadStub
+          .mockReturnValueOnce(idbGen1.promise)
+          .mockReturnValueOnce(idbGen2.promise);
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(storageReadStub).toHaveBeenCalledTimes(2); // startup + gen 1
+
+        // Restart refresher via offline -> online while gen 1 is mid-IDB read.
+        setOnline(false);
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(storageReadStub).toHaveBeenCalledTimes(3); // + gen 2
+
+        // Resolving stale gen 1 must not start an exchange.
+        idbGen1.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).not.toHaveBeenCalled();
+
+        // Resolving current gen 2 runs one exchange.
+        idbGen2.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+        expect(getStateReference(app).token?.token).toBe('gen2-token');
+      });
+
+      it('stops refresher via retryPolicy when navigator.onLine turns false mid-exchange without an offline event', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const pending = new Deferred<AppCheckTokenInternal>();
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockReturnValueOnce(pending.promise)
+          .mockImplementationOnce(async () => freshToken('back-online'));
+        initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+        await getStateReference(app).cachedTokenPromise;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+
+        // Flip navigator.onLine false without firing `offline`, then fail exchange.
+        vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+        pending.reject(networkError());
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+        expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+        expect(getStateReference(app).wasLastFailureWhenHiddenOrOffline).toBe(
+          false
+        );
+
+        // Returning online resumes immediately.
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
+        expect(getStateReference(app).token?.token).toBe('back-online');
+      });
+
+      it('prefers newer valid state.token over an expired local token when forceRefresh fails', async () => {
+        vi.useFakeTimers({ now: 0 });
+        storageReadStub.mockResolvedValue({
+          token: 'expiring-soon',
+          issuedAtTimeMillis: 0,
+          expireTimeMillis: 10 * 1000
+        });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const pending = new Deferred<AppCheckTokenInternal>();
+        vi.spyOn(provider, 'getToken').mockReturnValueOnce(pending.promise);
+        const appCheck = initializeAppCheck(app, {
+          provider
+        }) as AppCheckService;
+        await getStateReference(app).cachedTokenPromise;
+
+        const forceCall = getToken(appCheck, true);
+        await vi.advanceTimersByTimeAsync(20 * 1000);
+        // Local `token` captured at entry is now expired, but state.token is updated.
+        updateToken(app, freshToken('newer-valid-token'), {
+          fromExchange: false
+        });
+        pending.reject(networkError());
+
+        const res = await forceCall;
+        expect(res.token).toBe('newer-valid-token');
+        expect(res.error).toBeUndefined();
+        expect(res.internalError).toBeDefined();
+      });
+
+      it('post-startup getToken(false) does not clobber a shorter-TTL concurrent forceRefresh, and deleted apps ignore addTokenListener/registerEventListeners', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        vi.spyOn(provider, 'getToken').mockResolvedValueOnce({
+          token: 'fresh-short-ttl',
+          issuedAtTimeMillis: 0,
+          expireTimeMillis: 10 * 60 * 1000
+        });
+        const appCheck = initializeAppCheck(app, {
+          provider
+        }) as AppCheckService;
+        await getStateReference(app).cachedTokenPromise;
+
+        // Start getToken(false) which awaits post-startup IDB read.
+        const slowRead = new Deferred<AppCheckTokenInternal | undefined>();
+        storageReadStub.mockReturnValueOnce(slowRead.promise);
+        const normalCall = getToken(appCheck, false);
+
+        // Meanwhile forceRefresh mints a fresh shorter-TTL token into state.token.
+        const forced = await getToken(appCheck, true);
+        expect(forced).toEqual({ token: 'fresh-short-ttl' });
+
+        // Slow IDB read returns an older token with a later expiry; must not clobber.
+        slowRead.resolve({
+          token: 'stale-long-ttl',
+          issuedAtTimeMillis: -oneHour,
+          expireTimeMillis: 2 * oneHour
+        });
+        expect(await normalCall).toEqual({ token: 'fresh-short-ttl' });
+        expect(getStateReference(app).token?.token).toBe('fresh-short-ttl');
+
+        // Startup cachedTokenPromise must not resurrect a pre-forceRefresh token
+        // after an explicit forceRefresh minted and expired a shorter token.
+        const tempApp = getFullApp('no-resurrect-startup');
+        const startupRead = new Deferred<AppCheckTokenInternal | undefined>();
+        storageReadStub.mockReturnValueOnce(startupRead.promise);
+        const provider2 = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const provider2GetToken = vi
+          .spyOn(provider2, 'getToken')
+          .mockResolvedValueOnce({
+            token: 'forced-6m',
+            issuedAtTimeMillis: 0,
+            expireTimeMillis: 6 * 60 * 1000
+          })
+          .mockImplementationOnce(async () => freshToken('post-expiry-fresh'));
+        const appCheck2 = initializeAppCheck(tempApp, {
+          provider: provider2
+        }) as AppCheckService;
+        const waitingOnStartup = getToken(appCheck2, false);
+        expect(await getToken(appCheck2, true)).toEqual({ token: 'forced-6m' });
+
+        await vi.advanceTimersByTimeAsync(7 * 60 * 1000);
+        startupRead.resolve({
+          token: 'old-startup-2h',
+          issuedAtTimeMillis: -oneHour,
+          expireTimeMillis: 2 * oneHour
+        });
+        expect(await waitingOnStartup).toEqual({ token: 'post-expiry-fresh' });
+        expect(provider2GetToken).toHaveBeenCalledTimes(2);
+
+        // Deleted app ignores addTokenListener and registerEventListeners.
+        await appCheck2._delete();
+        const afterDeleteListener = vi.fn();
+        addTokenListener(appCheck2, ListenerType.INTERNAL, afterDeleteListener);
+        registerEventListeners(appCheck2);
+        expect(getStateReference(tempApp).tokenObservers).not.toContainEqual(
+          expect.objectContaining({ next: afterDeleteListener })
+        );
+        expect(
+          getStateReference(tempApp).eventListenersCleanup
+        ).toBeUndefined();
         await deleteApp(tempApp);
       });
     });

@@ -119,7 +119,7 @@ export function isOffline(
   return env.navigator?.onLine === false && canTrustOnLine(env);
 }
 
-export function isPausedEnvironment(
+export function isHiddenOrOffline(
   env: VisibilityNetworkEnv = getDefaultEnv()
 ): boolean {
   return isTabHidden(env) || isOffline(env);

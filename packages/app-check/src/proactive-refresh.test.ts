@@ -499,4 +499,39 @@ describe('proactive refresh', () => {
 
     refresher.stop();
   });
+
+  it('passes isCurrent() to operation and flips it false after stop() or start()', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const checks: Array<() => boolean> = [];
+    const deferreds = [new Deferred<void>(), new Deferred<void>()];
+    const refresher = new Refresher(
+      isCurrent => {
+        const idx = checks.length;
+        checks.push(isCurrent);
+        return deferreds[idx].promise;
+      },
+      () => true,
+      () => 0,
+      10,
+      100
+    );
+
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(checks).toHaveLength(1);
+    expect(checks[0]()).toBe(true);
+
+    // Restarting flips generation 1's isCurrent() to false while gen 2 is true.
+    refresher.start();
+    expect(checks[0]()).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(checks).toHaveLength(2);
+    expect(checks[1]()).toBe(true);
+
+    // Stopping flips generation 2's isCurrent() to false.
+    refresher.stop();
+    expect(checks[1]()).toBe(false);
+    deferreds[0].resolve();
+    deferreds[1].resolve();
+  });
 });
