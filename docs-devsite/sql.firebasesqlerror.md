@@ -153,7 +153,7 @@ if (!res.success) {
   const { category, code, message, details, hint, status } = res.error;
   if (category === FirebaseSqlErrorCategory.SQL_POSTGREST && code === '42501') {
     console.error('Database privilege error:', message, hint);
-  } else if (code === Code.UNAUTHORIZED) {
+  } else if (code === Code.UNAUTHENTICATED || code === Code.PERMISSION_DENIED) {
     console.error('Auth or App Check rejected:', status, details);
   }
 }

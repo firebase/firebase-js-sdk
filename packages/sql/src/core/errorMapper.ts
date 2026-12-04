@@ -16,12 +16,7 @@
  */
 
 import type { MapPostgrestError } from './context';
-import {
-  Code,
-  FirebaseSqlError,
-  FirebaseSqlErrorCategory,
-  type FirebaseSqlErrorCode
-} from './error';
+import { Code, FirebaseSqlError, FirebaseSqlErrorCategory } from './error';
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -52,25 +47,35 @@ function normalizeHint(hint: unknown): string | undefined {
   return normalizeNonEmptyString(hint);
 }
 
-function mapPlatformStatusToCode(
-  status: number,
-  rpcStatus?: unknown
-): FirebaseSqlErrorCode {
-  if (
-    status === 401 ||
-    status === 403 ||
-    rpcStatus === 'UNAUTHENTICATED' ||
-    rpcStatus === 'PERMISSION_DENIED'
-  ) {
-    return Code.UNAUTHORIZED;
+function mapPlatformStatusToCode(status: number, rpcStatus?: unknown): string {
+  if (typeof rpcStatus === 'string') {
+    const trimmed = rpcStatus.trim();
+    if (trimmed.length > 0) {
+      return trimmed.toLowerCase().replace(/_/g, '-');
+    }
   }
-  if (status === 400 || rpcStatus === 'INVALID_ARGUMENT') {
-    return Code.INVALID_ARGUMENT;
+  switch (status) {
+    case 400:
+      return Code.INVALID_ARGUMENT;
+    case 401:
+      return Code.UNAUTHENTICATED;
+    case 403:
+      return Code.PERMISSION_DENIED;
+    case 404:
+      return Code.NOT_FOUND;
+    case 429:
+      return Code.RESOURCE_EXHAUSTED;
+    case 500:
+      return Code.INTERNAL;
+    case 501:
+      return Code.UNIMPLEMENTED;
+    case 503:
+      return Code.UNAVAILABLE;
+    case 504:
+      return Code.DEADLINE_EXCEEDED;
+    default:
+      return Code.OTHER;
   }
-  if (status === 501 || rpcStatus === 'UNIMPLEMENTED') {
-    return Code.NOT_SUPPORTED;
-  }
-  return Code.OTHER;
 }
 
 /**
@@ -82,7 +87,7 @@ function mapPlatformStatusToCode(
  * identical tiers of error responses:
  *
  * 1. `SQL_CLIENT`: Local client or network transport failures (offline, network drops, client termination
- *    via `NOT_INITIALIZED`, or invalid client configuration).
+ *    via `TERMINATED`, or invalid client configuration).
  * 2. `SQL_PLATFORM`: Google OnePlatform / ESF pre-adapter JSON envelopes (`{ error: { code, message, status, details } }`)
  *    emitted by Google Cloud infrastructure before reaching PostgREST (e.g. invalid App Check token,
  *    IAM authentication/permission rejections, quota limits).

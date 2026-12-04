@@ -34,7 +34,7 @@ import { FirebaseError } from '@firebase/util';
  * import { Code, type FirebaseSqlErrorCode } from 'firebase/sql';
  *
  * function isAuthFailure(code: FirebaseSqlErrorCode | string): boolean {
- *   return code === Code.UNAUTHORIZED;
+ *   return code === Code.UNAUTHENTICATED || code === Code.PERMISSION_DENIED;
  * }
  * ```
  *
@@ -43,11 +43,19 @@ import { FirebaseError } from '@firebase/util';
 export type FirebaseSqlErrorCode =
   | 'other'
   | 'already-initialized'
-  | 'not-initialized'
+  | 'terminated'
   | 'not-supported'
   | 'invalid-argument'
-  | 'partial-error'
-  | 'unauthorized';
+  | 'reserved-header'
+  | 'unauthenticated'
+  | 'permission-denied'
+  | 'not-found'
+  | 'resource-exhausted'
+  | 'failed-precondition'
+  | 'unimplemented'
+  | 'internal'
+  | 'unavailable'
+  | 'deadline-exceeded';
 
 /**
  * Alias for {@link FirebaseSqlErrorCode}.
@@ -57,7 +65,7 @@ export type FirebaseSqlErrorCode =
  * ```ts
  * import { Code } from 'firebase/sql';
  *
- * const expected: Code = Code.NOT_INITIALIZED;
+ * const expected: Code = Code.TERMINATED;
  * ```
  *
  * @public
@@ -71,33 +79,55 @@ export type Code = FirebaseSqlErrorCode;
  * Compare against `error.code` when handling `'sql-client'` and `'sql-platform'` errors.
  *
  * `Code.INVALID_ARGUMENT` (`'invalid-argument'`): missing `projectId`, `serviceId`, or `location`
- * (in {@link (getSql:1) | getSql()}), invalid `port`, dot-segment resource name (`'.'` or `'..'`,
- * in {@link FirebaseSql.from} or {@link FirebaseSql.rpc}), disallowed HTTP header (in
- * {@link FirebaseSql.setHeaders} or {@link Builder.setHeader}), or HTTP 400 non-PostgREST gateway
- * rejection.
+ * (in {@link (getSql:1) | getSql()}), invalid `port`, blank or dot-segment resource name (`''`,
+ * `'.'`, or `'..'`, in {@link FirebaseSql.from} or {@link FirebaseSql.rpc}), or HTTP 400
+ * non-PostgREST gateway rejection.
  *
- * `Code.NOT_INITIALIZED` (`'not-initialized'`): client method ({@link FirebaseSql.setHeaders},
+ * `Code.RESERVED_HEADER` (`'reserved-header'`): disallowed/protected HTTP header passed to
+ * {@link FirebaseSql.setHeaders} or {@link Builder.setHeader}.
+ *
+ * `Code.TERMINATED` (`'terminated'`): client method ({@link FirebaseSql.setHeaders},
  * {@link FirebaseSql.from}, {@link FirebaseSql.rpc}) or builder operation called or settled after
  * {@link terminate} or `deleteApp()`.
  *
- * `Code.NOT_SUPPORTED` (`'not-supported'`): global `fetch` unavailable in runtime (`'sql-client'`),
- * or HTTP 501 / `UNIMPLEMENTED` gateway rejection (`'sql-platform'`).
+ * `Code.NOT_SUPPORTED` (`'not-supported'`): global `fetch` unavailable in runtime (`'sql-client'`).
  *
- * `Code.UNAUTHORIZED` (`'unauthorized'`): emitted for `'sql-platform'` HTTP 401/403 or
- * `UNAUTHENTICATED` / `PERMISSION_DENIED` gateway, IAM, or App Check rejections. PostgreSQL and
- * PostgREST privilege errors preserve SQLSTATE `'42501'` or `'PGRST*'` under `'sql-postgrest'`, and
- * client-side Auth `getToken()` failures map to `Code.OTHER` under `'sql-client'`.
+ * `Code.UNAUTHENTICATED` (`'unauthenticated'`): emitted for `'sql-platform'` HTTP 401 or
+ * `UNAUTHENTICATED` gateway/IAM rejections.
+ *
+ * `Code.PERMISSION_DENIED` (`'permission-denied'`): emitted for `'sql-platform'` HTTP 403 or
+ * `PERMISSION_DENIED` App Check or IAM rejections. PostgreSQL and PostgREST privilege errors
+ * preserve SQLSTATE `'42501'` or `'PGRST*'` under `'sql-postgrest'`, and client-side Auth
+ * `getToken()` failures map to `Code.OTHER` under `'sql-client'`.
+ *
+ * `Code.NOT_FOUND` (`'not-found'`): emitted for `'sql-platform'` HTTP 404 or `NOT_FOUND`
+ * gateway rejections (for example, when the service does not exist).
+ *
+ * `Code.RESOURCE_EXHAUSTED` (`'resource-exhausted'`): emitted for `'sql-platform'` HTTP 429 or
+ * `RESOURCE_EXHAUSTED` quota rejections.
+ *
+ * `Code.FAILED_PRECONDITION` (`'failed-precondition'`): emitted for `'sql-platform'`
+ * `FAILED_PRECONDITION` gateway rejections (for example, when a service schema is not configured).
+ *
+ * `Code.UNIMPLEMENTED` (`'unimplemented'`): emitted for `'sql-platform'` HTTP 501 or
+ * `UNIMPLEMENTED` gateway rejections (for example, when the service is disabled).
+ *
+ * `Code.INTERNAL` (`'internal'`): emitted for `'sql-platform'` HTTP 500 or `INTERNAL` gateway errors.
+ *
+ * `Code.UNAVAILABLE` (`'unavailable'`): emitted for `'sql-platform'` HTTP 503 or `UNAVAILABLE`
+ * gateway errors.
+ *
+ * `Code.DEADLINE_EXCEEDED` (`'deadline-exceeded'`): emitted for `'sql-platform'` HTTP 504 or
+ * `DEADLINE_EXCEEDED` gateway errors.
  *
  * `Code.OTHER` (`'other'`): network failure, aborted request, circular JSON request body,
  * client-side Auth token retrieval failure (`res.status === 0`, `'sql-client'`), or unmapped
- * `'sql-platform'` response (such as HTTP 502/504 or unparseable 2xx body).
+ * `'sql-platform'` response (such as HTTP 502 or unparseable 2xx body).
  *
  * `Code.ALREADY_INITIALIZED` (`'already-initialized'`): thrown synchronously by
  * {@link FirebaseSql.setHeaders} (`category: 'sql-client'`) when called after the client has
  * transitioned to {@link FirebaseSql.isMutable} === false (i.e., after the first
  * {@link FirebaseSql.from} or {@link FirebaseSql.rpc} call).
- *
- * `Code.PARTIAL_ERROR` (`'partial-error'`): reserved error code.
  *
  * @example
  * Branch on client and platform error codes:
@@ -105,7 +135,10 @@ export type Code = FirebaseSqlErrorCode;
  * import { Code } from 'firebase/sql';
  *
  * const res = await sql.from('events').select('id, title');
- * if (!res.success && res.error.code === Code.UNAUTHORIZED) {
+ * if (
+ *   !res.success &&
+ *   (res.error.code === Code.UNAUTHENTICATED || res.error.code === Code.PERMISSION_DENIED)
+ * ) {
  *   console.error('Sign in or check App Check configuration:', res.error.message);
  * }
  * ```
@@ -116,11 +149,22 @@ export const Code = Object.freeze({
   OTHER: 'other' as const satisfies FirebaseSqlErrorCode,
   ALREADY_INITIALIZED:
     'already-initialized' as const satisfies FirebaseSqlErrorCode,
-  NOT_INITIALIZED: 'not-initialized' as const satisfies FirebaseSqlErrorCode,
+  TERMINATED: 'terminated' as const satisfies FirebaseSqlErrorCode,
   NOT_SUPPORTED: 'not-supported' as const satisfies FirebaseSqlErrorCode,
   INVALID_ARGUMENT: 'invalid-argument' as const satisfies FirebaseSqlErrorCode,
-  PARTIAL_ERROR: 'partial-error' as const satisfies FirebaseSqlErrorCode,
-  UNAUTHORIZED: 'unauthorized' as const satisfies FirebaseSqlErrorCode
+  RESERVED_HEADER: 'reserved-header' as const satisfies FirebaseSqlErrorCode,
+  UNAUTHENTICATED: 'unauthenticated' as const satisfies FirebaseSqlErrorCode,
+  PERMISSION_DENIED:
+    'permission-denied' as const satisfies FirebaseSqlErrorCode,
+  NOT_FOUND: 'not-found' as const satisfies FirebaseSqlErrorCode,
+  RESOURCE_EXHAUSTED:
+    'resource-exhausted' as const satisfies FirebaseSqlErrorCode,
+  FAILED_PRECONDITION:
+    'failed-precondition' as const satisfies FirebaseSqlErrorCode,
+  UNIMPLEMENTED: 'unimplemented' as const satisfies FirebaseSqlErrorCode,
+  INTERNAL: 'internal' as const satisfies FirebaseSqlErrorCode,
+  UNAVAILABLE: 'unavailable' as const satisfies FirebaseSqlErrorCode,
+  DEADLINE_EXCEEDED: 'deadline-exceeded' as const satisfies FirebaseSqlErrorCode
 });
 
 /**
@@ -250,7 +294,7 @@ export interface SerializedFirebaseSqlError {
  *   const { category, code, message, details, hint, status } = res.error;
  *   if (category === FirebaseSqlErrorCategory.SQL_POSTGREST && code === '42501') {
  *     console.error('Database privilege error:', message, hint);
- *   } else if (code === Code.UNAUTHORIZED) {
+ *   } else if (code === Code.UNAUTHENTICATED || code === Code.PERMISSION_DENIED) {
  *     console.error('Auth or App Check rejected:', status, details);
  *   }
  * }

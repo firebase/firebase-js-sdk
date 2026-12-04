@@ -66,7 +66,7 @@ describe('validateHeaders()', () => {
     );
   });
 
-  it('throws FirebaseSqlError(INVALID_ARGUMENT, SQL_CLIENT) for every disallowed header key', () => {
+  it('throws FirebaseSqlError(RESERVED_HEADER, SQL_CLIENT) for every disallowed header key', () => {
     for (const key of LOWERCASE_DISALLOWED_HEADER_KEYS) {
       let caughtError: unknown;
       try {
@@ -75,9 +75,7 @@ describe('validateHeaders()', () => {
         caughtError = err;
       }
       expect(caughtError).toBeInstanceOf(FirebaseSqlError);
-      expect((caughtError as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
-      );
+      expect((caughtError as FirebaseSqlError).code).toBe(Code.RESERVED_HEADER);
       expect((caughtError as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -104,9 +102,7 @@ describe('validateHeaders()', () => {
         caughtError = err;
       }
       expect(caughtError).toBeInstanceOf(FirebaseSqlError);
-      expect((caughtError as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
-      );
+      expect((caughtError as FirebaseSqlError).code).toBe(Code.RESERVED_HEADER);
       expect((caughtError as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );

@@ -10,7 +10,7 @@ https://github.com/firebase/firebase-js-sdk
 {% endcomment %}
 
 # TransformBuilder interface
-Lazy PostgREST result-shaping builder supporting post-mutation projection (`select`<!-- -->), ordering, pagination (`limit`<!-- -->, `range`<!-- -->), server preferences (`maxAffected`<!-- -->, `rollback`<!-- -->), client fetch cancellation (`abortSignal`<!-- -->), and cardinality/format narrowing (`single`<!-- -->, `maybeSingle`<!-- -->, `csv`<!-- -->, `geojson`<!-- -->, `explain`<!-- -->).
+Lazy PostgREST result-shaping builder supporting post-mutation projection (`select`<!-- -->), ordering, pagination (`limit`<!-- -->, `range`<!-- -->), server preferences (`maxAffected`<!-- -->), client fetch cancellation (`abortSignal`<!-- -->), and cardinality/format narrowing (`single`<!-- -->, `maybeSingle`<!-- -->, `csv`<!-- -->, `geojson`<!-- -->, `explain`<!-- -->).
 
 Builder progression: base interface of [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface) and subtype of [Builder](./sql.builder.md#builder_interface)<!-- -->. Calling `.single()`<!-- -->, `.maybeSingle()`<!-- -->, `.csv()`<!-- -->, `.geojson()`<!-- -->, or `.explain()` narrows the static return type to [Builder](./sql.builder.md#builder_interface)<!-- -->—always apply filters (`eq`<!-- -->, `in`<!-- -->), `order()`<!-- -->, `limit()`<!-- -->, `range()`<!-- -->, and `maxAffected()` before those terminal format modifiers.
 
@@ -37,7 +37,6 @@ export interface TransformBuilder<Result$1, Method = unknown, ThrowOnError exten
 |  [order(column, options)](./sql.transformbuilder.md#transformbuilderorder) | Appends an <code>ORDER BY</code> clause (<code>?order=&lt;column&gt;.&lt;asc&#124;desc&gt;[.&lt;nullsfirst&#124;nullslast&gt;]</code>) to sort parent rows or an embedded child relation's array. |
 |  [range(from, to, options)](./sql.transformbuilder.md#transformbuilderrange) | Slices the result set to the 0-based inclusive index window <code>[from, to]</code> (<code>?offset=&lt;from&gt;&amp;limit=&lt;to - from + 1&gt;</code>). |
 |  [returns()](./sql.transformbuilder.md#transformbuilderreturns) | Replaces the static TypeScript type of <code>result.data</code> with <code>NewResult</code> while keeping [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface) methods available. |
-|  [rollback()](./sql.transformbuilder.md#transformbuilderrollback) | Requests (<code>Prefer: tx=rollback</code>) that PostgREST roll back this request's transaction instead of committing it. |
 |  [select(columns)](./sql.transformbuilder.md#transformbuilderselect) | Requests that PostgREST return the affected row representation (<code>Prefer: return=representation</code>) projected to <code>columns</code> after <code>insert</code>, <code>upsert</code>, <code>update</code>, <code>delete</code>, or set-returning <code>rpc</code>. |
 |  [single()](./sql.transformbuilder.md#transformbuildersingle) | Unwraps a 1-row array result into a single JSON object (<code>Accept: application/vnd.pgrst.object+json</code>) and fails on the server if the query matches <code>0</code> rows or more than <code>1</code> row. |
 |  [throwOnError()](./sql.transformbuilder.md#transformbuilderthrowonerror) | Switches this builder into throwing mode so awaiting it rejects with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) on failure while preserving [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface) chaining. See [Builder.throwOnError()](./sql.builder.md#builderthrowonerror)<!-- -->. |
@@ -48,7 +47,7 @@ Attaches an `AbortSignal` to cancel the client-side HTTP `fetch` request (and an
 
 When to use: enforcing per-query client deadlines (`AbortSignal.timeout(ms)`<!-- -->) or cancelling in-flight read queries when a UI component unmounts or user search input changes.
 
-Behavior and side effects: composes `signal` with the client's internal [terminate()](./sql.md#terminate_bc2cb94) signal. When `signal` aborts before completion, awaiting the builder resolves to [OperationFailure](./sql.operationfailure.md#operationfailure_interface) with `res.status === 0`<!-- -->, `res.error.category === 'sql-client'`<!-- -->, and `res.error.code === 'other'` (or rejects with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) where `err.status === undefined` when [Builder.throwOnError()](./sql.builder.md#builderthrowonerror) is enabled; note that calling [terminate()](./sql.md#terminate_bc2cb94) mid-request yields `code === 'not-initialized'` instead of `'other'`<!-- -->).
+Behavior and side effects: composes `signal` with the client's internal [terminate()](./sql.md#terminate_bc2cb94) signal. When `signal` aborts before completion, awaiting the builder resolves to [OperationFailure](./sql.operationfailure.md#operationfailure_interface) with `res.status === 0`<!-- -->, `res.error.category === 'sql-client'`<!-- -->, and `res.error.code === 'other'` (or rejects with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) where `err.status === undefined` when [Builder.throwOnError()](./sql.builder.md#builderthrowonerror) is enabled; note that calling [terminate()](./sql.md#terminate_bc2cb94) mid-request yields `code === 'terminated'` instead of `'other'`<!-- -->).
 
 Write-safety and reuse caveat: aborting cancels only the client-side `fetch`<!-- -->—a mutation that has already reached the server may still commit, and the resulting `code: 'other'` failure is indistinguishable from a pre-flight network drop, so do not blindly retry aborted writes. The `signal` stays attached to this mutable builder instance (after it aborts, every later `await` fails immediately); create a fresh signal and builder per execution.
 
@@ -125,7 +124,7 @@ if (res.success) {
 
 Requests the PostgreSQL `EXPLAIN` execution plan for this query instead of row data (`Accept: application/vnd.pgrst.plan+<format>; ...`<!-- -->).
 
-Preconditions: PostgREST's `db-plan-enabled` server configuration must be enabled; otherwise the server rejects the `application/vnd.pgrst.plan+*` media type with HTTP `406`<!-- -->. Passing `{ analyze: true }` executes the underlying SQL statement—chaining [.rollback()](./sql.transformbuilder.md#transformbuilderrollback) before `.explain({ analyze: true })` rolls back `insert`<!-- -->, `upsert`<!-- -->, `update`<!-- -->, or `delete` statements only if the backend's PostgREST `db-tx-end` configuration permits `Prefer: tx=rollback` overrides (otherwise the write commits).
+Preconditions: PostgREST's `db-plan-enabled` server configuration must be enabled; otherwise the server rejects the `application/vnd.pgrst.plan+*` media type with HTTP `406`<!-- -->. Passing `{ analyze: true }` executes and commits the underlying SQL statement (including `insert`<!-- -->, `upsert`<!-- -->, `update`<!-- -->, or `delete` statements).
 
 Behavior and side effects: builder progression is `TransformBuilder -> Builder<Array<Record<string, unknown>>, ThrowOnError> | Builder<string, ThrowOnError>`<!-- -->. Terminal format modifier—place at the end of your filter/transform chain. Do not chain `.overrideTypes()` or `.returns()` after `.explain()`<!-- -->: because `explain()` returns a union of array and `string` builders, any array or non-array type override fails compile-time cardinality checking on the opposite union branch. `await` `.explain(...)` directly and narrow `res.data` at runtime with `typeof res.data === 'string'` (`'text'` format) or `Array.isArray(res.data)` (`'json'` format).
 
@@ -466,49 +465,6 @@ const res = await sql
 
 if (res.success) {
   const venues: Venue[] = res.data;
-}
-
-```
-
-## TransformBuilder.rollback()
-
-Requests (`Prefer: tx=rollback`<!-- -->) that PostgREST roll back this request's transaction instead of committing it.
-
-Preconditions and commit warning: PostgREST honors `Prefer: tx=rollback` only when the backend server is configured with `db-tx-end` set to `commit-allow-override`<!-- -->, `rollback-allow-override`<!-- -->, or `rollback` (where every transaction rolls back unconditionally). On default PostgREST configurations (`db-tx-end = commit`<!-- -->), `Prefer: tx=rollback` is silently ignored—even when `Prefer: handling=strict` is also present (such as via [TransformBuilder.maxAffected()](./sql.transformbuilder.md#transformbuildermaxaffected)<!-- -->, because `handling=strict` only rejects unrecognized preference syntax)—so the mutation commits permanently and the SDK still resolves `OperationSuccess` because `Preference-Applied` is not inspected. Never run `.rollback()` against production data unless you have verified the backend enforces `tx=rollback`<!-- -->.
-
-Behavior and side effects: appends `Prefer: tx=rollback` to this single HTTP request in place and returns `this`<!-- -->. Does not span multiple SDK calls (use a PostgreSQL function via [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc) for multi-statement transactions).
-
-<b>Signature:</b>
-
-```typescript
-rollback(): this;
-```
-<b>Returns:</b>
-
-this
-
-This builder for continued chaining.
-
-### Example
-
-Request a rolled-back insert preview (only when the server permits `Prefer: tx=rollback`<!-- -->):
-
-```ts
-// WARNING: If the server's db-tx-end is set to commit (the default), PostgREST ignores
-// Prefer: tx=rollback and this INSERT COMMITS while returning success: true.
-const res = await sql
-  .from('events')
-  .insert({
-    code: 'DRY-RUN-2026',
-    title: 'Dry Run Session',
-    schedule: '[2026-10-15T14:00:00Z,2026-10-15T15:00:00Z)'
-  })
-  .select('id, code, status, created_at')
-  .rollback()
-  .single();
-
-if (!res.success) {
-  console.error('Preview failed:', res.error.message);
 }
 
 ```

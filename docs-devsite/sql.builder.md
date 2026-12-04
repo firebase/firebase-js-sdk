@@ -255,7 +255,7 @@ This builder for continued chaining.
 
 #### Exceptions
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) synchronously with `code: 'invalid-argument'` ([Code.INVALID\_ARGUMENT](./sql.md#code)<!-- -->) and `category: 'sql-client'` if `name` is a protected Firebase, `Authorization`<!-- -->, or PostgREST header.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) synchronously with `code: 'reserved-header'` ([Code.RESERVED\_HEADER](./sql.md#code)<!-- -->) and `category: 'sql-client'` if `name` is a protected Firebase, `Authorization`<!-- -->, or PostgREST header.
 
 `TypeError` synchronously if `name` or `value` is rejected by `Headers.set(name, value)` (for example, spaces in `name`<!-- -->, CR/LF, or non-Latin-1 characters).
 

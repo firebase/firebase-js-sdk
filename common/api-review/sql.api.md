@@ -38,11 +38,19 @@ export type Code = FirebaseSqlErrorCode;
 export const Code: Readonly<{
     OTHER: "other";
     ALREADY_INITIALIZED: "already-initialized";
-    NOT_INITIALIZED: "not-initialized";
+    TERMINATED: "terminated";
     NOT_SUPPORTED: "not-supported";
     INVALID_ARGUMENT: "invalid-argument";
-    PARTIAL_ERROR: "partial-error";
-    UNAUTHORIZED: "unauthorized";
+    RESERVED_HEADER: "reserved-header";
+    UNAUTHENTICATED: "unauthenticated";
+    PERMISSION_DENIED: "permission-denied";
+    NOT_FOUND: "not-found";
+    RESOURCE_EXHAUSTED: "resource-exhausted";
+    FAILED_PRECONDITION: "failed-precondition";
+    UNIMPLEMENTED: "unimplemented";
+    INTERNAL: "internal";
+    UNAVAILABLE: "unavailable";
+    DEADLINE_EXCEEDED: "deadline-exceeded";
 }>;
 
 // @public
@@ -171,7 +179,7 @@ export const FirebaseSqlErrorCategory: Readonly<{
 }>;
 
 // @public
-export type FirebaseSqlErrorCode = 'other' | 'already-initialized' | 'not-initialized' | 'not-supported' | 'invalid-argument' | 'partial-error' | 'unauthorized';
+export type FirebaseSqlErrorCode = 'other' | 'already-initialized' | 'terminated' | 'not-supported' | 'invalid-argument' | 'reserved-header' | 'unauthenticated' | 'permission-denied' | 'not-found' | 'resource-exhausted' | 'failed-precondition' | 'unimplemented' | 'internal' | 'unavailable' | 'deadline-exceeded';
 
 // @public
 export interface FirebaseSqlRpcOptions {
@@ -344,7 +352,6 @@ export interface TransformBuilder<Result$1, Method = unknown, ThrowOnError exten
     order(column: string, options?: Readonly<TransformOrderOptions> | undefined): this;
     range(from: number, to: number, options?: Readonly<TransformRangeOptions> | undefined): this;
     returns<NewResult>(): TransformBuilder<CheckMatchingArrayTypes<Result$1, NewResult>, Method, ThrowOnError>;
-    rollback(): this;
     select(columns?: string | undefined): FilterBuilder<Method extends 'RPC' ? unknown extends Result$1 ? Result$1 : Result$1 extends readonly unknown[] ? Array<Record<string, unknown>> : Record<string, unknown> : Array<Record<string, unknown>>, Method, ThrowOnError>;
     single<ResultOne = unknown extends Result$1 ? Record<string, unknown> : Result$1 extends ReadonlyArray<infer R> ? R : never>(): Builder<ResultOne, ThrowOnError>;
     throwOnError(): TransformBuilder<Result$1, Method, true>;

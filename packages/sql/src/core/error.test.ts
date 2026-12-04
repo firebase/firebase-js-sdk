@@ -41,12 +41,12 @@ describe('FirebaseSqlError', () => {
 
   it('formats toString() with optional details and hint', () => {
     const basicError = new FirebaseSqlError(
-      Code.UNAUTHORIZED,
+      Code.UNAUTHENTICATED,
       'Missing auth token',
       FirebaseSqlErrorCategory.SQL_PLATFORM
     );
     expect(basicError.toString()).toBe(
-      'FirebaseSqlError[code=unauthorized]: Missing auth token'
+      'FirebaseSqlError[code=unauthenticated]: Missing auth token'
     );
 
     const detailedError = new FirebaseSqlError(
@@ -64,7 +64,7 @@ describe('FirebaseSqlError', () => {
 
   it('serializes cleanly via toJSON(), and JSON.stringify() and supports round-trip re-instantiation', () => {
     const minimalError = new FirebaseSqlError(
-      Code.NOT_INITIALIZED,
+      Code.TERMINATED,
       'Service not initialized',
       FirebaseSqlErrorCategory.SQL_CLIENT
     );
@@ -72,7 +72,7 @@ describe('FirebaseSqlError', () => {
 
     expect(minimalJson).toEqual({
       name: 'FirebaseSqlError',
-      code: 'not-initialized',
+      code: 'terminated',
       message: 'Service not initialized',
       category: 'sql-client'
     });

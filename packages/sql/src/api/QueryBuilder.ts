@@ -377,7 +377,7 @@ export interface QueryBuilder {
    * using `alias:table!fkey_name(...)` from `error.hint`), out-of-bounds `.range()` offsets
    * (`'PGRST103'`, HTTP `416`), missing table privileges (`'42501'`; note that PostgreSQL Row-Level
    * Security `USING` policies never raise errors on reads—they silently omit unauthorized rows and
-   * return `200`), or gateway auth failures (`Code.UNAUTHORIZED`). Chain
+   * return `200`), or gateway auth failures (`Code.UNAUTHENTICATED` / `Code.PERMISSION_DENIED`). Chain
    * {@link Builder.throwOnError} to reject instead.
    *
    * @param columns - Comma-separated PostgREST projection string (defaults to `'*'`). Supports aliases (`'eventCode:code'`), JSON operators (`'metadata->level, metadata->>track'`), and foreign-table embeddings (`'*, venue:venues(name, city), registrations(attendee_email, role)'` or `'venues!inner(city)'`).
@@ -821,24 +821,6 @@ export interface QueryBuilder {
    *   console.error('Archive failed:', archiveRes.error.message);
    * } else {
    *   console.log(`Archived ${archiveRes.count} events.`);
-   * }
-   * ```
-   *
-   * @example
-   * Request a rolled-back preview of an update (only if the server permits `Prefer: tx=rollback`):
-   * ```ts
-   * // WARNING: If the backend's PostgREST db-tx-end setting does not allow overrides,
-   * // PostgREST ignores Prefer: tx=rollback and this UPDATE COMMITS while still returning 2xx.
-   * const previewRes = await sql
-   *   .from('events')
-   *   .update({ ticket_price: 79.0 })
-   *   .eq('code', 'FIREBASE-SUMMIT-2026')
-   *   .select('id, code, ticket_price')
-   *   .rollback()
-   *   .returns<Array<{ id: string; code: string; ticket_price: number }>>();
-   *
-   * if (!previewRes.success) {
-   *   console.error('Preview failed:', previewRes.error.message);
    * }
    * ```
    *

@@ -99,7 +99,7 @@ export function getGoogApiClientValue(): string {
 
 /**
  * Validates that the given header name is not a protected header key (case-insensitive).
- * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and
+ * @throws `FirebaseSqlError` with `Code.RESERVED_HEADER` and
  * `FirebaseSqlErrorCategory.SQL_CLIENT` if the header name is a protected
  * header key.
  * @internal
@@ -113,7 +113,7 @@ export function validateHeaderName(name: string): string {
   const headerName = String(name);
   if (LOWERCASE_DISALLOWED_HEADER_KEYS.has(headerName.trim().toLowerCase())) {
     throw new FirebaseSqlError(
-      Code.INVALID_ARGUMENT,
+      Code.RESERVED_HEADER,
       `Cannot set protected header ${headerName}.`,
       FirebaseSqlErrorCategory.SQL_CLIENT
     );
@@ -123,7 +123,7 @@ export function validateHeaderName(name: string): string {
 
 /**
  * Validates that the given headers do not contain any protected header keys (case-insensitive).
- * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and
+ * @throws `FirebaseSqlError` with `Code.RESERVED_HEADER` and
  * `FirebaseSqlErrorCategory.SQL_CLIENT` if the headers contain any protected
  * header keys.
  * @internal
