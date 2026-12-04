@@ -428,28 +428,6 @@ describe('proactive refresh', () => {
     refresher.stop();
   });
 
-  it('isOverdue() reports a timer the wall clock has passed (as after sleep)', async () => {
-    vi.useFakeTimers({ now: 0 });
-    const refresher = new Refresher(
-      () => Promise.resolve(),
-      () => true,
-      () => 60 * 1000,
-      1,
-      100
-    );
-    expect(refresher.isOverdue()).toBe(false);
-    refresher.start();
-    await vi.advanceTimersByTimeAsync(10 * 1000);
-    expect(refresher.isOverdue()).toBe(false);
-
-    // Sleep: the wall clock jumps but the timer doesn't fire.
-    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
-    expect(refresher.isOverdue()).toBe(true);
-
-    refresher.stop();
-    expect(refresher.isOverdue()).toBe(false);
-  });
-
   it('syncTimer() runs an overdue operation without resetting the backoff', async () => {
     vi.useFakeTimers({ now: 0 });
     const operation = vi.fn().mockRejectedValue(new Error('down'));

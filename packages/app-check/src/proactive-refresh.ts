@@ -67,16 +67,6 @@ export class Refresher {
   }
 
   /**
-   * Whether the pending timer should already have fired by wall-clock time,
-   * for example because the device slept. False while the operation runs.
-   */
-  isOverdue(): boolean {
-    return (
-      this.timeoutId !== null && this.dueAt !== null && Date.now() >= this.dueAt
-    );
-  }
-
-  /**
    * If a timer is currently pending (not while an operation is in flight),
    * cancels it and reschedules from `getWaitDuration()`, resetting error
    * backoff. Used when a new valid token arrives while the refresher is
