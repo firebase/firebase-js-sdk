@@ -15,7 +15,14 @@
  * limitations under the License.
  */
 
-import { Content, POSSIBLE_ROLES, Part, Role, AIErrorCode } from '../types';
+import {
+  Content,
+  GenerateContentResponse,
+  POSSIBLE_ROLES,
+  Part,
+  Role,
+  AIErrorCode
+} from '../types';
 import { AIError } from '../errors';
 
 // https://ai.google.dev/api/rest/v1beta/Content#part
@@ -145,4 +152,13 @@ export function validateChatHistory(history: Content[]): void {
     }
     prevContent = currContent;
   }
+}
+
+export function getResponseContent(
+  response?: GenerateContentResponse
+): Content | undefined {
+  const content = response?.candidates?.[0]?.content;
+  return content?.parts?.length
+    ? { ...content, role: content.role || 'model' }
+    : undefined;
 }

@@ -33,6 +33,7 @@ import {
   TemplateFunctionDeclarationsTool
 } from '../types';
 import { formatNewContent } from '../requests/request-helpers';
+import { getResponseContent } from './chat-session-helpers';
 import {
   assignPartType,
   formatBlockErrorMessage,
@@ -179,18 +180,8 @@ export abstract class ChatSessionBase<
         if (result) {
           finalResult = result;
           functionCalls = this._getCallableFunctionCalls(result.response);
-          if (
-            result.response.candidates &&
-            result.response.candidates.length > 0
-          ) {
-            // TODO: Make this update atomic. If creating `responseContent` throws,
-            // history will contain the user message but not the response, causing
-            // validation errors on the next request.
-            const responseContent: Content = {
-              parts: result.response.candidates[0].content?.parts || [],
-              // Response seems to come back without a role set.
-              role: result.response.candidates[0].content?.role || 'model'
-            };
+          const responseContent = getResponseContent(result.response);
+          if (responseContent) {
             tempHistory.push(deepCopy(responseContent));
           } else {
             const blockErrorMessage = formatBlockErrorMessage(result.response);
@@ -214,7 +205,9 @@ export abstract class ChatSessionBase<
     });
 
     await this._sendPromise;
-    this._history = this._history.concat(tempHistory);
+    if (tempHistory[tempHistory.length - 1]?.role === 'model') {
+      this._history = this._history.concat(tempHistory);
+    }
     return finalResult;
   }
 
@@ -317,13 +310,9 @@ export abstract class ChatSessionBase<
         // caught by the user because their promise has likely already resolved.
         // TODO: Move response validation logic upstream to `stream-reader` so
         // errors propagate to the user's `result.response` promise.
-        if (response.candidates && response.candidates.length > 0) {
+        const responseContent = getResponseContent(response);
+        if (responseContent) {
           this._history = this._history.concat(tempHistory);
-          // TODO: Validate that `response.candidates[0].content` is not null.
-          const responseContent = { ...response.candidates[0].content };
-          if (!responseContent.role) {
-            responseContent.role = 'model';
-          }
           this._history.push(deepCopy(responseContent));
         } else {
           const blockErrorMessage = formatBlockErrorMessage(response);
