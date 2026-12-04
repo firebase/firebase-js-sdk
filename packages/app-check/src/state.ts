@@ -24,16 +24,44 @@ import {
 import { Refresher } from './proactive-refresh';
 import { Deferred } from '@firebase/util';
 import { GreCAPTCHA } from './recaptcha';
+
 export interface AppCheckState {
   activated: boolean;
   tokenObservers: AppCheckTokenObserver[];
   provider?: AppCheckProvider;
   token?: AppCheckTokenInternal;
+  /** Pending startup read from IndexedDB; cleared once it settles. */
   cachedTokenPromise?: Promise<AppCheckTokenInternal | undefined>;
-  exchangeTokenPromise?: Promise<AppCheckTokenInternal>;
+  /** The token exchange in flight, shared by concurrent getToken() calls. */
+  inFlightExchange?: InFlightExchange;
   tokenRefresher?: Refresher;
+  /** Removes the online/offline/visibilitychange listeners. */
+  eventListenersCleanup?: () => void;
+  /** Set by deleteApp() before the app itself is marked deleted. */
+  deleted?: boolean;
+  /** End of an active provider throttle (`INITIAL_THROTTLE` / `THROTTLED`). */
+  allowRequestsAfter?: number;
+  /**
+   * Set when a proactive refresh attempt fails while hidden or offline (never
+   * on 403/404 lockouts), so returning to the tab restarts its backoff.
+   */
+  wasLastFailureWhenHiddenOrOffline?: boolean;
   reCAPTCHAState?: ReCAPTCHAState;
   isTokenAutoRefreshEnabled?: boolean;
+}
+
+export interface InFlightExchange {
+  promise: Promise<AppCheckTokenInternal>;
+  /**
+   * Rejects this exchange and aborts its signal (used by deleteApp()).
+   * A late result is ignored.
+   */
+  cancel: () => void;
+  /**
+   * An online/visible event arrived while this exchange was running, so if
+   * it fails, the failure may be stale.
+   */
+  eventDuringExchange?: boolean;
 }
 
 export interface ReCAPTCHAState {
@@ -92,6 +120,14 @@ export function setInitialState(
 
 // for testing only
 export function clearState(): void {
+  for (const state of APP_CHECK_STATES.values()) {
+    state.deleted = true;
+    state.eventListenersCleanup?.();
+    state.inFlightExchange?.cancel();
+    if (state.tokenRefresher?.isRunning()) {
+      state.tokenRefresher.stop();
+    }
+  }
   APP_CHECK_STATES.clear();
   DEBUG_STATE.enabled = false;
   DEBUG_STATE.token = undefined;
