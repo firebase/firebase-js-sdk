@@ -261,11 +261,6 @@ export class FilterBuilderImpl<T, Method = unknown> implements FilterBuilder<
       Builder<Array<Record<string, unknown>>, false> | Builder<string, false>;
   }
 
-  rollback(): this {
-    void this._delegate.rollback();
-    return this;
-  }
-
   maxAffected(
     rows: number
   ): Method extends 'PATCH' | 'DELETE' | 'RPC'
@@ -537,7 +532,7 @@ export class FilterBuilderImpl<T, Method = unknown> implements FilterBuilder<
         if (this._context.resources === null) {
           return this._fail(
             new FirebaseSqlError(
-              Code.NOT_INITIALIZED,
+              Code.TERMINATED,
               'FirebaseSql instance has been terminated.',
               FirebaseSqlErrorCategory.SQL_CLIENT
             ),

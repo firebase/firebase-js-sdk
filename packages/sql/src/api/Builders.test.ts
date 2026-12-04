@@ -137,7 +137,7 @@ function createHarness(): TestHarness {
     async (input, init): Promise<Response> => {
       if (ctx.resources === null) {
         tracker.clientError = new FirebaseSqlError(
-          Code.NOT_INITIALIZED,
+          Code.TERMINATED,
           'FirebaseSql instance has been terminated.',
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -363,7 +363,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       h.setResponder(req => {
         if (req.url.searchParams.get('id') === 'eq.1') {
           req.tracker.clientError = new FirebaseSqlError(
-            Code.UNAUTHORIZED,
+            Code.UNAUTHENTICATED,
             'Auth token refresh failed',
             FirebaseSqlErrorCategory.SQL_CLIENT
           );
@@ -378,7 +378,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
 
       expect(res1.success).toBe(false);
       if (!res1.success) {
-        expect(res1.error.code).toBe(Code.UNAUTHORIZED);
+        expect(res1.error.code).toBe(Code.UNAUTHENTICATED);
         expect(res1.status).toBe(0);
       }
 
@@ -522,7 +522,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
   });
 
   describe('TransformBuilder methods', () => {
-    it('supports select(), order(), limit(), range(), rollback(), maxAffected(), and abortSignal()', async () => {
+    it('supports select(), order(), limit(), range(), maxAffected(), and abortSignal()', async () => {
       const h = createHarness();
       h.setResponder(() => jsonResponse([{ id: 1 }]));
 
@@ -537,7 +537,6 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
         .order('step', { referencedTable: 'subtasks', ascending: true })
         .limit(10, { referencedTable: 'subtasks' })
         .range(20, 29)
-        .rollback()
         .abortSignal(controller.signal);
 
       expect(res.success).toBe(true);
@@ -554,7 +553,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(req.url.searchParams.get('offset')).toBe('20');
       expect(req.url.searchParams.get('limit')).toBe('10');
       expect(req.headers.get('prefer')).toBe(
-        'handling=strict, max-affected=5, return=representation, tx=rollback'
+        'handling=strict, max-affected=5, return=representation'
       );
       expect(req.signal).toBe(controller.signal);
 
@@ -709,7 +708,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       }
       expect(disallowedErr).toBeInstanceOf(FirebaseSqlError);
       expect((disallowedErr as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
+        Code.RESERVED_HEADER
       );
       expect((disallowedErr as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
@@ -727,9 +726,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
           paddedErr = err;
         }
         expect(paddedErr).toBeInstanceOf(FirebaseSqlError);
-        expect((paddedErr as FirebaseSqlError).code).toBe(
-          Code.INVALID_ARGUMENT
-        );
+        expect((paddedErr as FirebaseSqlError).code).toBe(Code.RESERVED_HEADER);
         expect((paddedErr as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -768,7 +765,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(disallowedToStringCalls).toBe(1);
       expect(statefulDisallowedErr).toBeInstanceOf(FirebaseSqlError);
       expect((statefulDisallowedErr as FirebaseSqlError).code).toBe(
-        Code.INVALID_ARGUMENT
+        Code.RESERVED_HEADER
       );
       expect((statefulDisallowedErr as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
@@ -1071,7 +1068,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       expect(defaultResult.success).toBe(false);
       if (!defaultResult.success) {
         expect(defaultResult.error).toBeInstanceOf(FirebaseSqlError);
-        expect(defaultResult.error.code).toBe(Code.NOT_INITIALIZED);
+        expect(defaultResult.error.code).toBe(Code.TERMINATED);
         expect(defaultResult.error.category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -1086,16 +1083,14 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
         rejectedError = err;
       }
       expect(rejectedError).toBeInstanceOf(FirebaseSqlError);
-      expect((rejectedError as FirebaseSqlError).code).toBe(
-        Code.NOT_INITIALIZED
-      );
+      expect((rejectedError as FirebaseSqlError).code).toBe(Code.TERMINATED);
       expect((rejectedError as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
       expect(h.requests).toHaveLength(0);
     });
 
-    it('fails with NOT_INITIALIZED when context.resources becomes null mid-flight and resets tracker.clientError on re-execution', async () => {
+    it('fails with TERMINATED when context.resources becomes null mid-flight and resets tracker.clientError on re-execution', async () => {
       const h = createHarness();
       const qb = h.queryBuilder('users');
 
@@ -1137,13 +1132,13 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       const inFlightDefault = await qb.select();
       expect(inFlightDefault.success).toBe(false);
       if (!inFlightDefault.success) {
-        expect(inFlightDefault.error.code).toBe(Code.NOT_INITIALIZED);
+        expect(inFlightDefault.error.code).toBe(Code.TERMINATED);
         expect(inFlightDefault.status).toBe(0);
       }
 
       h.context.resources = createActiveContext().resources;
       await expect(qb.select().throwOnError()).rejects.toMatchObject({
-        code: Code.NOT_INITIALIZED,
+        code: Code.TERMINATED,
         category: FirebaseSqlErrorCategory.SQL_CLIENT
       });
     });
@@ -1155,7 +1150,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
 
       // Case 1: Execution A records clientError while Execution B succeeds with 200 OK
       const errorA = new FirebaseSqlError(
-        Code.UNAUTHORIZED,
+        Code.UNAUTHENTICATED,
         'Auth token refresh failed on A',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -1190,7 +1185,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
 
       // Case 2: Execution A and Execution B record two distinct FirebaseSqlErrors concurrently
       const distinctErr1 = new FirebaseSqlError(
-        Code.UNAUTHORIZED,
+        Code.UNAUTHENTICATED,
         'Distinct client error 1',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -1371,9 +1366,7 @@ describe('QueryBuilderImpl and FilterBuilderImpl', () => {
       const caughtReason = await handledPromise;
       expect(onRejected).toHaveBeenCalledTimes(1);
       expect(caughtReason).toBeInstanceOf(FirebaseSqlError);
-      expect((caughtReason as FirebaseSqlError).code).toBe(
-        Code.NOT_INITIALIZED
-      );
+      expect((caughtReason as FirebaseSqlError).code).toBe(Code.TERMINATED);
       expect((caughtReason as FirebaseSqlError).category).toBe(
         FirebaseSqlErrorCategory.SQL_CLIENT
       );

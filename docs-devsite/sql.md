@@ -14,7 +14,7 @@ PostgREST-compatible SQL client SDK (`firebase/sql`<!-- -->) for querying Postgr
 
 Application import path: install `firebase` and import from `firebase/sql` (do not import `@firebase/sql` directly in application code).
 
-Builder state machine and chain order: queries and mutations progress through five stages (the entry client and four lazy TypeScript builder interfaces): (1) [FirebaseSql](./sql.firebasesql.md#firebasesql_class)<!-- -->, the entry client exposing `sql.from(table)` and `sql.rpc(fn, params, options)` (with optional client-wide static headers configured at initialization via [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->); (2) [QueryBuilder](./sql.querybuilder.md#querybuilder_interface)<!-- -->, the SQL table verb selector (`select`<!-- -->, `insert`<!-- -->, `upsert`<!-- -->, `update`<!-- -->, `delete`<!-- -->); (3) [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface)<!-- -->, row filters (`eq`<!-- -->, `in`<!-- -->, `gte`<!-- -->, `contains`<!-- -->, `or`<!-- -->, `not`<!-- -->, and related operators); (4) [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface)<!-- -->, ordering, pagination, post-mutation `select()`<!-- -->, server preferences (`maxAffected`<!-- -->, `rollback`<!-- -->), cancellation (`abortSignal`<!-- -->), full-type narrowing (`returns`<!-- -->), and cardinality/format modifiers (`single`<!-- -->, `maybeSingle`<!-- -->, `csv`<!-- -->, `geojson`<!-- -->, `explain`<!-- -->); and (5) [Builder](./sql.builder.md#builder_interface)<!-- -->, static result-type overrides (`returns`<!-- -->, `overrideTypes`<!-- -->), `stripNulls`<!-- -->, `setHeader`<!-- -->, `retry`<!-- -->, `throwOnError`<!-- -->, and `PromiseLike` execution (`await`<!-- -->).
+Builder state machine and chain order: queries and mutations progress through five stages (the entry client and four lazy TypeScript builder interfaces): (1) [FirebaseSql](./sql.firebasesql.md#firebasesql_class)<!-- -->, the entry client exposing `sql.from(table)` and `sql.rpc(fn, params, options)` (with optional client-wide static headers configured at initialization via [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->); (2) [QueryBuilder](./sql.querybuilder.md#querybuilder_interface)<!-- -->, the SQL table verb selector (`select`<!-- -->, `insert`<!-- -->, `upsert`<!-- -->, `update`<!-- -->, `delete`<!-- -->); (3) [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface)<!-- -->, row filters (`eq`<!-- -->, `in`<!-- -->, `gte`<!-- -->, `contains`<!-- -->, `or`<!-- -->, `not`<!-- -->, and related operators); (4) [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface)<!-- -->, ordering, pagination, post-mutation `select()`<!-- -->, server preferences (`maxAffected`<!-- -->), cancellation (`abortSignal`<!-- -->), full-type narrowing (`returns`<!-- -->), and cardinality/format modifiers (`single`<!-- -->, `maybeSingle`<!-- -->, `csv`<!-- -->, `geojson`<!-- -->, `explain`<!-- -->); and (5) [Builder](./sql.builder.md#builder_interface)<!-- -->, static result-type overrides (`returns`<!-- -->, `overrideTypes`<!-- -->), `stripNulls`<!-- -->, `setHeader`<!-- -->, `retry`<!-- -->, `throwOnError`<!-- -->, and `PromiseLike` execution (`await`<!-- -->).
 
 Always apply [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface) predicates before calling `.returns()`<!-- -->, and apply all [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface) and [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface) methods before calling `.single()`<!-- -->, `.maybeSingle()`<!-- -->, `.csv()`<!-- -->, `.geojson()`<!-- -->, `.explain()`<!-- -->, or `.overrideTypes()`<!-- -->, because those methods narrow the static return type to [Builder](./sql.builder.md#builder_interface)<!-- -->. Each `await` or `.then()` sends a new HTTP request (results are never cached), so await each mutation builder at most once.
 
@@ -68,7 +68,7 @@ Example conventions and reference schema: code examples across this package assu
 |  [QueryUpsertOptions](./sql.queryupsertoptions.md#queryupsertoptions_interface) | Conflict-resolution and execution options for [QueryBuilder.upsert()](./sql.querybuilder.md#querybuilderupsert)<!-- -->. |
 |  [SerializedFirebaseSqlError](./sql.serializedfirebasesqlerror.md#serializedfirebasesqlerror_interface) | Plain JSON-serializable object returned by [FirebaseSqlError.toJSON()](./sql.firebasesqlerror.md#firebasesqlerrortojson)<!-- -->. |
 |  [ServiceConfig](./sql.serviceconfig.md#serviceconfig_interface) | Connection and routing configuration for a [FirebaseSql](./sql.firebasesql.md#firebasesql_class) service client instance initialized via [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->. |
-|  [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface) | Lazy PostgREST result-shaping builder supporting post-mutation projection (<code>select</code>), ordering, pagination (<code>limit</code>, <code>range</code>), server preferences (<code>maxAffected</code>, <code>rollback</code>), client fetch cancellation (<code>abortSignal</code>), and cardinality/format narrowing (<code>single</code>, <code>maybeSingle</code>, <code>csv</code>, <code>geojson</code>, <code>explain</code>). |
+|  [TransformBuilder](./sql.transformbuilder.md#transformbuilder_interface) | Lazy PostgREST result-shaping builder supporting post-mutation projection (<code>select</code>), ordering, pagination (<code>limit</code>, <code>range</code>), server preferences (<code>maxAffected</code>), client fetch cancellation (<code>abortSignal</code>), and cardinality/format narrowing (<code>single</code>, <code>maybeSingle</code>, <code>csv</code>, <code>geojson</code>, <code>explain</code>). |
 |  [TransformExplainOptions](./sql.transformexplainoptions.md#transformexplainoptions_interface) | PostgreSQL <code>EXPLAIN</code> execution flags and output format options for [TransformBuilder.explain()](./sql.transformbuilder.md#transformbuilderexplain)<!-- -->. |
 |  [TransformLimitOptions](./sql.transformlimitoptions.md#transformlimitoptions_interface) | Embedded-table targeting options for [TransformBuilder.limit()](./sql.transformbuilder.md#transformbuilderlimit)<!-- -->. |
 |  [TransformOrderOptions](./sql.transformorderoptions.md#transformorderoptions_interface) | Ordering options for [TransformBuilder.order()](./sql.transformbuilder.md#transformbuilderorder)<!-- -->. |
@@ -212,7 +212,9 @@ The newly created or matching cached [FirebaseSql](./sql.firebasesql.md#firebase
 
 `TypeError` Thrown synchronously if `serviceConfig.host` cannot be parsed as a valid URL host, or if `settings.headers` is a malformed `HeadersInit` or contains invalid HTTP header names or values rejected by the Fetch `Headers` constructor (for example, spaces in header names, CR/LF, or non-Latin-1 characters). Evaluated before checking whether an instance is already cached.
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if `app` is invalid, `app.options.projectId` is missing/empty, `serviceConfig` is invalid, `settings` is not an object, or any header name in `settings.headers` (trimmed, case-insensitive) matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed header. Evaluated before checking whether an instance is already cached.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if `app.options.projectId` is missing/empty, `serviceConfig` is invalid, or `settings` is not an object. Evaluated before checking whether an instance is already cached.
+
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`reserved-header`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if any header name in `settings.headers` (trimmed, case-insensitive) matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed header. Evaluated before checking whether an instance is already cached.
 
 [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`already-initialized`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if an instance for the same `(app, restUrl, schemaName)` already exists with different settings (as determined by [sqlSettingsEqual()](./sql.md#sqlsettingsequal_d95f691)<!-- -->).
 
@@ -374,7 +376,9 @@ The newly created or matching cached [FirebaseSql](./sql.firebasesql.md#firebase
 
 `TypeError` Thrown synchronously if `serviceConfig.host` cannot be parsed as a valid URL host, or if `settings.headers` is a malformed `HeadersInit` or contains invalid HTTP header names or values rejected by the Fetch `Headers` constructor. Evaluated before checking whether an instance is already cached.
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if `serviceConfig` is invalid, `app.options.projectId` is missing/empty, `settings` is not an object, or any header name in `settings.headers` (trimmed, case-insensitive) matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed header. Evaluated before checking whether an instance is already cached.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if `serviceConfig` is invalid, `app.options.projectId` is missing/empty, or `settings` is not an object. Evaluated before checking whether an instance is already cached.
+
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`reserved-header`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if any header name in `settings.headers` (trimmed, case-insensitive) matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed header. Evaluated before checking whether an instance is already cached.
 
 [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`already-initialized`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously if an instance for the same `(app, restUrl, schemaName)` already exists with different settings (as determined by [sqlSettingsEqual()](./sql.md#sqlsettingsequal_d95f691)<!-- -->).
 
@@ -409,7 +413,7 @@ When to use: tearing down a client during test cleanup, user session isolation, 
 
 Behavior and side effects: idempotent—calling `terminate(sql)` repeatedly on an already-terminated instance resolves immediately without side effects and will not evict a newer client created afterward via [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->.
 
-After termination, calling [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) or [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc) throws [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`not-initialized`<!-- -->, category `'sql-client'`<!-- -->) synchronously. Pre-existing builders created before `terminate(sql)` continue chaining synchronously without throwing, but awaiting them (or any request already in flight) settles with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`not-initialized`<!-- -->, category `'sql-client'`<!-- -->).
+After termination, calling [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) or [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc) throws [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`terminated`<!-- -->, category `'sql-client'`<!-- -->) synchronously. Pre-existing builders created before `terminate(sql)` continue chaining synchronously without throwing, but awaiting them (or any request already in flight) settles with [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`terminated`<!-- -->, category `'sql-client'`<!-- -->).
 
 <b>Signature:</b>
 
@@ -446,7 +450,7 @@ const nextSql = getSql({ serviceId: 'events-db', location: 'us-central1' });
 
 ### Example 2
 
-Handle `Code.NOT_INITIALIZED` on builders created before termination:
+Handle `Code.TERMINATED` on builders created before termination:
 
 ```ts
 import { Code, getSql, terminate } from 'firebase/sql';
@@ -457,7 +461,7 @@ const pendingQuery = sql.from('events').select('id, title');
 await terminate(sql);
 
 const res = await pendingQuery;
-if (!res.success && res.error.code === Code.NOT_INITIALIZED) {
+if (!res.success && res.error.code === Code.TERMINATED) {
   console.warn('Client was terminated before query executed.');
 }
 
@@ -469,19 +473,35 @@ Frozen map of canonical client and platform error code constants.
 
 Compare against `error.code` when handling `'sql-client'` and `'sql-platform'` errors.
 
-`Code.INVALID_ARGUMENT` (`'invalid-argument'`<!-- -->): missing `projectId`<!-- -->, `serviceId`<!-- -->, or `location` (in [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->), invalid `port`<!-- -->, dot-segment resource name (`'.'` or `'..'`<!-- -->, in [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) or [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->), disallowed HTTP header (in [initializeSql()](./sql.md#initializesql_382bb17) or [Builder.setHeader()](./sql.builder.md#buildersetheader)<!-- -->), or HTTP 400 non-PostgREST gateway rejection.
+`Code.INVALID_ARGUMENT` (`'invalid-argument'`<!-- -->): missing `projectId`<!-- -->, `serviceId`<!-- -->, or `location` (in [initializeSql()](./sql.md#initializesql_382bb17) or [getSql()](./sql.md#getsql_9d41308)<!-- -->), invalid `port`<!-- -->, blank or dot-segment resource name (`''`<!-- -->, `'.'`<!-- -->, or `'..'`<!-- -->, in [FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom) or [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->), or HTTP 400 non-PostgREST gateway rejection.
 
-`Code.NOT_INITIALIZED` (`'not-initialized'`<!-- -->): client method ([FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom)<!-- -->, [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->) or builder operation called or settled after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()`<!-- -->.
+`Code.RESERVED_HEADER` (`'reserved-header'`<!-- -->): disallowed/protected HTTP header passed to [initializeSql()](./sql.md#initializesql_382bb17) or [Builder.setHeader()](./sql.builder.md#buildersetheader)<!-- -->.
 
-`Code.NOT_SUPPORTED` (`'not-supported'`<!-- -->): global `fetch` unavailable in runtime (`'sql-client'`<!-- -->), or HTTP 501 / `UNIMPLEMENTED` gateway rejection (`'sql-platform'`<!-- -->).
+`Code.TERMINATED` (`'terminated'`<!-- -->): client method ([FirebaseSql.from()](./sql.firebasesql.md#firebasesqlfrom)<!-- -->, [FirebaseSql.rpc()](./sql.firebasesql.md#firebasesqlrpc)<!-- -->) or builder operation called or settled after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()`<!-- -->.
 
-`Code.UNAUTHORIZED` (`'unauthorized'`<!-- -->): emitted for `'sql-platform'` HTTP 401/403 or `UNAUTHENTICATED` / `PERMISSION_DENIED` gateway, IAM, or App Check rejections. PostgreSQL and PostgREST privilege errors preserve SQLSTATE `'42501'` or `'PGRST*'` under `'sql-postgrest'`<!-- -->, and client-side Auth `getToken()` failures map to `Code.OTHER` under `'sql-client'`<!-- -->.
+`Code.NOT_SUPPORTED` (`'not-supported'`<!-- -->): global `fetch` unavailable in runtime (`'sql-client'`<!-- -->).
 
-`Code.OTHER` (`'other'`<!-- -->): network failure, aborted request, circular JSON request body, client-side Auth token retrieval failure (`res.status === 0`<!-- -->, `'sql-client'`<!-- -->), or unmapped `'sql-platform'` response (such as HTTP 502/504 or unparseable 2xx body).
+`Code.UNAUTHENTICATED` (`'unauthenticated'`<!-- -->): emitted for `'sql-platform'` HTTP 401 or `UNAUTHENTICATED` gateway/IAM rejections.
+
+`Code.PERMISSION_DENIED` (`'permission-denied'`<!-- -->): emitted for `'sql-platform'` HTTP 403 or `PERMISSION_DENIED` App Check or IAM rejections. PostgreSQL and PostgREST privilege errors preserve SQLSTATE `'42501'` or `'PGRST*'` under `'sql-postgrest'`<!-- -->, and client-side Auth `getToken()` failures map to `Code.OTHER` under `'sql-client'`<!-- -->.
+
+`Code.NOT_FOUND` (`'not-found'`<!-- -->): emitted for `'sql-platform'` HTTP 404 or `NOT_FOUND` gateway rejections (for example, when the service does not exist).
+
+`Code.RESOURCE_EXHAUSTED` (`'resource-exhausted'`<!-- -->): emitted for `'sql-platform'` HTTP 429 or `RESOURCE_EXHAUSTED` quota rejections.
+
+`Code.FAILED_PRECONDITION` (`'failed-precondition'`<!-- -->): emitted for `'sql-platform'` `FAILED_PRECONDITION` gateway rejections (for example, when a service schema is not configured).
+
+`Code.UNIMPLEMENTED` (`'unimplemented'`<!-- -->): emitted for `'sql-platform'` HTTP 501 or `UNIMPLEMENTED` gateway rejections (for example, when the service is disabled).
+
+`Code.INTERNAL` (`'internal'`<!-- -->): emitted for `'sql-platform'` HTTP 500 or `INTERNAL` gateway errors.
+
+`Code.UNAVAILABLE` (`'unavailable'`<!-- -->): emitted for `'sql-platform'` HTTP 503 or `UNAVAILABLE` gateway errors.
+
+`Code.DEADLINE_EXCEEDED` (`'deadline-exceeded'`<!-- -->): emitted for `'sql-platform'` HTTP 504 or `DEADLINE_EXCEEDED` gateway errors.
+
+`Code.OTHER` (`'other'`<!-- -->): network failure, aborted request, circular JSON request body, client-side Auth token retrieval failure (`res.status === 0`<!-- -->, `'sql-client'`<!-- -->), or unmapped `'sql-platform'` response (such as HTTP 502 or unparseable 2xx body).
 
 `Code.ALREADY_INITIALIZED` (`'already-initialized'`<!-- -->): thrown synchronously by [initializeSql()](./sql.md#initializesql_382bb17) (`category: 'sql-client'`<!-- -->) when an instance for the same `(app, restUrl, schemaName)` has already been initialized with different [FirebaseSqlSettings](./sql.firebasesqlsettings.md#firebasesqlsettings_interface) (as determined by [sqlSettingsEqual()](./sql.md#sqlsettingsequal_d95f691)<!-- -->).
-
-`Code.PARTIAL_ERROR` (`'partial-error'`<!-- -->): reserved error code.
 
 <b>Signature:</b>
 
@@ -489,11 +509,19 @@ Compare against `error.code` when handling `'sql-client'` and `'sql-platform'` e
 Code: Readonly<{
     OTHER: "other";
     ALREADY_INITIALIZED: "already-initialized";
-    NOT_INITIALIZED: "not-initialized";
+    TERMINATED: "terminated";
     NOT_SUPPORTED: "not-supported";
     INVALID_ARGUMENT: "invalid-argument";
-    PARTIAL_ERROR: "partial-error";
-    UNAUTHORIZED: "unauthorized";
+    RESERVED_HEADER: "reserved-header";
+    UNAUTHENTICATED: "unauthenticated";
+    PERMISSION_DENIED: "permission-denied";
+    NOT_FOUND: "not-found";
+    RESOURCE_EXHAUSTED: "resource-exhausted";
+    FAILED_PRECONDITION: "failed-precondition";
+    UNIMPLEMENTED: "unimplemented";
+    INTERNAL: "internal";
+    UNAVAILABLE: "unavailable";
+    DEADLINE_EXCEEDED: "deadline-exceeded";
 }>
 ```
 
@@ -505,7 +533,10 @@ Branch on client and platform error codes:
 import { Code } from 'firebase/sql';
 
 const res = await sql.from('events').select('id, title');
-if (!res.success && res.error.code === Code.UNAUTHORIZED) {
+if (
+  !res.success &&
+  (res.error.code === Code.UNAUTHENTICATED || res.error.code === Code.PERMISSION_DENIED)
+) {
   console.error('Sign in or check App Check configuration:', res.error.message);
 }
 
@@ -584,7 +615,7 @@ Reference `Code` as both a type and a runtime constant map:
 ```ts
 import { Code } from 'firebase/sql';
 
-const expected: Code = Code.NOT_INITIALIZED;
+const expected: Code = Code.TERMINATED;
 
 ```
 
@@ -753,7 +784,7 @@ Canonical client and platform error codes emitted by Firebase SQL operations.
 <b>Signature:</b>
 
 ```typescript
-export type FirebaseSqlErrorCode = 'other' | 'already-initialized' | 'not-initialized' | 'not-supported' | 'invalid-argument' | 'partial-error' | 'unauthorized';
+export type FirebaseSqlErrorCode = 'other' | 'already-initialized' | 'terminated' | 'not-supported' | 'invalid-argument' | 'reserved-header' | 'unauthenticated' | 'permission-denied' | 'not-found' | 'resource-exhausted' | 'failed-precondition' | 'unimplemented' | 'internal' | 'unavailable' | 'deadline-exceeded';
 ```
 
 ### Example
@@ -764,7 +795,7 @@ Type-annotate a helper handling client and platform error codes:
 import { Code, type FirebaseSqlErrorCode } from 'firebase/sql';
 
 function isAuthFailure(code: FirebaseSqlErrorCode | string): boolean {
-  return code === Code.UNAUTHORIZED;
+  return code === Code.UNAUTHENTICATED || code === Code.PERMISSION_DENIED;
 }
 
 ```

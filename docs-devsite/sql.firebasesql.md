@@ -87,7 +87,7 @@ Do not use for calling stored functions or procedures (use [FirebaseSql.rpc()](.
 
 Preconditions: this `FirebaseSql` instance must not have been terminated via [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()`<!-- -->.
 
-Behavior and side effects: synchronous and performs no network I/O. Terminated state (`not-initialized`<!-- -->) is checked before validating `table`<!-- -->. The returned [QueryBuilder](./sql.querybuilder.md#querybuilder_interface) clones URL and header state on each verb call (`select`<!-- -->, `insert`<!-- -->, etc.), so a single `sql.from('events')` reference can be safely stored and reused across concurrent queries. Special URI characters (`/`<!-- -->, `?`<!-- -->, `#`<!-- -->) in `table` are percent-encoded to prevent path traversal.
+Behavior and side effects: synchronous and performs no network I/O. Terminated state (`terminated`<!-- -->) is checked before validating `table`<!-- -->. The returned [QueryBuilder](./sql.querybuilder.md#querybuilder_interface) clones URL and header state on each verb call (`select`<!-- -->, `insert`<!-- -->, etc.), so a single `sql.from('events')` reference can be safely stored and reused across concurrent queries. Special URI characters (`/`<!-- -->, `?`<!-- -->, `#`<!-- -->) in `table` are percent-encoded to prevent path traversal.
 
 <b>Signature:</b>
 
@@ -109,11 +109,9 @@ A stateless [QueryBuilder](./sql.querybuilder.md#querybuilder_interface) for sta
 
 #### Exceptions
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`not-initialized`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when called after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()` (evaluated before argument validation). Obtain a fresh client via [getSql()](./sql.md#getsql_9d41308)<!-- -->.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`terminated`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when called after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()` (evaluated before argument validation). Obtain a fresh client via [getSql()](./sql.md#getsql_9d41308)<!-- -->.
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when `table` is `'.'` or `'..'`<!-- -->. Pass a valid PostgreSQL relation identifier.
-
-`Error` Thrown synchronously when `table` is empty (`''`<!-- -->) or whitespace-only. Provide a non-blank table or view name.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when `table` is empty (`''`<!-- -->), whitespace-only, `'.'`<!-- -->, or `'..'`<!-- -->. Pass a non-blank, valid PostgreSQL relation identifier.
 
 ### Example 1
 
@@ -171,7 +169,7 @@ Do not use for standard single-table CRUD operations; prefer [FirebaseSql.from()
 
 Preconditions: this `FirebaseSql` instance must not have been terminated via [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()`<!-- -->. `Args` must be a plain non-iterable key-value object matching the PostgreSQL function's named parameter names (arrays cannot be passed as the top-level `params` argument; wrap array parameters inside an object key, such as `{ target_tags: ['firebase', 'ai'] }`<!-- -->).
 
-Behavior and side effects: builder progression is `FirebaseSql -> FilterBuilder<unknown, 'RPC', false>`<!-- -->. Terminated state (`not-initialized`<!-- -->) is checked before validating `fn`<!-- -->. No HTTP request is sent until the returned builder is `await`<!-- -->ed or `.then()` is invoked. Each `await` or `.then()` call sends a new HTTP request (results are not cached); awaiting the same `rpc()` builder twice executes the function twice and duplicates side effects for write functions, so await each mutation RPC builder at most once.
+Behavior and side effects: builder progression is `FirebaseSql -> FilterBuilder<unknown, 'RPC', false>`<!-- -->. Terminated state (`terminated`<!-- -->) is checked before validating `fn`<!-- -->. No HTTP request is sent until the returned builder is `await`<!-- -->ed or `.then()` is invoked. Each `await` or `.then()` call sends a new HTTP request (results are not cached); awaiting the same `rpc()` builder twice executes the function twice and duplicates side effects for write functions, so await each mutation RPC builder at most once.
 
 Defaults to `POST /rpc/{fn}` with JSON body `params ?? {}` (omit `params` for zero-argument functions: `sql.rpc('fn')`<!-- -->). Set `options.get: true` in [FirebaseSqlRpcOptions](./sql.firebasesqlrpcoptions.md#firebasesqlrpcoptions_interface) for read-only functions to use `GET` with query parameters (enabling automatic transient-error retries). Functions declared `RETURNS void` resolve with HTTP `204` and `data: null`<!-- -->.
 
@@ -195,7 +193,7 @@ rpc<Args extends object & {
 
 |  Parameter | Type | Description |
 |  --- | --- | --- |
-|  fn | string | PostgreSQL function name in the active schema ([FirebaseSql.schemaName](./sql.firebasesql.md#firebasesqlschemaname)<!-- -->, or the server default schema when <code>undefined</code>; must not be <code>'.'</code> or <code>'..'</code>; special URI characters are percent-encoded). |
+|  fn | string | Non-empty PostgreSQL function name in the active schema ([FirebaseSql.schemaName](./sql.firebasesql.md#firebasesqlschemaname)<!-- -->, or the server default schema when <code>undefined</code>; must not be <code>'.'</code>, <code>'..'</code>, or blank/whitespace; special URI characters are percent-encoded). |
 |  params | Args \| undefined | Named arguments object passed to the PostgreSQL function. In <code>POST</code> mode, serialized with <code>JSON.stringify</code> (<code>bigint</code> values serialize via <code>.toString()</code>, <code>undefined</code> properties and functions are omitted, <code>NaN</code>/<code>Infinity</code> serialize as <code>null</code>, <code>Date</code> serializes to ISO-8601, and circular references resolve at <code>await</code> time as <code>res.status === 0</code>, <code>res.error.category === 'sql-client'</code>, <code>res.error.code === 'other'</code>). |
 |  options | Readonly&lt;[FirebaseSqlRpcOptions](./sql.firebasesqlrpcoptions.md#firebasesqlrpcoptions_interface)<!-- -->&gt; \| undefined | HTTP verb (<code>get</code>, <code>head</code>) and <code>count</code> configuration. See [FirebaseSqlRpcOptions](./sql.firebasesqlrpcoptions.md#firebasesqlrpcoptions_interface)<!-- -->. |
 
@@ -207,9 +205,9 @@ A lazy [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface) with unty
 
 #### Exceptions
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`not-initialized`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when called after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()` (evaluated before argument validation). Re-initialize a client with [getSql()](./sql.md#getsql_9d41308)<!-- -->.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`terminated`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when called after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()` (evaluated before argument validation). Re-initialize a client with [getSql()](./sql.md#getsql_9d41308)<!-- -->.
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when `fn` is `'.'` or `'..'`<!-- -->. Pass a valid PostgreSQL function name.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when `fn` is empty (`''`<!-- -->), whitespace-only, `'.'`<!-- -->, or `'..'`<!-- -->. Pass a non-blank, valid PostgreSQL function name.
 
 ### Example 1
 

@@ -33,7 +33,7 @@ export interface TransformExplainOptions
 
 Executes the statement to include actual runtime timings and row counts (`ANALYZE`<!-- -->) in addition to planner estimates.
 
-Defaults to `false`<!-- -->. When chained onto a write query (`insert`<!-- -->, `update`<!-- -->, `upsert`<!-- -->, `delete`<!-- -->), `analyze: true` executes the write on the server; chaining [.rollback()](./sql.transformbuilder.md#transformbuilderrollback) prevents committing only if the backend's PostgREST `db-tx-end` setting permits transaction rollback overrides (otherwise `Prefer: tx=rollback` is ignored and the write commits).
+Defaults to `false`<!-- -->. When chained onto a write query (`insert`<!-- -->, `update`<!-- -->, `upsert`<!-- -->, `delete`<!-- -->), `analyze: true` executes and commits the write on the server.
 
 <b>Signature:</b>
 

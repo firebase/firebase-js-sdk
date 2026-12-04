@@ -30,7 +30,7 @@ Static HTTP headers included on every outgoing request from this client.
 
 Defensively copied and validated synchronously during [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->. Accepts any `HeadersInit` (`Record<string, string>`<!-- -->, `[string, string][]`<!-- -->, or `Headers`<!-- -->). Use [Builder.setHeader()](./sql.builder.md#buildersetheader) to attach or override a header for a single request.
 
-Disallowed protected auth, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed headers throw [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->). Malformed inputs or invalid HTTP header names/values throw `TypeError`<!-- -->.
+Disallowed protected auth, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed headers throw [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`reserved-header`<!-- -->, category `'sql-client'`<!-- -->). Malformed inputs or invalid HTTP header names/values throw `TypeError`<!-- -->.
 
 <b>Signature:</b>
 

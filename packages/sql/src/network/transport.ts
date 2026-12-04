@@ -200,7 +200,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
   ): Promise<Response> {
     if (this._context && this._context.resources === null) {
       throw new FirebaseSqlError(
-        Code.NOT_INITIALIZED,
+        Code.TERMINATED,
         'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -291,7 +291,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
       } catch (err) {
         if (this._context && this._context.resources === null) {
           throw new FirebaseSqlError(
-            Code.NOT_INITIALIZED,
+            Code.TERMINATED,
             'The Firebase SQL client has been terminated.',
             FirebaseSqlErrorCategory.SQL_CLIENT
           );
@@ -304,7 +304,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
 
       if (this._context && this._context.resources === null) {
         throw new FirebaseSqlError(
-          Code.NOT_INITIALIZED,
+          Code.TERMINATED,
           'The Firebase SQL client has been terminated.',
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -339,7 +339,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
               await response.body.cancel().catch(() => {});
             }
             throw new FirebaseSqlError(
-              Code.NOT_INITIALIZED,
+              Code.TERMINATED,
               'The Firebase SQL client has been terminated.',
               FirebaseSqlErrorCategory.SQL_CLIENT
             );
@@ -366,7 +366,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
         .catch(async err => {
           if (this._context && this._context.resources === null) {
             throw new FirebaseSqlError(
-              Code.NOT_INITIALIZED,
+              Code.TERMINATED,
               'The Firebase SQL client has been terminated.',
               FirebaseSqlErrorCategory.SQL_CLIENT
             );
@@ -440,7 +440,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
         await originalResponse.body.cancel().catch(() => {});
       }
       throw new FirebaseSqlError(
-        Code.NOT_INITIALIZED,
+        Code.TERMINATED,
         'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -467,7 +467,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
           await originalResponse.body.cancel().catch(() => {});
         }
         throw new FirebaseSqlError(
-          Code.NOT_INITIALIZED,
+          Code.TERMINATED,
           'The Firebase SQL client has been terminated.',
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -488,7 +488,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
       }
       if (this._context && this._context.resources === null) {
         throw new FirebaseSqlError(
-          Code.NOT_INITIALIZED,
+          Code.TERMINATED,
           'The Firebase SQL client has been terminated.',
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
@@ -511,7 +511,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
         await originalResponse.body.cancel().catch(() => {});
       }
       throw new FirebaseSqlError(
-        Code.NOT_INITIALIZED,
+        Code.TERMINATED,
         'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -557,7 +557,7 @@ export class FirebaseSqlTransport implements FirebaseSqlTransportInterface {
         const errorToTrack =
           this._context && this._context.resources === null
             ? new FirebaseSqlError(
-                Code.NOT_INITIALIZED,
+                Code.TERMINATED,
                 'The Firebase SQL client has been terminated.',
                 FirebaseSqlErrorCategory.SQL_CLIENT
               )

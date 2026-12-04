@@ -158,7 +158,7 @@ export interface FirebaseSqlSettings {
    * to attach or override a header for a single request.
    *
    * Disallowed protected auth, impersonation, App Check, Firebase telemetry/routing, or
-   * PostgREST-managed headers throw {@link FirebaseSqlError} (`invalid-argument`, category
+   * PostgREST-managed headers throw {@link FirebaseSqlError} (`reserved-header`, category
    * `'sql-client'`). Malformed inputs or invalid HTTP header names/values throw `TypeError`.
    */
   headers?: HeadersInit | undefined;
@@ -359,7 +359,7 @@ export class FirebaseSql {
 
     abortController.abort(
       new FirebaseSqlError(
-        Code.NOT_INITIALIZED,
+        Code.TERMINATED,
         'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       )
@@ -380,7 +380,7 @@ export class FirebaseSql {
   private _getActiveStateOrThrow(): FirebaseSqlStateActive {
     if (this._state.name === 'terminated') {
       throw new FirebaseSqlError(
-        Code.NOT_INITIALIZED,
+        Code.TERMINATED,
         'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -407,14 +407,23 @@ export class FirebaseSql {
 
   private _encodeTableName(table: string): string {
     if (!table || typeof table !== 'string' || table.trim() === '') {
-      throw new Error(
-        'Invalid relation name: relation must be a non-empty string.'
+      throw new FirebaseSqlError(
+        Code.INVALID_ARGUMENT,
+        'Invalid relation name: relation must be a non-empty string.',
+        FirebaseSqlErrorCategory.SQL_CLIENT
       );
     }
     return this._encodePathSegment(table);
   }
 
   private _encodeFunctionName(fn: string): string {
+    if (!fn || typeof fn !== 'string' || fn.trim() === '') {
+      throw new FirebaseSqlError(
+        Code.INVALID_ARGUMENT,
+        'Invalid function name: function name must be a non-empty string.',
+        FirebaseSqlErrorCategory.SQL_CLIENT
+      );
+    }
     return this._encodePathSegment(fn);
   }
 
@@ -436,7 +445,7 @@ export class FirebaseSql {
    * or `deleteApp()`.
    *
    * Behavior and side effects: synchronous and performs no network I/O. Terminated state
-   * (`not-initialized`) is checked before validating `table`. The returned {@link QueryBuilder}
+   * (`terminated`) is checked before validating `table`. The returned {@link QueryBuilder}
    * clones URL and header state on each verb call (`select`, `insert`, etc.), so a single
    * `sql.from('events')` reference can be safely stored and reused across concurrent queries.
    * Special URI characters (`/`, `?`, `#`) in `table` are percent-encoded to prevent path
@@ -445,14 +454,12 @@ export class FirebaseSql {
    * @param table - Non-empty PostgreSQL table or view name (must not be `'.'`, `'..'`, or blank/whitespace).
    * @returns A stateless {@link QueryBuilder} for starting SQL verb chains on `table`.
    *
-   * @throws {@link FirebaseSqlError} (`not-initialized`, category `'sql-client'`)
+   * @throws {@link FirebaseSqlError} (`terminated`, category `'sql-client'`)
    * Thrown synchronously when called after {@link terminate} or `deleteApp()` (evaluated before
    * argument validation). Obtain a fresh client via {@link (getSql:1) | getSql()}.
    * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
-   * Thrown synchronously when `table` is `'.'` or `'..'`. Pass a valid PostgreSQL relation identifier.
-   * @throws `Error`
-   * Thrown synchronously when `table` is empty (`''`) or whitespace-only. Provide a non-blank table
-   * or view name.
+   * Thrown synchronously when `table` is empty (`''`), whitespace-only, `'.'`, or `'..'`. Pass a
+   * non-blank, valid PostgreSQL relation identifier.
    *
    * @example
    * Reuse a table `QueryBuilder` across concurrent `Promise.all` reads:
@@ -525,7 +532,7 @@ export class FirebaseSql {
    * wrap array parameters inside an object key, such as `{ target_tags: ['firebase', 'ai'] }`).
    *
    * Behavior and side effects: builder progression is `FirebaseSql -> FilterBuilder<unknown, 'RPC', false>`.
-   * Terminated state (`not-initialized`) is checked before validating `fn`. No HTTP request is
+   * Terminated state (`terminated`) is checked before validating `fn`. No HTTP request is
    * sent until the returned builder is `await`ed or `.then()` is invoked. Each `await` or
    * `.then()` call sends a new HTTP request (results are not cached); awaiting the same `rpc()`
    * builder twice executes the function twice and duplicates side effects for write functions, so
@@ -552,16 +559,17 @@ export class FirebaseSql {
    * {@link Builder.throwOnError} to reject with {@link FirebaseSqlError} instead.
    *
    * @typeParam Args - Non-iterable object mapping PostgreSQL function parameter names to values.
-   * @param fn - PostgreSQL function name in the active schema ({@link FirebaseSql.schemaName}, or the server default schema when `undefined`; must not be `'.'` or `'..'`; special URI characters are percent-encoded).
+   * @param fn - Non-empty PostgreSQL function name in the active schema ({@link FirebaseSql.schemaName}, or the server default schema when `undefined`; must not be `'.'`, `'..'`, or blank/whitespace; special URI characters are percent-encoded).
    * @param params - Named arguments object passed to the PostgreSQL function. In `POST` mode, serialized with `JSON.stringify` (`bigint` values serialize via `.toString()`, `undefined` properties and functions are omitted, `NaN`/`Infinity` serialize as `null`, `Date` serializes to ISO-8601, and circular references resolve at `await` time as `res.status === 0`, `res.error.category === 'sql-client'`, `res.error.code === 'other'`).
    * @param options - HTTP verb (`get`, `head`) and `count` configuration. See {@link FirebaseSqlRpcOptions}.
    * @returns A lazy {@link FilterBuilder} with untyped result `unknown` and method tag `'RPC'`.
    *
-   * @throws {@link FirebaseSqlError} (`not-initialized`, category `'sql-client'`)
+   * @throws {@link FirebaseSqlError} (`terminated`, category `'sql-client'`)
    * Thrown synchronously when called after {@link terminate} or `deleteApp()` (evaluated before
    * argument validation). Re-initialize a client with {@link (getSql:1) | getSql()}.
    * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
-   * Thrown synchronously when `fn` is `'.'` or `'..'`. Pass a valid PostgreSQL function name.
+   * Thrown synchronously when `fn` is empty (`''`), whitespace-only, `'.'`, or `'..'`. Pass a
+   * non-blank, valid PostgreSQL function name.
    *
    * @example
    * Full RPC verb chain on a set-returning function (`RETURNS SETOF events`):
@@ -689,7 +697,9 @@ export class FirebaseSql {
  * already cached.
  * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
  * Thrown synchronously if `serviceConfig` is invalid, `app.options.projectId` is missing/empty,
- * `settings` is not an object, or any header name in `settings.headers` (trimmed, case-insensitive)
+ * or `settings` is not an object. Evaluated before checking whether an instance is already cached.
+ * @throws {@link FirebaseSqlError} (`reserved-header`, category `'sql-client'`)
+ * Thrown synchronously if any header name in `settings.headers` (trimmed, case-insensitive)
  * matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or
  * PostgREST-managed header. Evaluated before checking whether an instance is already cached.
  * @throws {@link FirebaseSqlError} (`already-initialized`, category `'sql-client'`)
@@ -743,11 +753,12 @@ export function initializeSql(
  * rejected by the Fetch `Headers` constructor (for example, spaces in header names, CR/LF, or
  * non-Latin-1 characters). Evaluated before checking whether an instance is already cached.
  * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
- * Thrown synchronously if `app` is invalid, `app.options.projectId` is missing/empty,
- * `serviceConfig` is invalid, `settings` is not an object, or any header name in `settings.headers`
- * (trimmed, case-insensitive) matches a protected auth, impersonation, App Check, Firebase
- * telemetry/routing, or PostgREST-managed header. Evaluated before checking whether an instance is
- * already cached.
+ * Thrown synchronously if `app.options.projectId` is missing/empty, `serviceConfig` is invalid,
+ * or `settings` is not an object. Evaluated before checking whether an instance is already cached.
+ * @throws {@link FirebaseSqlError} (`reserved-header`, category `'sql-client'`)
+ * Thrown synchronously if any header name in `settings.headers` (trimmed, case-insensitive)
+ * matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or
+ * PostgREST-managed header. Evaluated before checking whether an instance is already cached.
  * @throws {@link FirebaseSqlError} (`already-initialized`, category `'sql-client'`)
  * Thrown synchronously if an instance for the same `(app, restUrl, schemaName)` already exists
  * with different settings (as determined by {@link sqlSettingsEqual}).
@@ -1064,10 +1075,10 @@ export function getSql(
  * {@link (getSql:1) | getSql()}.
  *
  * After termination, calling {@link FirebaseSql.from} or {@link FirebaseSql.rpc} throws
- * {@link FirebaseSqlError} (`not-initialized`, category `'sql-client'`) synchronously. Pre-existing
+ * {@link FirebaseSqlError} (`terminated`, category `'sql-client'`) synchronously. Pre-existing
  * builders created before `terminate(sql)` continue chaining synchronously without throwing, but
  * awaiting them (or any request already in flight) settles with {@link FirebaseSqlError}
- * (`not-initialized`, category `'sql-client'`).
+ * (`terminated`, category `'sql-client'`).
  *
  * @param sql - The {@link FirebaseSql} client instance to terminate.
  * @returns A `Promise` that resolves immediately after the instance is marked terminated, pending initialization subscriptions are cancelled, and the instance is removed from the registry.
@@ -1085,7 +1096,7 @@ export function getSql(
  * ```
  *
  * @example
- * Handle `Code.NOT_INITIALIZED` on builders created before termination:
+ * Handle `Code.TERMINATED` on builders created before termination:
  * ```ts
  * import { Code, getSql, terminate } from 'firebase/sql';
  *
@@ -1095,7 +1106,7 @@ export function getSql(
  * await terminate(sql);
  *
  * const res = await pendingQuery;
- * if (!res.success && res.error.code === Code.NOT_INITIALIZED) {
+ * if (!res.success && res.error.code === Code.TERMINATED) {
  *   console.warn('Client was terminated before query executed.');
  * }
  * ```

@@ -939,7 +939,7 @@ describe('FirebaseSqlTransport', () => {
     it('throws immediately and makes no fetch calls when terminationSignal is already aborted', async () => {
       const terminationController = new AbortController();
       const terminationError = new FirebaseSqlError(
-        Code.NOT_INITIALIZED,
+        Code.TERMINATED,
         'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -984,7 +984,7 @@ describe('FirebaseSqlTransport', () => {
       });
 
       const terminationError = new FirebaseSqlError(
-        Code.NOT_INITIALIZED,
+        Code.TERMINATED,
         'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -1038,7 +1038,7 @@ describe('FirebaseSqlTransport', () => {
         await expect(
           transport.invokePostgrestOperation(TEST_URL)
         ).rejects.toMatchObject({
-          code: Code.NOT_INITIALIZED
+          code: Code.TERMINATED
         });
         expect(mockFetch).not.toHaveBeenCalled();
       });
@@ -1060,7 +1060,7 @@ describe('FirebaseSqlTransport', () => {
         });
 
         expect(tracker.clientError).toBeInstanceOf(FirebaseSqlError);
-        expect(tracker.clientError?.code).toBe(Code.NOT_INITIALIZED);
+        expect(tracker.clientError?.code).toBe(Code.TERMINATED);
       });
 
       it('throws original error without AbortError wrapping when no tracker is provided', async () => {
@@ -1117,7 +1117,7 @@ describe('FirebaseSqlTransport', () => {
     it('preserves a FirebaseSqlError attached as abort reason', () => {
       const controller = new AbortController();
       const sqlError = new FirebaseSqlError(
-        Code.NOT_INITIALIZED,
+        Code.TERMINATED,
         'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
@@ -1285,7 +1285,7 @@ describe('FirebaseSqlTransport', () => {
         message: expect.stringContaining('terminated')
       });
 
-      expect(tracker.clientError?.code).toBe(Code.NOT_INITIALIZED);
+      expect(tracker.clientError?.code).toBe(Code.TERMINATED);
       expect(mockFetch).not.toHaveBeenCalled();
     });
   });

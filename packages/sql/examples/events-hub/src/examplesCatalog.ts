@@ -187,10 +187,10 @@ try {
   {
     id: 'client-terminate-lifecycle',
     category: 'Client & ServiceConfig',
-    title: '3. terminate() & Code.NOT_INITIALIZED Lifecycle',
-    apiSymbols: ['terminate', 'Code.NOT_INITIALIZED'],
+    title: '3. terminate() & Code.TERMINATED Lifecycle',
+    apiSymbols: ['terminate', 'Code.TERMINATED'],
     description:
-      'Terminates an isolated client instance and verifies that builders created before termination settle with Code.NOT_INITIALIZED.',
+      'Terminates an isolated client instance and verifies that builders created before termination settle with Code.TERMINATED.',
     code: `const tempSql = getSql(app, {
   serviceId: 'YOUR_SERVICE_ID',
   location: 'us-central1',
@@ -200,7 +200,7 @@ const pendingQuery = tempSql.from('events').select('id, title');
 await terminate(tempSql);
 
 const res = await pendingQuery;
-// res.success === false && res.error.code === Code.NOT_INITIALIZED`,
+// res.success === false && res.error.code === Code.TERMINATED`,
     run: async () => {
       const app = getFirebaseApp();
       const { serviceId, location } = getActiveConnection();
@@ -223,8 +223,8 @@ const res = await pendingQuery;
         }
         const passed =
           !res.success &&
-          res.error.code === Code.NOT_INITIALIZED &&
-          syncThrowCode === Code.NOT_INITIALIZED;
+          res.error.code === Code.TERMINATED &&
+          syncThrowCode === Code.TERMINATED;
         return {
           passed,
           status: res.status,
@@ -1655,16 +1655,16 @@ const cityEvents = await sql
     id: 'builder-setheader-and-guard',
     category: 'Builder & Errors',
     title: '32. setHeader() Correlation ID & Protected Header Rejection',
-    apiSymbols: ['Builder.setHeader', 'Code.INVALID_ARGUMENT'],
+    apiSymbols: ['Builder.setHeader', 'Code.RESERVED_HEADER'],
     description:
-      'Attaches a custom per-request header and verifies that setting protected Firebase headers throws Code.INVALID_ARGUMENT synchronously.',
+      'Attaches a custom per-request header and verifies that setting protected Firebase headers throws Code.RESERVED_HEADER synchronously.',
     code: `const res = await sql
   .from('events')
   .select('id, code')
   .limit(1)
   .setHeader('x-correlation-id', 'docs-runner-trace-01');
 
-// Attempting .setHeader('Authorization', 'Bearer ...') throws FirebaseSqlError (invalid-argument)`,
+// Attempting .setHeader('Authorization', 'Bearer ...') throws FirebaseSqlError (reserved-header)`,
     run: async () => {
       const sql = getActiveSql();
       const res = await sql
@@ -1686,7 +1686,7 @@ const cityEvents = await sql
         }
       }
       return {
-        passed: res.data.length === 1 && blockedCode === Code.INVALID_ARGUMENT,
+        passed: res.data.length === 1 && blockedCode === Code.RESERVED_HEADER,
         status: res.status,
         summary: `Custom header succeeded; protected header rejected with ${blockedCode}`,
         payload: { data: res.data, protectedHeaderBlockedWith: blockedCode }
