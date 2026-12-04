@@ -147,12 +147,11 @@ function _activate(
     .then(cachedToken => {
       if (
         !state.deleted &&
+        !state.token &&
         cachedToken &&
-        isValid(cachedToken) &&
-        (!state.token ||
-          cachedToken.expireTimeMillis > state.token.expireTimeMillis)
+        isValid(cachedToken)
       ) {
-        void updateToken(app, cachedToken, { persist: false });
+        updateToken(app, cachedToken, { fromExchange: false });
       }
       return cachedToken;
     })
@@ -195,6 +194,16 @@ export function setTokenAutoRefreshEnabled(
   const app = appCheckInstance.app;
   const state = getStateReference(app);
   state.isTokenAutoRefreshEnabled = isTokenAutoRefreshEnabled;
+  if (
+    isTokenAutoRefreshEnabled &&
+    state.cachedTokenPromise &&
+    !state.tokenRefresher
+  ) {
+    // Startup IndexedDB read is still pending; any listener's
+    // cachedTokenPromise.then(() => syncTokenRefresher) starts the refresher
+    // once it settles.
+    return;
+  }
   syncTokenRefresher(appCheckInstance as AppCheckService);
 }
 /**

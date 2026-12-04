@@ -22,8 +22,8 @@
  * How to use it:
  * - `getToken()` never rejects. When the result has `error` set, `token` is a
  *   placeholder, not a credential. Send it in the App Check header or omit the
- *   header, whichever the backend expects (Functions and Crashlytics omit it).
- *   Either way an App Check-enforced backend rejects the request.
+ *   header, whichever the backend expects. Either way an App Check-enforced
+ *   backend rejects the request.
  * - Listeners added with `addTokenListener()` are only called with new valid
  *   tokens, never with placeholders or errors.
  */

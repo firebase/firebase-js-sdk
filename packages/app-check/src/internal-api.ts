@@ -61,28 +61,27 @@ export function formatDummyToken(
 }
 
 /**
- * The single path for every new valid token: exchange results, debug tokens,
- * a token another tab stored in IndexedDB, and the token read at startup.
- * Updates memory state, persists when requested, notifies listeners, and
- * reschedules a sleeping proactive refresher.
+ * The single synchronous path for committing every new valid token: exchange
+ * results, debug tokens, a token another tab stored in IndexedDB, and the
+ * token read at startup. Updates memory state, clears throttle state only when
+ * a local exchange succeeded, notifies listeners, and reschedules a sleeping
+ * proactive refresher.
  */
-export async function updateToken(
+export function updateToken(
   app: FirebaseApp,
   token: AppCheckTokenInternal,
-  { persist }: { persist: boolean }
-): Promise<void> {
+  { fromExchange }: { fromExchange: boolean }
+): void {
   const state = getStateReference(app);
   if (state.deleted) {
     return;
   }
   state.token = token;
   state.wasLastFailureWhenHiddenOrOffline = false;
-  state.allowRequestsAfter = undefined;
-  if (persist) {
-    await writeTokenToStorage(app, token);
-    if (state.deleted) {
-      return;
-    }
+  if (fromExchange) {
+    // Only a local exchange success clears the provider's private throttle.
+    // Adopting another tab's token from IndexedDB leaves local throttle active.
+    state.allowRequestsAfter = undefined;
   }
   notifyTokenListeners(app, { token: token.token });
   state.tokenRefresher?.reschedule();
@@ -104,6 +103,14 @@ function getThrottleInfo(
     };
   }
   return undefined;
+}
+
+function isLockoutError(error: unknown): boolean {
+  const throttle = getThrottleInfo(error);
+  return (
+    throttle !== undefined &&
+    (throttle.httpStatus === 403 || throttle.httpStatus === 404)
+  );
 }
 
 /**
@@ -132,10 +139,11 @@ function appDeletedError(): FirebaseError {
  * (for example a reCAPTCHA call lost while the tab was in the background)
  * can't block later calls.
  *
- * Persists and commits the token before resolving so `await getToken()`
- * completes after storage writes finish. The deadline timer is cleared once
- * the exchange responds, so a slow IndexedDB write never triggers a bogus
- * EXCHANGE_TIMEOUT.
+ * Clears the deadline timer and `inFlightExchange` slot once the exchange
+ * settles (before notifying listeners), starts writing to storage before
+ * committing, and awaits the write before resolving so `await getToken()`
+ * completes after storage writes finish without a slow IndexedDB write
+ * triggering a bogus EXCHANGE_TIMEOUT or deadlocking future exchanges.
  */
 function startExchange(
   appCheck: AppCheckService,
@@ -145,46 +153,59 @@ function startExchange(
   const state = getStateReference(app);
   const result = new Deferred<AppCheckTokenInternal>();
   const controller = new AbortController();
+  const clearInFlight = (): void => {
+    clearTimeout(timer);
+    if (state.inFlightExchange === inFlight) {
+      state.inFlightExchange = undefined;
+    }
+  };
   // Time itself is the requirement here: the exchange may never answer.
   const timer = setTimeout(() => {
+    clearInFlight();
     result.reject(exchangeTimeoutError());
     controller.abort();
   }, EXCHANGE_TOKEN_TIMEOUT);
 
+  const cancel = (): void => {
+    clearInFlight();
+    result.reject(appDeletedError());
+    controller.abort();
+  };
+
   const inFlight: InFlightExchange = {
     promise: result.promise
       .catch(error => {
+        clearInFlight();
         if (!state.deleted) {
           const throttle = getThrottleInfo(error);
           if (throttle?.allowRequestsAfter !== undefined) {
             state.allowRequestsAfter = throttle.allowRequestsAfter;
           }
+          const isLockout = isLockoutError(error);
           notifyFailure(app, error);
-          if (
-            inFlight.eventDuringExchange &&
-            !isOffline() &&
-            state.tokenRefresher?.isRunning()
-          ) {
-            // Something changed (online, visible) while this attempt was
-            // running, so its failure may be stale: try again (honoring any
-            // active throttle in getWaitDuration()).
-            state.wasLastFailureWhenHiddenOrOffline = false;
-            state.tokenRefresher.start();
+          if (!state.deleted) {
+            if (
+              inFlight.onlineDuringExchange &&
+              !isLockout &&
+              !isOffline() &&
+              state.tokenRefresher?.isRunning()
+            ) {
+              // The browser came back online while this attempt was running,
+              // so its failure may be from a dead network: try again (honoring
+              // any active throttle in getWaitDuration()).
+              state.wasLastFailureWhenHiddenOrOffline = false;
+              state.tokenRefresher.start();
+            } else if (throttle?.allowRequestsAfter !== undefined) {
+              // Push out an already-sleeping refresher timer so it doesn't
+              // wake early into the provider's throttle window.
+              state.tokenRefresher?.syncTimer(throttle.allowRequestsAfter + 1);
+            }
           }
         }
         throw error;
       })
-      .finally(() => {
-        clearTimeout(timer);
-        // Clear the slot when settled - either resolved or rejected.
-        if (state.inFlightExchange === inFlight) {
-          state.inFlightExchange = undefined;
-        }
-      }),
-    cancel: () => {
-      result.reject(appDeletedError());
-      controller.abort();
-    }
+      .finally(clearInFlight),
+    cancel
   };
   // Publish the slot before running provider code, so a provider that
   // calls getToken() synchronously joins this exchange.
@@ -196,9 +217,22 @@ function startExchange(
       if (controller.signal.aborted || state.deleted) {
         return;
       }
-      clearTimeout(timer);
-      await updateToken(app, fresh, { persist: true });
+      clearInFlight();
+      const writePromise = writeTokenToStorage(app, fresh);
+      updateToken(app, fresh, { fromExchange: true });
+      if (state.deleted) {
+        result.reject(appDeletedError());
+        return;
+      }
+      const cancels = (state.pendingWriteCancels ??= new Set());
+      cancels.add(cancel);
+      try {
+        await writePromise;
+      } finally {
+        cancels.delete(cancel);
+      }
       if (controller.signal.aborted || state.deleted) {
+        result.reject(appDeletedError());
         return;
       }
       result.resolve(fresh);
@@ -279,7 +313,7 @@ export async function getToken(
           !state.token ||
           stored.expireTimeMillis > state.token.expireTimeMillis
         ) {
-          void updateToken(app, stored, { persist: false });
+          updateToken(app, stored, { fromExchange: false });
         }
         token = state.token && isValid(state.token) ? state.token : stored;
       } else if (state.token && isValid(state.token)) {
@@ -338,11 +372,15 @@ export async function getToken(
     ) {
       // Warn if throttled, but do not treat it as an error.
       logger.warn((e as FirebaseError).message);
-    } else if (shouldLogErrors) {
+    } else if (shouldLogErrors && !state.deleted) {
       logger.error(e);
     }
     // Always save error to be added to dummy token.
     error = e as FirebaseError;
+  }
+
+  if (state.deleted) {
+    return makeDummyTokenResult(appDeletedError());
   }
 
   if (!error && token) {
@@ -374,7 +412,10 @@ export async function getLimitedUseToken(
   const app = appCheck.app;
   ensureActivated(app);
 
-  const { provider } = getStateReference(app);
+  const { provider, deleted } = getStateReference(app);
+  if (deleted) {
+    throw appDeletedError();
+  }
 
   if (isDebugMode()) {
     const debugToken = await getDebugToken();
@@ -413,6 +454,9 @@ export function addTokenListener(
     const validToken = state.token;
     Promise.resolve()
       .then(() => {
+        if (state.deleted || !state.tokenObservers.includes(tokenObserver)) {
+          return;
+        }
         listener({ token: validToken.token });
         syncTokenRefresher(appCheck);
       })
@@ -461,16 +505,18 @@ export function registerEventListeners(appCheck: AppCheckService): void {
     return;
   }
   state.eventListenersCleanup = subscribeVisibilityAndNetworkChanges(event => {
+    const currentState = getStateReference(appCheck.app);
+    const isOnlineEvent = event?.type === 'online';
     const cameBack =
-      event?.type === 'online' ||
-      (event?.type === 'visibilitychange' && !isTabHidden());
-    if (cameBack) {
-      const currentState = getStateReference(appCheck.app);
-      if (currentState.inFlightExchange) {
-        currentState.inFlightExchange.eventDuringExchange = true;
-      }
+      isOnlineEvent || (event?.type === 'visibilitychange' && !isTabHidden());
+    if (isOnlineEvent && currentState.inFlightExchange) {
+      currentState.inFlightExchange.onlineDuringExchange = true;
     }
-    syncTokenRefresher(appCheck, { cameBack });
+    // Only sync once the refresher has been set up (after the startup
+    // cached token read settles), so events can't start it early.
+    if (currentState.tokenRefresher) {
+      syncTokenRefresher(appCheck, { cameBack });
+    }
   });
 }
 
@@ -480,13 +526,12 @@ export function registerEventListeners(appCheck: AppCheckService): void {
  *
  * With `cameBack` (an `online` or visible event), a refresher that isn't
  * running starts (honoring any active server throttle in `getWaitDuration()`).
- * A running refresher acts right away only if its plan is out of date:
- * - its last failure happened while hidden or offline, so its backoff wasn't
- *   earned by a real failure: it starts over, or
- * - its timer should already have fired (timers don't count time the device
- *   slept): that run happens now, keeping the backoff, so a failure still
- *   doubles the next wait.
- * Otherwise tab switches would skip a backoff caused by a real failure.
+ * A running refresher reconciles its pending timer:
+ * - if its last proactive failure happened while hidden or offline, its
+ *   backoff wasn't earned by a real failure, so it starts over,
+ * - otherwise `syncTimer()` fixes any OS sleep drift (running right away if
+ *   due, or re-arming for the remaining wall-clock time) while keeping the
+ *   error backoff intact.
  */
 export function syncTokenRefresher(
   appCheck: AppCheckService,
@@ -529,16 +574,17 @@ export function syncTokenRefresher(
       state.wasLastFailureWhenHiddenOrOffline = false;
       state.tokenRefresher.start();
     } else {
-      // Run a refresh the device slept through, keeping any backoff.
-      state.tokenRefresher.runNowIfOverdue();
+      // Reconcile the pending timer against wall-clock time (handling both
+      // full and partial OS sleep), keeping any error backoff.
+      state.tokenRefresher.syncTimer();
     }
   }
 }
 
 /**
  * Cleans up everything an app's App Check state owns (used by deleteApp()):
- * marks state deleted, removes event listeners, stops the refresher, and
- * cancels an exchange in flight.
+ * marks state deleted, drops cached references, removes event listeners,
+ * stops the refresher, and cancels any in-flight exchange or pending write.
  */
 export function cleanUpForDelete(app: FirebaseApp): void {
   const state = getStateReference(app);
@@ -546,6 +592,8 @@ export function cleanUpForDelete(app: FirebaseApp): void {
   // stops getToken(), syncTokenRefresher(), and updateToken() from restarting
   // work in the meantime.
   state.deleted = true;
+  state.token = undefined;
+  state.cachedTokenPromise = undefined;
   state.eventListenersCleanup?.();
   state.eventListenersCleanup = undefined;
   if (state.tokenRefresher?.isRunning()) {
@@ -553,6 +601,12 @@ export function cleanUpForDelete(app: FirebaseApp): void {
   }
   state.tokenRefresher = undefined;
   state.inFlightExchange?.cancel();
+  if (state.pendingWriteCancels) {
+    for (const cancel of [...state.pendingWriteCancels]) {
+      cancel();
+    }
+    state.pendingWriteCancels.clear();
+  }
 }
 
 function getNextRefreshTimeMillis(token: AppCheckTokenInternal): number {
@@ -582,7 +636,11 @@ function createTokenRefresher(appCheck: AppCheckService): Refresher {
         // Before force-refreshing a token that is due, check if another tab
         // already stored a fresher valid token that isn't due yet.
         const stored = await readTokenFromStorage(app);
-        if (state.deleted) {
+        if (
+          state.deleted ||
+          !state.tokenRefresher?.isRunning() ||
+          isOffline()
+        ) {
           return;
         }
         if (
@@ -599,7 +657,13 @@ function createTokenRefresher(appCheck: AppCheckService): Refresher {
             stored.expireTimeMillis > state.token.expireTimeMillis) &&
           getNextRefreshTimeMillis(stored) > Date.now()
         ) {
-          void updateToken(app, stored, { persist: false });
+          updateToken(app, stored, { fromExchange: false });
+          return;
+        }
+        if (
+          state.allowRequestsAfter !== undefined &&
+          Date.now() <= state.allowRequestsAfter
+        ) {
           return;
         }
         result = await getToken(appCheck, true);
@@ -622,17 +686,16 @@ function createTokenRefresher(appCheck: AppCheckService): Refresher {
        */
       const error = result.error ?? result.internalError;
       if (error) {
-        const throttle = getThrottleInfo(error);
-        const isLockout =
-          throttle !== undefined &&
-          (throttle.httpStatus === 403 || throttle.httpStatus === 404);
-        state.wasLastFailureWhenHiddenOrOffline = isLockout
-          ? false
-          : isPausedEnvironment();
         throw error;
       }
     },
-    () => {
+    error => {
+      // Runs only when this Refresher generation is still current, so stale
+      // generations can never overwrite wasLastFailureWhenHiddenOrOffline.
+      const state = getStateReference(app);
+      state.wasLastFailureWhenHiddenOrOffline = isLockoutError(error)
+        ? false
+        : isPausedEnvironment();
       return true;
     },
     (nextErrorWait?: number) => {
