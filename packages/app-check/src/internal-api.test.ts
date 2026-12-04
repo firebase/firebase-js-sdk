@@ -24,7 +24,11 @@ import {
   removegreCAPTCHAScriptsOnPage,
   getFakeGreCAPTCHA
 } from '../test/util';
-import { initializeAppCheck } from './api';
+import {
+  getToken as publicGetToken,
+  initializeAppCheck,
+  setTokenAutoRefreshEnabled
+} from './api';
 import {
   getToken,
   addTokenListener,
@@ -611,13 +615,13 @@ describe('internal api', () => {
 
       const getTokenPromise = getToken(appCheck as AppCheckService, true);
 
-      expect(getStateReference(app).exchangeTokenPromise).toBeInstanceOf(
+      expect(getStateReference(app).inFlightExchange?.promise).toBeInstanceOf(
         Promise
       );
 
       await getTokenPromise;
 
-      expect(getStateReference(app).exchangeTokenPromise).toBe(undefined);
+      expect(getStateReference(app).inFlightExchange?.promise).toBe(undefined);
     });
 
     it('no dangling exchangeToken promise', async () => {
@@ -719,7 +723,7 @@ describe('internal api', () => {
         await started.promise;
 
         expect(spy).toHaveBeenCalledTimes(1);
-        expect(getStateReference(app).exchangeTokenPromise).toBeInstanceOf(
+        expect(getStateReference(app).inFlightExchange?.promise).toBeInstanceOf(
           Promise
         );
 
@@ -732,7 +736,9 @@ describe('internal api', () => {
         expect((result.error as FirebaseError).code).toBe(
           'appCheck/exchange-timeout'
         );
-        expect(getStateReference(app).exchangeTokenPromise).toBeUndefined();
+        expect(
+          getStateReference(app).inFlightExchange?.promise
+        ).toBeUndefined();
         expect(exchangeSpy).not.toHaveBeenCalled();
       });
 
@@ -781,7 +787,7 @@ describe('internal api', () => {
         await vi.advanceTimersByTimeAsync(0);
 
         expect(spy).toHaveBeenCalledTimes(1);
-        expect(getStateReference(app).exchangeTokenPromise).toBeInstanceOf(
+        expect(getStateReference(app).inFlightExchange?.promise).toBeInstanceOf(
           Promise
         );
 
@@ -826,7 +832,7 @@ describe('internal api', () => {
         await started.promise;
 
         expect(exchangeSpy).toHaveBeenCalledTimes(1);
-        expect(getStateReference(app).exchangeTokenPromise).toBeInstanceOf(
+        expect(getStateReference(app).inFlightExchange?.promise).toBeInstanceOf(
           Promise
         );
 
@@ -861,7 +867,7 @@ describe('internal api', () => {
         await started.promise;
 
         expect(spy).toHaveBeenCalledTimes(1);
-        expect(getStateReference(app).exchangeTokenPromise).toBeInstanceOf(
+        expect(getStateReference(app).inFlightExchange?.promise).toBeInstanceOf(
           Promise
         );
 
@@ -1001,20 +1007,22 @@ describe('internal api', () => {
 
         const second = getToken(appCheck as AppCheckService);
         await until(() => calls.length === 2);
-        const slot = getStateReference(app).exchangeTokenPromise;
+        const slot = getStateReference(app).inFlightExchange?.promise;
         expect(slot).toBeInstanceOf(Promise);
         const joiner = getToken(appCheck as AppCheckService);
         await vi.advanceTimersByTimeAsync(0);
 
         calls[0].resolve(makeAppToken('token-a'));
         await vi.advanceTimersByTimeAsync(0);
-        expect(getStateReference(app).exchangeTokenPromise).toBe(slot);
+        expect(getStateReference(app).inFlightExchange?.promise).toBe(slot);
 
         calls[1].resolve(makeAppToken('token-b'));
         expect(await second).toEqual({ token: 'token-b' });
         expect(await joiner).toEqual({ token: 'token-b' });
         expect(calls.length).toBe(2);
-        expect(getStateReference(app).exchangeTokenPromise).toBeUndefined();
+        expect(
+          getStateReference(app).inFlightExchange?.promise
+        ).toBeUndefined();
       });
 
       it('does not notify listeners or write a token for an exchange it gave up on', async () => {
@@ -1106,7 +1114,9 @@ describe('internal api', () => {
         expect(externalErrorFn).toHaveBeenCalledTimes(1);
         expect(storageWriteStub.mock.calls.length).toBe(writesBefore);
         expect(getStateReference(app).token).toBeUndefined();
-        expect(getStateReference(app).exchangeTokenPromise).toBeUndefined();
+        expect(
+          getStateReference(app).inFlightExchange?.promise
+        ).toBeUndefined();
       });
 
       it('does not throttle the provider when a late 403 arrives for an exchange it gave up on', async () => {
@@ -1295,7 +1305,7 @@ describe('internal api', () => {
           getStateReference(app).provider!,
           'getToken'
         ).mockImplementation(() => {
-          slotDuringCall = getStateReference(app).exchangeTokenPromise;
+          slotDuringCall = getStateReference(app).inFlightExchange?.promise;
           timersDuringCall = vi.getTimerCount();
           throw error;
         });
@@ -1310,7 +1320,9 @@ describe('internal api', () => {
           token: formatDummyToken(defaultTokenErrorData),
           error
         });
-        expect(getStateReference(app).exchangeTokenPromise).toBeUndefined();
+        expect(
+          getStateReference(app).inFlightExchange?.promise
+        ).toBeUndefined();
         expect(vi.getTimerCount()).toBe(timersBefore);
       });
     });
@@ -1357,7 +1369,7 @@ describe('internal api', () => {
       expect(clientStub).not.toHaveBeenCalled();
     });
 
-    it('deletes cached token if it is invalid and continues to exchange request', async () => {
+    it('ignores an expired cached token and continues to exchange request', async () => {
       storageReadStub.mockResolvedValue({
         token: 'something',
         expireTimeMillis: Date.now() - 1000,
@@ -1380,8 +1392,8 @@ describe('internal api', () => {
         token: 'new-recaptcha-app-check-token'
       });
 
-      // When it wiped the invalid token.
-      expect(storageWriteStub).toHaveBeenCalledWith(app, undefined);
+      // The expired token is not wiped: another tab may be storing a newer one.
+      expect(storageWriteStub).not.toHaveBeenCalledWith(app, undefined);
 
       // When it wrote the new token fetched from the exchange endpoint.
       expect(storageWriteStub).toHaveBeenCalledWith(app, freshToken);
@@ -1471,7 +1483,9 @@ describe('internal api', () => {
       expect(token.error?.message).toContain('503');
       expect(token.error?.message).toContain('00m');
       expect(token.error?.message).not.toContain('1d');
-      expect(warnStub.mock.calls[0][0]).toContain('503');
+      expect(
+        warnStub.mock.calls.some(([message]) => String(message).includes('503'))
+      ).toBe(true);
     });
 
     it('throttles 1d on 403', async () => {
@@ -1972,6 +1986,933 @@ describe('internal api', () => {
       removeTokenListener(app, listener);
       expect(getStateReference(app).tokenObservers.length).toBe(0);
       expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+    });
+  });
+
+  describe('event-driven refresh and cross-tab storage', () => {
+    function setVisibility(state: DocumentVisibilityState): void {
+      vi.spyOn(Document.prototype, 'visibilityState', 'get').mockReturnValue(
+        state
+      );
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+
+    function setOnline(online: boolean): void {
+      vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(online);
+      window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+    }
+
+    it('pauses proactive refresh while offline and refreshes right away on online if near/past expiry', async () => {
+      vi.useFakeTimers({ now: 0 });
+      vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+      const appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+        isTokenAutoRefreshEnabled: true
+      });
+      stubGetRecaptchaToken();
+      const exchangeStub = vi.spyOn(client, 'exchangeToken').mockResolvedValue({
+        token: 'fresh-token',
+        issuedAtTimeMillis: 0,
+        expireTimeMillis: 60 * 60 * 1000
+      });
+
+      const listener = vi.fn();
+      addTokenListener(
+        appCheck as AppCheckService,
+        ListenerType.EXTERNAL,
+        listener
+      );
+      await getStateReference(app).cachedTokenPromise;
+
+      // Should not start while offline.
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(exchangeStub).not.toHaveBeenCalled();
+
+      // Coming online starts refresher and fetches immediately (no token yet).
+      setOnline(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(true);
+      expect(exchangeStub).toHaveBeenCalledTimes(1);
+
+      // Pause while offline and advance past the 35-minute refresh window.
+      setOnline(false);
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+      await vi.advanceTimersByTimeAsync(40 * 60 * 1000);
+      expect(exchangeStub).toHaveBeenCalledTimes(1);
+
+      // Coming back online when near expiry refreshes immediately.
+      setOnline(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(exchangeStub).toHaveBeenCalledTimes(2);
+    });
+    it('schedules rather than immediately refreshing on online when token is not near expiry', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const oneHour = 60 * 60 * 1000;
+      storageReadStub.mockResolvedValue({
+        token: 'cached-token',
+        issuedAtTimeMillis: 0,
+        expireTimeMillis: oneHour
+      });
+      initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+        isTokenAutoRefreshEnabled: true
+      });
+      stubGetRecaptchaToken();
+      const exchangeStub = vi.spyOn(client, 'exchangeToken').mockResolvedValue({
+        token: 'fresh-token',
+        issuedAtTimeMillis: 35 * 60 * 1000,
+        expireTimeMillis: 95 * 60 * 1000
+      });
+
+      await getStateReference(app).cachedTokenPromise;
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(true);
+
+      setOnline(false);
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+      // Still 25 minutes left before the 35-minute refresh point.
+      setOnline(true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(exchangeStub).not.toHaveBeenCalled();
+
+      // Refreshes once the remaining 25 minutes elapse.
+      await vi.advanceTimersByTimeAsync(25 * 60 * 1000);
+      expect(exchangeStub).toHaveBeenCalledTimes(1);
+    });
+    it('keeps refreshing in hidden tabs; only offline pauses the refresher', async () => {
+      vi.useFakeTimers({ now: 0 });
+      vi.spyOn(Document.prototype, 'visibilityState', 'get').mockReturnValue(
+        'hidden'
+      );
+      initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+        isTokenAutoRefreshEnabled: true
+      });
+      stubGetRecaptchaToken();
+      const exchangeStub = vi.spyOn(client, 'exchangeToken').mockResolvedValue({
+        token: 'fresh-token',
+        issuedAtTimeMillis: 0,
+        expireTimeMillis: 60 * 60 * 1000
+      });
+
+      await getStateReference(app).cachedTokenPromise;
+      await vi.advanceTimersByTimeAsync(0);
+      // Hidden but online: refresh runs.
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(true);
+      expect(exchangeStub).toHaveBeenCalledTimes(1);
+
+      // Offline (still hidden): paused.
+      setOnline(false);
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+
+      // Online again (still hidden): resumes.
+      setOnline(true);
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(true);
+    });
+
+    it('respects pause in setTokenAutoRefreshEnabled() and removes listeners on deleteApp()', async () => {
+      vi.useFakeTimers({ now: 0 });
+      vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+      const docRemoveSpy = vi.spyOn(document, 'removeEventListener');
+      const winRemoveSpy = vi.spyOn(window, 'removeEventListener');
+
+      const tempApp = getFullApp('pause-delete-test-app');
+      const appCheck = initializeAppCheck(tempApp, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+        isTokenAutoRefreshEnabled: false
+      });
+      const listener = vi.fn();
+      addTokenListener(
+        appCheck as AppCheckService,
+        ListenerType.INTERNAL,
+        listener
+      );
+      await getStateReference(tempApp).cachedTokenPromise;
+
+      setTokenAutoRefreshEnabled(appCheck, true);
+      expect(getStateReference(tempApp).tokenRefresher?.isRunning()).toBe(
+        false
+      );
+
+      await deleteApp(tempApp);
+      expect(docRemoveSpy).toHaveBeenCalledWith(
+        'visibilitychange',
+        expect.any(Function)
+      );
+      expect(winRemoveSpy).toHaveBeenCalledWith('online', expect.any(Function));
+      expect(winRemoveSpy).toHaveBeenCalledWith(
+        'offline',
+        expect.any(Function)
+      );
+
+      // Coming online after deleteApp must not restart refresh.
+      setOnline(true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(
+        getStateReference(tempApp).tokenRefresher?.isRunning()
+      ).toBeFalsy();
+    });
+
+    it('getToken() returns right away on a reCAPTCHA error if reCAPTCHA has never succeeded on this page', async () => {
+      vi.useFakeTimers({ now: 0 });
+      vi.spyOn(Document.prototype, 'visibilityState', 'get').mockReturnValue(
+        'hidden'
+      );
+      const appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(FAKE_SITE_KEY)
+      });
+      getStateReference(app).reCAPTCHAState!.successCount = 0;
+      const recaptchaSpy = stubGetRecaptchaToken(fakeRecaptchaToken, false);
+
+      const result = await getToken(appCheck as AppCheckService);
+      expect(result.token).toBe(formatDummyToken(defaultTokenErrorData));
+      expect((result.error as FirebaseError).code).toBe(
+        'appCheck/recaptcha-error'
+      );
+      expect(recaptchaSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('getToken() returns right away on CustomProvider errors even when offline', async () => {
+      vi.useFakeTimers({ now: 0 });
+      vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+      const customGetToken = vi
+        .fn()
+        .mockRejectedValue(new TypeError('Failed to fetch'));
+      const appCheck = initializeAppCheck(app, {
+        provider: new CustomProvider({ getToken: customGetToken })
+      });
+
+      const result = await getToken(appCheck as AppCheckService);
+      expect(result.token).toBe(formatDummyToken(defaultTokenErrorData));
+      expect(customGetToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('getToken() restarts a paused refresher if an online event was missed', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const onLineSpy = vi
+        .spyOn(Navigator.prototype, 'onLine', 'get')
+        .mockReturnValue(false);
+      const appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+        isTokenAutoRefreshEnabled: true
+      });
+      stubGetRecaptchaToken();
+      vi.spyOn(client, 'exchangeToken').mockResolvedValue({
+        token: 'fresh-token',
+        issuedAtTimeMillis: 0,
+        expireTimeMillis: 60 * 60 * 1000
+      });
+      await getStateReference(app).cachedTokenPromise;
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(false);
+
+      // Back online but no event is dispatched.
+      onLineSpy.mockReturnValue(true);
+      await getToken(appCheck as AppCheckService);
+      expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(true);
+    });
+    it('getLimitedUseToken() rejects right away when offline', async () => {
+      vi.useFakeTimers({ now: 0 });
+      vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+
+      const appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(FAKE_SITE_KEY)
+      });
+      stubGetRecaptchaToken();
+      vi.spyOn(client, 'exchangeToken').mockRejectedValue(
+        ERROR_FACTORY.create(AppCheckError.FETCH_NETWORK_ERROR, {
+          originalErrorMessage: 'offline'
+        })
+      );
+
+      await expect(
+        getLimitedUseToken(appCheck as AppCheckService)
+      ).rejects.toMatchObject({
+        code: 'appCheck/fetch-network-error'
+      });
+    });
+
+    const oneHour = 60 * 60 * 1000;
+
+    function freshToken(token = 'fresh-token'): AppCheckTokenInternal {
+      return {
+        token,
+        issuedAtTimeMillis: Date.now(),
+        expireTimeMillis: Date.now() + oneHour
+      };
+    }
+
+    function networkError(): FirebaseError {
+      return ERROR_FACTORY.create(AppCheckError.FETCH_NETWORK_ERROR, {
+        originalErrorMessage: 'Failed to fetch'
+      });
+    }
+
+    async function setUpExpiredToken(): Promise<{
+      appCheck: AppCheckService;
+      providerGetToken: MockInstance;
+    }> {
+      storageReadStub.mockResolvedValue({
+        token: 'expired-token',
+        issuedAtTimeMillis: Date.now() - 2 * oneHour,
+        expireTimeMillis: Date.now() - oneHour
+      });
+      const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      const appCheck = initializeAppCheck(app, {
+        provider
+      }) as AppCheckService;
+      const providerGetToken = vi.spyOn(provider, 'getToken');
+      await getStateReference(app).cachedTokenPromise;
+      return { appCheck, providerGetToken };
+    }
+
+    it('getToken() returns a placeholder right away on failure, with nothing left running', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const { appCheck, providerGetToken } = await setUpExpiredToken();
+      providerGetToken.mockRejectedValue(networkError());
+
+      const result = await getToken(appCheck);
+      expect(result.token).toBe(formatDummyToken(defaultTokenErrorData));
+      expect(providerGetToken).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('does not write undefined over the stored token when the token in memory expired', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const { appCheck, providerGetToken } = await setUpExpiredToken();
+      providerGetToken.mockRejectedValue(networkError());
+      await getToken(appCheck);
+      expect(storageWriteStub).not.toHaveBeenCalled();
+    });
+
+    it('cold startup reads IndexedDB only once before first exchange and does not double-notify listeners', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const validCached = freshToken('startup-cached');
+      const startupRead = new Deferred<AppCheckTokenInternal | undefined>();
+      storageReadStub.mockReturnValueOnce(startupRead.promise);
+
+      const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      const appCheck = initializeAppCheck(app, {
+        provider
+      }) as AppCheckService;
+      const providerGetToken = vi.spyOn(provider, 'getToken');
+      const listener = vi.fn();
+      addTokenListener(appCheck, ListenerType.INTERNAL, listener);
+
+      const tokenPromise = getToken(appCheck);
+      startupRead.resolve(validCached);
+      const result = await tokenPromise;
+
+      expect(result).toEqual({ token: 'startup-cached' });
+      expect(storageReadStub).toHaveBeenCalledTimes(1);
+      expect(providerGetToken).not.toHaveBeenCalled();
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith({ token: 'startup-cached' });
+    });
+
+    it('cold startup with empty cache reads IndexedDB only once before first exchange', async () => {
+      vi.useFakeTimers({ now: 0 });
+      storageReadStub.mockResolvedValue(undefined);
+      const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      const appCheck = initializeAppCheck(app, {
+        provider
+      }) as AppCheckService;
+      vi.spyOn(provider, 'getToken').mockResolvedValue(freshToken('first'));
+
+      const result = await getToken(appCheck);
+      expect(result).toEqual({ token: 'first' });
+      expect(storageReadStub).toHaveBeenCalledTimes(1);
+    });
+
+    it('stale startup IndexedDB read does not overwrite a fresher token from forceRefresh', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const startupRead = new Deferred<AppCheckTokenInternal | undefined>();
+      storageReadStub.mockReturnValueOnce(startupRead.promise);
+
+      const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      const appCheck = initializeAppCheck(app, {
+        provider
+      }) as AppCheckService;
+      const fresher = {
+        token: 'forced-fresh-token',
+        issuedAtTimeMillis: 0,
+        expireTimeMillis: 2 * oneHour
+      };
+      vi.spyOn(provider, 'getToken').mockResolvedValue(fresher);
+
+      const listener = vi.fn();
+      addTokenListener(appCheck, ListenerType.INTERNAL, listener);
+
+      // forceRefresh succeeds before startup IDB finishes.
+      const forced = await getToken(appCheck, true);
+      expect(forced).toEqual({ token: 'forced-fresh-token' });
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      // Now startup IDB resolves with an older valid token.
+      startupRead.resolve({
+        token: 'older-cached-token',
+        issuedAtTimeMillis: 0,
+        expireTimeMillis: 30 * 60 * 1000
+      });
+      await getStateReference(app).cachedTokenPromise;
+
+      expect(getStateReference(app).token?.token).toBe('forced-fresh-token');
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns startup cached token with internalError if forceRefresh fails after startup IndexedDB resolves', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const startupRead = new Deferred<AppCheckTokenInternal | undefined>();
+      storageReadStub.mockReturnValueOnce(startupRead.promise);
+
+      const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      const appCheck = initializeAppCheck(app, {
+        provider
+      }) as AppCheckService;
+      const exchangeDeferred = new Deferred<AppCheckTokenInternal>();
+      vi.spyOn(provider, 'getToken').mockReturnValueOnce(
+        exchangeDeferred.promise
+      );
+
+      const forcedPromise = getToken(appCheck, true);
+      startupRead.resolve(freshToken('startup-fallback'));
+      await getStateReference(app).cachedTokenPromise;
+
+      const err = networkError();
+      exchangeDeferred.reject(err);
+      const result = await forcedPromise;
+      expect(result).toEqual({
+        token: 'startup-fallback',
+        internalError: err
+      });
+    });
+
+    it('uses a valid token minted into memory while awaiting a post-startup IndexedDB read', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const { appCheck, providerGetToken } = await setUpExpiredToken();
+      const slowRead = new Deferred<AppCheckTokenInternal | undefined>();
+      storageReadStub.mockReturnValueOnce(slowRead.promise);
+      providerGetToken.mockImplementation(async () =>
+        freshToken(`fresh-${providerGetToken.mock.calls.length}`)
+      );
+
+      // Caller A sees expired memory token and awaits a post-startup IDB read.
+      const callerA = getToken(appCheck, false);
+      // Meanwhile Caller B runs forceRefresh and mints a valid token into state.
+      const callerB = await getToken(appCheck, true);
+      expect(callerB).toEqual({ token: 'fresh-1' });
+      expect(providerGetToken).toHaveBeenCalledTimes(1);
+
+      // Caller A's IDB read comes back empty -> should reuse fresh-1 without
+      // starting a second exchange.
+      slowRead.resolve(undefined);
+      expect(await callerA).toEqual({ token: 'fresh-1' });
+      expect(providerGetToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('adopts a newer valid token another tab stored after startup instead of exchanging', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const { appCheck, providerGetToken } = await setUpExpiredToken();
+      const listener = vi.fn();
+      addTokenListener(appCheck, ListenerType.INTERNAL, listener);
+      const otherTabToken = freshToken('other-tab-token');
+      storageReadStub.mockResolvedValue(otherTabToken);
+
+      const result = await getToken(appCheck);
+      expect(result).toEqual({ token: 'other-tab-token' });
+      expect(providerGetToken).not.toHaveBeenCalled();
+      // Already stored by the other tab: not written again.
+      expect(storageWriteStub).not.toHaveBeenCalled();
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith({ token: 'other-tab-token' });
+    });
+
+    it('proactive refresh adopts a newer valid token from IndexedDB, while explicit forceRefresh always exchanges', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const initialToken = freshToken('tab-a-token');
+      let storedToken: AppCheckTokenInternal | undefined = initialToken;
+      storageReadStub.mockImplementation(async () => storedToken);
+
+      const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      const appCheck = initializeAppCheck(app, {
+        provider,
+        isTokenAutoRefreshEnabled: true
+      }) as AppCheckService;
+      const providerGetToken = vi
+        .spyOn(provider, 'getToken')
+        .mockImplementation(async () => freshToken('fresh-exchange'));
+      const listener = vi.fn();
+      addTokenListener(appCheck, ListenerType.INTERNAL, listener);
+
+      await getStateReference(app).cachedTokenPromise;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(providerGetToken).not.toHaveBeenCalled();
+
+      // At 30 min, another tab writes a fresher 1-hour token to IndexedDB.
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      storedToken = freshToken('tab-b-token');
+
+      // At 35 min, proactive refresh runs and adopts Tab B's token without exchanging.
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(providerGetToken).not.toHaveBeenCalled();
+      expect(getStateReference(app).token?.token).toBe('tab-b-token');
+      expect(listener).toHaveBeenCalledWith({ token: 'tab-b-token' });
+      expect(storageWriteStub).not.toHaveBeenCalled();
+
+      // Explicit forceRefresh: true (public and internal) skips IndexedDB and exchanges.
+      storedToken = freshToken('tab-c-token');
+      const publicForced = await publicGetToken(appCheck, true);
+      expect(publicForced).toEqual({ token: 'fresh-exchange' });
+      expect(providerGetToken).toHaveBeenCalledTimes(1);
+
+      const internalForced = await getToken(appCheck, true);
+      expect(internalForced).toEqual({ token: 'fresh-exchange' });
+      expect(providerGetToken).toHaveBeenCalledTimes(2);
+    });
+
+    it('getToken() awaits writeTokenToStorage() before resolving and clears the timeout once exchange responds', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const writeDeferred = new Deferred<void>();
+      let writeDone = false;
+      storageWriteStub.mockImplementation(() =>
+        writeDeferred.promise.then(() => {
+          writeDone = true;
+        })
+      );
+      const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      const appCheck = initializeAppCheck(app, {
+        provider
+      }) as AppCheckService;
+      vi.spyOn(provider, 'getToken').mockResolvedValue(freshToken('saved'));
+
+      const tokenPromise = getToken(appCheck);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(writeDone).toBe(false);
+
+      // Slow storage write lasting past EXCHANGE_TOKEN_TIMEOUT must not time out.
+      await vi.advanceTimersByTimeAsync(EXCHANGE_TOKEN_TIMEOUT + 5000);
+      expect(writeDone).toBe(false);
+
+      writeDeferred.resolve();
+      const result = await tokenPromise;
+      expect(result).toEqual({ token: 'saved' });
+      expect(writeDone).toBe(true);
+    });
+
+    it('on-demand getToken() success reschedules a sleeping refresher so a stale retry timer does not fire early', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+      let calls = 0;
+      vi.spyOn(provider, 'getToken').mockImplementation(async () => {
+        calls++;
+        if (calls === 1) {
+          throw networkError();
+        }
+        return freshToken(`token-${calls}`);
+      });
+
+      const appCheck = initializeAppCheck(app, {
+        provider,
+        isTokenAutoRefreshEnabled: true
+      }) as AppCheckService;
+      await getStateReference(app).cachedTokenPromise;
+
+      // Initial proactive refresh fails at t=0 -> 30 s retry timer scheduled.
+      await vi.advanceTimersByTimeAsync(10);
+      expect(calls).toBe(1);
+
+      // At t=5 s, on-demand getToken() mints a fresh 1-hour token.
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await getToken(appCheck);
+      expect(result).toEqual({ token: 'token-2' });
+      expect(calls).toBe(2);
+
+      // At t=30 s, the stale 30 s retry timer does NOT fire.
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(calls).toBe(2);
+
+      // Next proactive refresh fires at 35 minutes from t=5 s.
+      await vi.advanceTimersByTimeAsync(35 * 60 * 1000);
+      expect(calls).toBe(3);
+    });
+
+    it('notifies internal listeners once per new token, never with a placeholder', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const { appCheck, providerGetToken } = await setUpExpiredToken();
+      const listener = vi.fn();
+      addTokenListener(appCheck, ListenerType.INTERNAL, listener);
+      providerGetToken.mockRejectedValueOnce(networkError());
+      await getToken(appCheck);
+      expect(listener).not.toHaveBeenCalled();
+
+      providerGetToken.mockResolvedValueOnce(freshToken());
+      await getToken(appCheck);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith({ token: 'fresh-token' });
+      expect(storageWriteStub).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells public error observers once per failed attempt, not once per caller', async () => {
+      vi.useFakeTimers({ now: 0 });
+      const { appCheck, providerGetToken } = await setUpExpiredToken();
+      providerGetToken.mockRejectedValue(networkError());
+      const onError = vi.fn();
+      addTokenListener(appCheck, ListenerType.EXTERNAL, () => {}, onError);
+
+      await Promise.all([
+        getToken(appCheck),
+        getToken(appCheck),
+        getToken(appCheck)
+      ]);
+      expect(providerGetToken).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    describe('event-driven refresh', () => {
+      it('registers the visibility and network listeners once per app', async () => {
+        vi.useFakeTimers({ now: 0 });
+        stubGetRecaptchaToken();
+        vi.spyOn(client, 'exchangeToken').mockResolvedValue(freshToken());
+        const winAddSpy = vi.spyOn(window, 'addEventListener');
+        const appCheck = initializeAppCheck(app, {
+          provider: new ReCaptchaV3Provider(FAKE_SITE_KEY),
+          isTokenAutoRefreshEnabled: true
+        }) as AppCheckService;
+        addTokenListener(appCheck, ListenerType.INTERNAL, () => {});
+        setTokenAutoRefreshEnabled(appCheck, false);
+        setTokenAutoRefreshEnabled(appCheck, true);
+        expect(
+          winAddSpy.mock.calls.filter(call => call[0] === 'online')
+        ).toHaveLength(1);
+      });
+
+      it('does nothing on events with auto-refresh off', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const { appCheck, providerGetToken } = await setUpExpiredToken();
+        addTokenListener(appCheck, ListenerType.INTERNAL, () => {});
+        setOnline(false);
+        setOnline(true);
+        setVisibility('hidden');
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(60 * 1000);
+        expect(providerGetToken).not.toHaveBeenCalled();
+        expect(getStateReference(app).tokenRefresher?.isRunning()).toBeFalsy();
+      });
+
+      it('403 lockout stays quiet across tab switches, offline->online, and getToken(), then auto-resumes at 24h', async () => {
+        vi.useFakeTimers({ now: 0 });
+        stubGetRecaptchaToken();
+        let calls = 0;
+        vi.spyOn(client, 'exchangeToken').mockImplementation(async () => {
+          calls++;
+          if (calls === 1) {
+            throw ERROR_FACTORY.create(AppCheckError.FETCH_STATUS_ERROR, {
+              httpStatus: 403
+            });
+          }
+          return freshToken('recovered-after-24h');
+        });
+
+        const appCheck = initializeAppCheck(app, {
+          provider: new ReCaptchaEnterpriseProvider(FAKE_SITE_KEY),
+          isTokenAutoRefreshEnabled: true
+        }) as AppCheckService;
+        await getStateReference(app).cachedTokenPromise;
+
+        // Initial proactive refresh hits 403 -> sleeps for 24 h + 1 ms.
+        await vi.advanceTimersByTimeAsync(0);
+        expect(calls).toBe(1);
+
+        // Tab switches do not trigger early retry.
+        setVisibility('hidden');
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(oneHour);
+        expect(calls).toBe(1);
+
+        // Offline -> online stays quiet and keeps the refresher scheduled for 24 h.
+        setOnline(false);
+        await vi.advanceTimersByTimeAsync(oneHour);
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(oneHour);
+        expect(calls).toBe(1);
+        expect(getStateReference(app).tokenRefresher?.isRunning()).toBe(true);
+
+        // On-demand getToken() during lockout returns throttled without resetting the schedule.
+        const throttled = await getToken(appCheck);
+        expect((throttled.error as FirebaseError)?.code).toBe(
+          'appCheck/throttled'
+        );
+        expect(calls).toBe(1);
+
+        // Past the 24 h lockout, proactive refresh automatically resumes and recovers.
+        await vi.advanceTimersByTimeAsync(21 * oneHour + 10);
+        expect(calls).toBe(2);
+        expect(getStateReference(app).token?.token).toBe('recovered-after-24h');
+      });
+
+      it('refreshes right away on return if the device slept through the scheduled refresh, and not on getToken() alone', async () => {
+        vi.useFakeTimers({ now: 0 });
+        // Issued at 0, expires at 60 min: refresh scheduled for 35 min.
+        storageReadStub.mockResolvedValue({
+          token: 'cached-token',
+          issuedAtTimeMillis: 0,
+          expireTimeMillis: oneHour
+        });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockImplementation(async () => freshToken());
+        const appCheck = initializeAppCheck(app, {
+          provider,
+          isTokenAutoRefreshEnabled: true
+        }) as AppCheckService;
+        await getStateReference(app).cachedTokenPromise;
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        setVisibility('hidden');
+        // Sleep for 40 min (token still valid, but 35 min refresh is overdue).
+        vi.setSystemTime(Date.now() + 40 * 60 * 1000);
+        expect(getStateReference(app).tokenRefresher?.isOverdue()).toBe(true);
+
+        // Calling getToken() returns the still-valid token without calling runNowIfOverdue().
+        const res = await getToken(appCheck);
+        expect(res).toEqual({ token: 'cached-token' });
+        expect(providerGetToken).not.toHaveBeenCalled();
+
+        // Returning to the tab runs the overdue refresh right away.
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the background backoff growing when a return runs an overdue retry', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockRejectedValue(networkError());
+        storageReadStub.mockResolvedValue({
+          token: 'expired-token',
+          issuedAtTimeMillis: -2 * oneHour,
+          expireTimeMillis: -oneHour
+        });
+        initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+        await getStateReference(app).cachedTokenPromise;
+        // Visible and online: attempts at 0, 30 s and 90 s; next is 120 s later.
+        await vi.advanceTimersByTimeAsync(90 * 1000);
+        expect(providerGetToken).toHaveBeenCalledTimes(3);
+
+        // Sleep past the pending retry, then come back.
+        setVisibility('hidden');
+        vi.setSystemTime(Date.now() + oneHour);
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(4);
+
+        // That failure doubles the wait to 240 s instead of starting over at 30 s.
+        await vi.advanceTimersByTimeAsync(239 * 1000);
+        expect(providerGetToken).toHaveBeenCalledTimes(4);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(providerGetToken).toHaveBeenCalledTimes(5);
+      });
+
+      it('does not refresh on return if the scheduled refresh is not due yet', async () => {
+        vi.useFakeTimers({ now: 0 });
+        storageReadStub.mockResolvedValue({
+          token: 'cached-token',
+          issuedAtTimeMillis: 0,
+          expireTimeMillis: oneHour
+        });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockImplementation(async () => freshToken());
+        initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+        await getStateReference(app).cachedTokenPromise;
+        setVisibility('hidden');
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).not.toHaveBeenCalled();
+      });
+
+      it('skips the background backoff on return only if the last proactive failure happened while hidden', async () => {
+        vi.useFakeTimers({ now: 0 });
+        storageReadStub.mockResolvedValue({
+          token: 'cached-token',
+          issuedAtTimeMillis: 0,
+          expireTimeMillis: 2 * 60 * 1000
+        });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockRejectedValue(networkError());
+        setVisibility('hidden');
+        const appCheck = initializeAppCheck(app, {
+          provider,
+          isTokenAutoRefreshEnabled: true
+        }) as AppCheckService;
+        await getStateReference(app).cachedTokenPromise;
+        await vi.advanceTimersByTimeAsync(0);
+        // Refresh failed while hidden; the refresher is now in its 30 s backoff.
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
+
+        // That failure happened while visible: a quick tab switch doesn't skip
+        // the backoff, even if an on-demand getToken() fails while hidden.
+        setVisibility('hidden');
+        await getToken(appCheck, true);
+        expect(providerGetToken).toHaveBeenCalledTimes(3);
+        setVisibility('visible');
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(providerGetToken).toHaveBeenCalledTimes(3);
+      });
+
+      it('retries right away on a failing exchange if an event arrived mid-exchange, and honors throttles', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const pending1 = new Deferred<AppCheckTokenInternal>();
+        const pending2 = new Deferred<AppCheckTokenInternal>();
+        const pending3 = new Deferred<AppCheckTokenInternal>();
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockReturnValueOnce(pending1.promise)
+          .mockReturnValueOnce(pending2.promise)
+          .mockReturnValueOnce(pending3.promise)
+          .mockResolvedValue(freshToken());
+
+        setVisibility('hidden');
+        initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+        await getStateReference(app).cachedTokenPromise;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+
+        // Tab becomes visible while attempt 1 is in flight -> immediate retry when it fails.
+        setVisibility('visible');
+        pending1.reject(networkError());
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
+
+        // Attempt 2 fails with a 5 s 401 throttle after another online event ->
+        // start() honors allowRequestsAfter instead of firing immediately.
+        setOnline(true);
+        pending2.reject(
+          ERROR_FACTORY.create(AppCheckError.INITIAL_THROTTLE, {
+            time: '5s',
+            httpStatus: 401,
+            allowRequestsAfter: Date.now() + 5000
+          })
+        );
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(providerGetToken).toHaveBeenCalledTimes(3);
+
+        // Attempt 3 fails with a 24 h 403 lockout after another online event ->
+        // start() honors the 24 h lockout instead of firing immediately.
+        setOnline(true);
+        pending3.reject(
+          ERROR_FACTORY.create(AppCheckError.INITIAL_THROTTLE, {
+            time: '1d',
+            httpStatus: 403,
+            allowRequestsAfter: Date.now() + 24 * oneHour
+          })
+        );
+        await vi.advanceTimersByTimeAsync(24 * oneHour);
+        expect(providerGetToken).toHaveBeenCalledTimes(3);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(providerGetToken).toHaveBeenCalledTimes(4);
+        expect(getStateReference(app).token?.token).toBe('fresh-token');
+      });
+
+      it('forgets an event that arrived during an exchange once that exchange succeeds', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const pending = new Deferred<AppCheckTokenInternal>();
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockReturnValueOnce(pending.promise)
+          .mockRejectedValue(networkError());
+
+        setVisibility('hidden');
+        initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+        await getStateReference(app).cachedTokenPromise;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+
+        // Tab becomes visible during the exchange, which then succeeds with a short TTL.
+        setVisibility('visible');
+        pending.resolve({
+          token: 'short-token',
+          issuedAtTimeMillis: Date.now(),
+          expireTimeMillis: Date.now() + 10 * 60 * 1000
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        // When the next scheduled refresh fails at 5 min, it backs off 30 s
+        // rather than retrying immediately.
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(providerGetToken).toHaveBeenCalledTimes(2);
+      });
+
+      it('cleans up listeners, refresher, and in-flight exchanges during deleteApp() teardown', async () => {
+        vi.useFakeTimers({ now: 0 });
+        const winRemoveSpy = vi.spyOn(window, 'removeEventListener');
+        const startupRead = new Deferred<AppCheckTokenInternal | undefined>();
+        storageReadStub.mockReturnValueOnce(startupRead.promise);
+
+        const tempApp = getFullApp('delete-teardown-test');
+        const provider = new ReCaptchaV3Provider(FAKE_SITE_KEY);
+        const neverSettling = new Deferred<AppCheckTokenInternal>();
+        const providerGetToken = vi
+          .spyOn(provider, 'getToken')
+          .mockReturnValue(neverSettling.promise);
+        const appCheck = initializeAppCheck(tempApp, {
+          provider,
+          isTokenAutoRefreshEnabled: true
+        }) as AppCheckService;
+        const listener = vi.fn();
+        addTokenListener(appCheck, ListenerType.INTERNAL, listener);
+
+        const inFlightCall = getToken(appCheck, true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(getStateReference(tempApp).inFlightExchange).toBeDefined();
+
+        // Simulate AppCheckService._delete() before app.isDeleted flips.
+        await appCheck._delete();
+        const cancelled = await inFlightCall;
+        expect((cancelled.error as FirebaseError)?.code).toBe(
+          'appCheck/app-deleted'
+        );
+        expect(winRemoveSpy).toHaveBeenCalledWith(
+          'online',
+          expect.any(Function)
+        );
+        expect(getStateReference(tempApp).tokenRefresher).toBeUndefined();
+        expect(getStateReference(tempApp).inFlightExchange).toBeUndefined();
+
+        // getToken() during teardown does not start a new exchange or refresher.
+        const duringDelete = await getToken(appCheck);
+        expect((duringDelete.error as FirebaseError)?.code).toBe(
+          'appCheck/app-deleted'
+        );
+        expect(providerGetToken).toHaveBeenCalledTimes(1);
+
+        // Late exchange and late startup IDB results write nothing and notify nobody.
+        neverSettling.resolve(freshToken('late-exchange'));
+        startupRead.resolve(freshToken('late-startup'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(storageWriteStub).not.toHaveBeenCalled();
+        expect(listener).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+
+        await deleteApp(tempApp);
+      });
     });
   });
 });

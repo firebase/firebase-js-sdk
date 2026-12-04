@@ -65,8 +65,8 @@ export function getFakeAppCheck(app: FirebaseApp): AppCheck {
   } as AppCheck;
 }
 
-export function getFullApp(): FirebaseApp {
-  const app = initializeApp(fakeConfig);
+export function getFullApp(name?: string): FirebaseApp {
+  const app = initializeApp(fakeConfig, name);
   _addOrOverwriteComponent(
     app,
     //@ts-ignore

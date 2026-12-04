@@ -26,10 +26,13 @@ export class Refresher {
   private generation = 0;
   private running = false;
   private timeoutId: ReturnType<typeof setTimeout> | null = null;
+  // Wall-clock time the pending timer should fire. Timers don't count time
+  // the device slept, so after wake this can be in the past.
+  private dueAt: number | null = null;
   constructor(
     private readonly operation: () => Promise<unknown>,
     private readonly retryPolicy: (error: unknown) => boolean,
-    private readonly getWaitDuration: () => number,
+    private readonly getWaitDuration: (nextErrorWait?: number) => number,
     private readonly lowerBound: number,
     private readonly upperBound: number
   ) {
@@ -56,10 +59,52 @@ export class Refresher {
       clearTimeout(this.timeoutId);
       this.timeoutId = null;
     }
+    this.dueAt = null;
   }
 
   isRunning(): boolean {
     return this.running;
+  }
+
+  /**
+   * Whether the pending timer should already have fired by wall-clock time,
+   * for example because the device slept. False while the operation runs.
+   */
+  isOverdue(): boolean {
+    return (
+      this.timeoutId !== null && this.dueAt !== null && Date.now() >= this.dueAt
+    );
+  }
+
+  /**
+   * If a timer is currently pending (not while an operation is in flight),
+   * cancels it and reschedules from `getWaitDuration()`, resetting error
+   * backoff. Used when a new valid token arrives while the refresher is
+   * sleeping on a stale schedule or retry timer.
+   */
+  reschedule(): void {
+    if (!this.running || this.timeoutId === null) {
+      return;
+    }
+    clearTimeout(this.timeoutId);
+    this.timeoutId = null;
+    this.dueAt = null;
+    this.schedule(true, this.generation);
+  }
+
+  /**
+   * If the pending timer is overdue, runs the operation now, as the timer
+   * would have. Unlike start(), keeps the error backoff, so if this run fails
+   * the next wait still doubles.
+   */
+  runNowIfOverdue(): void {
+    if (!this.isOverdue()) {
+      return;
+    }
+    clearTimeout(this.timeoutId!);
+    this.timeoutId = null;
+    this.dueAt = null;
+    void this.run(this.generation);
   }
 
   private isCurrentRun(runGeneration: number): boolean {
@@ -74,25 +119,31 @@ export class Refresher {
     if (!this.isCurrentRun(runGeneration)) {
       return;
     }
-    this.timeoutId = setTimeout(async () => {
+    this.dueAt = Date.now() + waitDuration;
+    this.timeoutId = setTimeout(() => {
       this.timeoutId = null;
+      this.dueAt = null;
+      void this.run(runGeneration);
+    }, waitDuration);
+  }
+
+  private async run(runGeneration: number): Promise<void> {
+    if (!this.isCurrentRun(runGeneration)) {
+      return;
+    }
+    try {
+      await this.operation();
+      this.schedule(true, runGeneration);
+    } catch (error) {
       if (!this.isCurrentRun(runGeneration)) {
         return;
       }
-      try {
-        await this.operation();
-        this.schedule(true, runGeneration);
-      } catch (error) {
-        if (!this.isCurrentRun(runGeneration)) {
-          return;
-        }
-        if (this.retryPolicy(error)) {
-          this.schedule(false, runGeneration);
-        } else if (runGeneration === this.generation) {
-          this.stop();
-        }
+      if (this.retryPolicy(error)) {
+        this.schedule(false, runGeneration);
+      } else if (runGeneration === this.generation) {
+        this.stop();
       }
-    }, waitDuration);
+    }
   }
 
   private getNextRun(hasSucceeded: boolean): number {
@@ -111,7 +162,10 @@ export class Refresher {
       if (this.nextErrorWaitInterval > this.upperBound) {
         this.nextErrorWaitInterval = this.upperBound;
       }
-      return currentErrorWaitInterval;
+      return Math.max(
+        currentErrorWaitInterval,
+        this.getWaitDuration(currentErrorWaitInterval)
+      );
     }
   }
 }

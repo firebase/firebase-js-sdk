@@ -77,7 +77,7 @@ describe('proactive refresh', () => {
         }
       },
       error => (error as string).includes('Error but retriable'),
-      () => waitTime,
+      nextErrorWait => nextErrorWait ?? waitTime,
       1,
       100
     );
@@ -112,29 +112,78 @@ describe('proactive refresh', () => {
   });
 
   it('backs off exponentially when retrying', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: 0 });
     const minWaitTime = 10;
     const maxWaitTime = 100;
-    let counter = 0;
-    const operations = [new Deferred(), new Deferred()];
+    const operation = vi.fn(() => Promise.reject('Error but retriable'));
     const refresher = new Refresher(
-      () => {
-        operations[counter++].resolve();
-        return Promise.reject('Error but retriable');
-      },
+      operation,
       error => (error as string).includes('Error but retriable'),
-      () => minWaitTime,
+      nextErrorWait => nextErrorWait ?? minWaitTime,
       minWaitTime,
       maxWaitTime
     );
 
     refresher.start();
 
+    // First run after initial wait (10 ms) fails -> next wait 10 ms.
     await vi.advanceTimersByTimeAsync(minWaitTime);
+    expect(operation).toHaveBeenCalledTimes(1);
 
-    await expect(operations[0].promise).resolves.toBeUndefined();
-    await vi.advanceTimersByTimeAsync(minWaitTime * 2);
-    await expect(operations[1].promise).resolves.toBeUndefined();
+    // Retry 1 after 10 ms fails -> next wait doubles to 20 ms.
+    await vi.advanceTimersByTimeAsync(minWaitTime - 1);
+    expect(operation).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(2);
+
+    // Retry 2 after 20 ms fails -> next wait doubles to 40 ms.
+    await vi.advanceTimersByTimeAsync(minWaitTime * 2 - 1);
+    expect(operation).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(3);
+
+    // Retry 3 after 40 ms.
+    await vi.advanceTimersByTimeAsync(minWaitTime * 4 - 1);
+    expect(operation).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(4);
+
+    refresher.stop();
+  });
+
+  it('lets getWaitDuration(nextErrorWait) extend error waits without shortening backoff', async () => {
+    vi.useFakeTimers({ now: 0 });
+    let overrideWait = 0;
+    const operation = vi.fn(() => Promise.reject(new Error('retry')));
+    const refresher = new Refresher(
+      operation,
+      () => true,
+      nextErrorWait => (nextErrorWait !== undefined ? overrideWait : 0),
+      10,
+      100
+    );
+
+    // Returning a smaller number (0) must NOT shorten backoff below 10 ms.
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(operation).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(9);
+    expect(operation).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(2);
+
+    // Returning a larger number (500 ms, e.g. server throttle) extends the wait.
+    overrideWait = 500;
+    await vi.advanceTimersByTimeAsync(19);
+    expect(operation).toHaveBeenCalledTimes(2);
+    // Still waiting on the 20 ms retry from call 2 before override applies to call 3.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(499);
+    expect(operation).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(4);
 
     refresher.stop();
   });
@@ -317,6 +366,126 @@ describe('proactive refresh', () => {
     secondOp.resolve();
     await secondOp.promise;
 
+    refresher.stop();
+  });
+
+  it('reschedule() replaces a sleeping timer and resets backoff without disturbing an in-flight run', async () => {
+    vi.useFakeTimers({ now: 0 });
+    let nextNormalWait = 0;
+    let shouldFail = true;
+    const inFlight = new Deferred<void>();
+    let holdNextRun = false;
+    const operation = vi.fn(() => {
+      if (holdNextRun) {
+        return inFlight.promise;
+      }
+      return shouldFail ? Promise.reject(new Error('fail')) : Promise.resolve();
+    });
+    const refresher = new Refresher(
+      operation,
+      () => true,
+      nextErrorWait => nextErrorWait ?? nextNormalWait,
+      10,
+      100
+    );
+
+    // No-op while stopped.
+    refresher.reschedule();
+    expect(refresher.isRunning()).toBe(false);
+
+    // Fail once -> sleeping on 10 ms error retry timer.
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    // Reschedule while sleeping with a 1000 ms normal wait: 10 ms retry is cancelled.
+    nextNormalWait = 1000;
+    shouldFail = false;
+    refresher.reschedule();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    // Fires at 1000 ms and starts holding an in-flight operation.
+    holdNextRun = true;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(operation).toHaveBeenCalledTimes(2);
+
+    // Reschedule while operation is actively running (timeoutId === null) is a no-op.
+    nextNormalWait = 50;
+    refresher.reschedule();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(operation).toHaveBeenCalledTimes(2);
+
+    // Once the in-flight operation resolves, normal scheduling resumes (50 ms).
+    // If that run fails, its retry uses lowerBound (10 ms), confirming
+    // reschedule() reset the error backoff instead of doubling to 20 ms.
+    holdNextRun = false;
+    shouldFail = true;
+    inFlight.resolve();
+    await vi.advanceTimersByTimeAsync(49);
+    expect(operation).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(9);
+    expect(operation).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(4);
+
+    refresher.stop();
+  });
+
+  it('isOverdue() reports a timer the wall clock has passed (as after sleep)', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const refresher = new Refresher(
+      () => Promise.resolve(),
+      () => true,
+      () => 60 * 1000,
+      1,
+      100
+    );
+    expect(refresher.isOverdue()).toBe(false);
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(10 * 1000);
+    expect(refresher.isOverdue()).toBe(false);
+
+    // Sleep: the wall clock jumps but the timer doesn't fire.
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    expect(refresher.isOverdue()).toBe(true);
+
+    refresher.stop();
+    expect(refresher.isOverdue()).toBe(false);
+  });
+
+  it('runNowIfOverdue() runs an overdue operation without resetting the backoff', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const operation = vi.fn().mockRejectedValue(new Error('down'));
+    const refresher = new Refresher(
+      operation,
+      () => true,
+      () => 0,
+      10,
+      1000
+    );
+    refresher.start();
+    await vi.advanceTimersByTimeAsync(0); // fails; next wait 10
+    await vi.advanceTimersByTimeAsync(10); // fails; next wait 20
+    expect(operation).toHaveBeenCalledTimes(2);
+
+    // Not overdue yet: nothing happens.
+    refresher.runNowIfOverdue();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(operation).toHaveBeenCalledTimes(2);
+
+    // Sleep past the pending 20 ms timer, then run it now.
+    vi.setSystemTime(Date.now() + 1000);
+    refresher.runNowIfOverdue();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(operation).toHaveBeenCalledTimes(3);
+    // The backoff kept doubling: the next wait is 40, not 10.
+    await vi.advanceTimersByTimeAsync(39);
+    expect(operation).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(operation).toHaveBeenCalledTimes(4);
     refresher.stop();
   });
 });
