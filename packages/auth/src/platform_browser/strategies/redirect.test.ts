@@ -399,6 +399,7 @@ describe('platform_browser/strategies/redirect', () => {
       const user = testUser(oldAuth, 'uid');
       user._redirectEventId = eventId;
       redirectPersistence.redirectUser = user.toJSON();
+      mainPersistence.lastObjectSet = user.toJSON();
       vi.spyOn(mainPersistence, '_get').mockReturnValue(
         Promise.resolve(user.toJSON())
       );
