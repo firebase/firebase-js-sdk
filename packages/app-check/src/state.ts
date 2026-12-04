@@ -34,6 +34,8 @@ export interface AppCheckState {
   cachedTokenPromise?: Promise<AppCheckTokenInternal | undefined>;
   /** The token exchange in flight, shared by concurrent getToken() calls. */
   inFlightExchange?: InFlightExchange;
+  /** Unblocks getToken() callers awaiting storage writes if deleteApp() runs. */
+  pendingWriteCancels?: Set<() => void>;
   tokenRefresher?: Refresher;
   /** Removes the online/offline/visibilitychange listeners. */
   eventListenersCleanup?: () => void;
@@ -58,10 +60,10 @@ export interface InFlightExchange {
    */
   cancel: () => void;
   /**
-   * An online/visible event arrived while this exchange was running, so if
-   * it fails, the failure may be stale.
+   * An `online` event arrived while this exchange was running, so if it fails
+   * (other than a 403/404 lockout), the failure may be from a dead network.
    */
-  eventDuringExchange?: boolean;
+  onlineDuringExchange?: boolean;
 }
 
 export interface ReCAPTCHAState {
@@ -124,6 +126,12 @@ export function clearState(): void {
     state.deleted = true;
     state.eventListenersCleanup?.();
     state.inFlightExchange?.cancel();
+    if (state.pendingWriteCancels) {
+      for (const cancel of [...state.pendingWriteCancels]) {
+        cancel();
+      }
+      state.pendingWriteCancels.clear();
+    }
     if (state.tokenRefresher?.isRunning()) {
       state.tokenRefresher.stop();
     }

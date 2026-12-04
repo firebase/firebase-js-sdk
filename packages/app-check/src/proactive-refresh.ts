@@ -27,7 +27,7 @@ export class Refresher {
   private running = false;
   private timeoutId: ReturnType<typeof setTimeout> | null = null;
   // Wall-clock time the pending timer should fire. Timers don't count time
-  // the device slept, so after wake this can be in the past.
+  // the device slept, so after wake this can be in the past or drifted.
   private dueAt: number | null = null;
   constructor(
     private readonly operation: () => Promise<unknown>,
@@ -93,18 +93,33 @@ export class Refresher {
   }
 
   /**
-   * If the pending timer is overdue, runs the operation now, as the timer
-   * would have. Unlike start(), keeps the error backoff, so if this run fails
-   * the next wait still doubles.
+   * Reconciles a pending timer against wall-clock time (fixing timer drift
+   * after full or partial OS sleep) and an optional minimum due time (for
+   * example a server throttle window). Unlike start(), keeps the error
+   * backoff, so if an overdue run fails the next wait still doubles. No-op
+   * while stopped or while an operation is actively running.
    */
-  runNowIfOverdue(): void {
-    if (!this.isOverdue()) {
+  syncTimer(minDueAt?: number): void {
+    if (!this.running || this.timeoutId === null || this.dueAt === null) {
       return;
     }
-    clearTimeout(this.timeoutId!);
-    this.timeoutId = null;
-    this.dueAt = null;
-    void this.run(this.generation);
+    if (minDueAt !== undefined && minDueAt > this.dueAt) {
+      this.dueAt = minDueAt;
+    }
+    clearTimeout(this.timeoutId);
+    const remaining = this.dueAt - Date.now();
+    if (remaining <= 0) {
+      this.timeoutId = null;
+      this.dueAt = null;
+      void this.run(this.generation);
+      return;
+    }
+    const runGeneration = this.generation;
+    this.timeoutId = setTimeout(() => {
+      this.timeoutId = null;
+      this.dueAt = null;
+      void this.run(runGeneration);
+    }, remaining);
   }
 
   private isCurrentRun(runGeneration: number): boolean {
