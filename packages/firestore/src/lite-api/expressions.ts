@@ -3672,14 +3672,21 @@ export class AggregateFunction implements ProtoValueSerializable, UserData {
    *   current document's sort value(s) (`'current'` is peer-inclusive and
    *   includes all documents tied with the current document's sort value(s),
    *   equivalent to an offset of `0`, but also allowed with multiple or
-   *   non-numeric sort keys). For `preceding`, a positive offset subtracts from
+   *   non-numeric sort keys).
+   * 
+   *   For `preceding`, a positive offset subtracts from
    *   the current document's sort value (looking into the past), and a negative
    *   offset adds to the current document's sort value (shifting the lower
-   *   boundary past the current document). For `following`, a positive offset
+   *   boundary past the current document). For a
+   *   descending sort, the direction is reversed.
+   * 
+   *   For `following`, a positive offset
    *   adds to the current document's sort value (looking into the future), and
    *   a negative offset subtracts from the current document's sort value
    *   (shifting the upper boundary before the current document). For a
-   *   descending sort, the direction is reversed. Range frames with numeric or
+   *   descending sort, the direction is reversed.
+   * 
+   *   Range frames with numeric or
    *   time-unit offsets require a single numeric or timestamp `sort` ordering
    *   on the enclosing stage (and whole-number offsets when a `unit` is
    *   specified), whereas range frames bounded only by `'current'` and
