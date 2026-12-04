@@ -30,7 +30,7 @@ export interface Builder<T, ThrowOnError extends boolean = false> extends Promis
 |  [overrideTypes()](./sql.builder.md#builderoverridetypes) | Overrides or deep-merges the static TypeScript type of <code>result.data</code> at compile time without performing runtime validation. |
 |  [retry(enabled)](./sql.builder.md#builderretry) | Enables or disables automatic transient-failure retries for <code>GET</code> and <code>HEAD</code> HTTP requests on this builder. |
 |  [returns()](./sql.builder.md#builderreturns) | Replaces the static TypeScript type of <code>result.data</code> with <code>NewResult</code> at compile time without performing runtime validation. |
-|  [setHeader(name, value)](./sql.builder.md#buildersetheader) | Sets a custom HTTP header on this single request, overriding any client-level header of the same name configured via [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders)<!-- -->. |
+|  [setHeader(name, value)](./sql.builder.md#buildersetheader) | Sets a custom HTTP header on this single request, overriding any client-level header of the same name configured via [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->. |
 |  [stripNulls()](./sql.builder.md#builderstripnulls) | Instructs PostgREST to omit keys whose value is <code>null</code> from returned JSON row objects (<code>Accept: application/vnd.pgrst.array+json;nulls=stripped</code> or <code>application/vnd.pgrst.object+json;nulls=stripped</code>). |
 |  [throwOnError()](./sql.builder.md#builderthrowonerror) | Configures this builder to reject its promise with a [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) on HTTP, PostgREST, platform, or network failures instead of resolving an [OperationFailure](./sql.operationfailure.md#operationfailure_interface)<!-- -->, narrowing the resolved envelope to [OperationSuccess](./sql.operationsuccess.md#operationsuccess_interface)<!-- -->. |
 
@@ -226,9 +226,9 @@ const res = await sql
 
 ## Builder.setHeader()
 
-Sets a custom HTTP header on this single request, overriding any client-level header of the same name configured via [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders)<!-- -->.
+Sets a custom HTTP header on this single request, overriding any client-level header of the same name configured via [initializeSql()](./sql.md#initializesql_382bb17)<!-- -->.
 
-When to use: attaching per-request correlation, tracing, or custom application headers (see [FirebaseSql.setHeaders()](./sql.firebasesql.md#firebasesqlsetheaders) for client-wide static headers).
+When to use: attaching per-request correlation, tracing, or custom application headers (see [FirebaseSqlSettings.headers](./sql.firebasesqlsettings.md#firebasesqlsettingsheaders) with [initializeSql()](./sql.md#initializesql_382bb17) for client-wide static headers).
 
 Do not use for authentication, impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed headers—passing any protected header name (matched case-insensitively after trimming: `'authorization'`<!-- -->, `'x-firebase-auth-impersonate'`<!-- -->, `'x-firebase-auth-token'`<!-- -->, `'x-firebase-appcheck'`<!-- -->, `'x-goog-api-client'`<!-- -->, `'x-client-version'`<!-- -->, `'x-firebase-gmpid'`<!-- -->, `'x-firebase-client'`<!-- -->, `'x-firebase-client-log-type'`<!-- -->, `'x-goog-request-params'`<!-- -->, `'x-firebase-sqlconnect-affinity'`<!-- -->, `'accept-profile'`<!-- -->, `'content-profile'`<!-- -->, `'x-retry-count'`<!-- -->, `'prefer'`<!-- -->, `'accept'`<!-- -->, `'content-type'`<!-- -->, `'range'`<!-- -->, `'range-unit'`<!-- -->) synchronously throws a [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class)<!-- -->. Firebase Auth and App Check tokens are injected automatically by the SDK transport.
 

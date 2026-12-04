@@ -623,11 +623,12 @@ export interface Builder<
   stripNulls(): this;
 
   /**
-   * Sets a custom HTTP header on this single request, overriding any client-level header of the same name configured via {@link FirebaseSql.setHeaders}.
+   * Sets a custom HTTP header on this single request, overriding any client-level header of the same name configured via {@link (initializeSql:1) | initializeSql()}.
    *
    * @remarks
    * When to use: attaching per-request correlation, tracing, or custom application headers (see
-   * {@link FirebaseSql.setHeaders} for client-wide static headers).
+   * {@link FirebaseSqlSettings.headers} with {@link (initializeSql:1) | initializeSql()} for
+   * client-wide static headers).
    *
    * Do not use for authentication, impersonation, App Check, Firebase telemetry/routing, or
    * PostgREST-managed headers—passing any protected header name (matched case-insensitively after

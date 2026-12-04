@@ -124,19 +124,93 @@ export interface FirebaseSqlRpcOptions {
 }
 
 /**
+ * Initialization-time settings for a {@link FirebaseSql} client passed to
+ * {@link (initializeSql:1) | initializeSql()}.
+ *
+ * @example
+ * Configure client-wide static headers at initialization time:
+ * ```ts
+ * import { initializeSql, type FirebaseSqlSettings } from 'firebase/sql';
+ *
+ * const settings: FirebaseSqlSettings = {
+ *   headers: {
+ *     'x-app-locale': 'en-US',
+ *     'x-client-session': 'sess-42'
+ *   }
+ * };
+ *
+ * const sql = initializeSql(
+ *   { serviceId: 'events-db', location: 'us-central1' },
+ *   settings
+ * );
+ * ```
+ *
+ * @public
+ */
+export interface FirebaseSqlSettings {
+  /**
+   * Static HTTP headers included on every outgoing request from this client.
+   *
+   * @remarks
+   * Defensively copied and validated synchronously during
+   * {@link (initializeSql:1) | initializeSql()}. Accepts any `HeadersInit`
+   * (`Record<string, string>`, `[string, string][]`, or `Headers`). Use {@link Builder.setHeader}
+   * to attach or override a header for a single request.
+   *
+   * Disallowed protected auth, impersonation, App Check, Firebase telemetry/routing, or
+   * PostgREST-managed headers throw {@link FirebaseSqlError} (`reserved-header`, category
+   * `'sql-client'`). Malformed inputs or invalid HTTP header names/values throw `TypeError`.
+   */
+  headers?: HeadersInit | undefined;
+}
+
+/**
+ * Returns `true` if `left` and `right` represent equivalent {@link FirebaseSqlSettings}
+ * under the exact deep-equality semantics used by {@link (initializeSql:1) | initializeSql()}
+ * to decide whether to return a cached {@link FirebaseSql} instance.
+ *
+ * @remarks
+ * - Does **not** normalize `headers` via `new Headers(...)` and does **not** throw
+ *   `TypeError` or reject protected/reserved header names.
+ * - Requires matching `headers` representations: for example, a `Headers` instance,
+ *   a `[string, string][]` tuple array, and a `Record<string, string>` plain object
+ *   always compare unequal to one another regardless of their contents.
+ * - Compares matching representations directly (entries for two `Headers` instances,
+ *   ordered elements for two arrays, own keys and values for two plain objects), and
+ *   treats `{}` and `{ headers: undefined }` as equal.
+ *
+ * @param left - First {@link FirebaseSqlSettings} object to compare.
+ * @param right - Second {@link FirebaseSqlSettings} object to compare.
+ * @returns `true` if `left` and `right` are equivalent under `initializeSql()` equality semantics; otherwise `false`.
+ *
+ * @public
+ */
+export function sqlSettingsEqual(
+  left: Readonly<FirebaseSqlSettings>,
+  right: Readonly<FirebaseSqlSettings>
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  return headersInitEqual(left.headers, right.headers);
+}
+
+/**
  * Service client bound to a `FirebaseApp` and a specific Firebase SQL PostgREST endpoint.
  *
  * @remarks
- * Do not instantiate directly: obtain instances via {@link (getSql:1) | getSql()}, which validates
- * the `ServiceConfig` and deduplicates clients per `(app, restUrl, schemaName)`.
- * Configure the target PostgreSQL schema via `schemaName` in {@link ServiceConfig} when calling
- * {@link (getSql:1) | getSql()} (`FirebaseSql` does not expose a `.schema(name)` method).
+ * Do not instantiate directly: obtain instances via {@link (initializeSql:1) | initializeSql()}
+ * (when supplying {@link FirebaseSqlSettings} such as client-wide headers) or
+ * {@link (getSql:1) | getSql()} (for default settings or retrieving an already-initialized
+ * client). Both validate the `ServiceConfig` and deduplicate clients per
+ * `(app, restUrl, schemaName)`. Configure the target PostgreSQL schema via `schemaName` in
+ * {@link ServiceConfig} (`FirebaseSql` does not expose a `.schema(name)` method).
  *
  * Read {@link FirebaseSql.restUrl} and {@link FirebaseSql.schemaName} to inspect the resolved
- * endpoint URL and active schema. Client-wide static HTTP headers can be configured via
- * {@link FirebaseSql.setHeaders} while {@link FirebaseSql.isMutable} is `true` (before the first call
- * to {@link FirebaseSql.from} or {@link FirebaseSql.rpc}). See {@link terminate} for shutting down
- * a client and evicting it from the app registry.
+ * endpoint URL and active schema. Client-wide static HTTP headers are configured at initialization
+ * time via {@link (initializeSql:1) | initializeSql()}; use {@link Builder.setHeader} for
+ * per-request headers. See {@link terminate} for shutting down a client and evicting it from the
+ * app registry.
  *
  * Automatically attaches Firebase Authentication ID tokens (`x-firebase-auth-token`, with a single
  * automatic token refresh and retry on HTTP 401 when the authenticated UID is unchanged) and
@@ -201,46 +275,29 @@ export class FirebaseSql {
    * the server's default exposed schema.
    *
    * @remarks
-   * Equals `serviceConfig.schemaName` passed to {@link (getSql:1) | getSql()}. When defined, sends
-   * `Accept-Profile: <schemaName>` on `GET` and `HEAD` requests and `Content-Profile: <schemaName>`
-   * on `POST`, `PATCH`, and `DELETE` mutations; when `undefined`, profile headers are omitted so
-   * PostgREST uses the server's default schema. Included in the {@link (getSql:1) | getSql()}
-   * instance cache key.
+   * Equals `serviceConfig.schemaName` passed to {@link (initializeSql:1) | initializeSql()} or
+   * {@link (getSql:1) | getSql()}. When defined, sends `Accept-Profile: <schemaName>` on `GET` and
+   * `HEAD` requests and `Content-Profile: <schemaName>` on `POST`, `PATCH`, and `DELETE` mutations;
+   * when `undefined`, profile headers are omitted so PostgREST uses the server's default schema.
+   * Included in the instance cache key.
    *
    * @public
    */
   readonly schemaName: string | undefined;
 
-  /**
-   * Whether this client is still in the mutable configuration state where mutator methods such as
-   * {@link FirebaseSql.setHeaders} are allowed.
-   *
-   * @remarks
-   * Starts as `true` on newly created `FirebaseSql` instances and permanently transitions to `false`
-   * on the first call to {@link FirebaseSql.from} or {@link FirebaseSql.rpc}, or when terminated via
-   * {@link terminate} or `deleteApp()`.
-   *
-   * Because {@link (getSql:1) | getSql()} returns cached instances shared per
-   * `(app, restUrl, schemaName)`, `isMutable` will already be `false` on a returned
-   * instance if it was previously used.
-   *
-   * @public
-   */
-  get isMutable(): boolean {
-    return this._state.name === 'mutable';
-  }
-
   /** @internal */
   private _state: FirebaseSqlState;
 
   /**
-   * Should only be called by {@link (getSql:1) | getSql()}, after validating inputs.
+   * Should only be called by {@link (initializeSql:1) | initializeSql()} or
+   * {@link (getSql:1) | getSql()}, after validating inputs.
    * @internal
    */
   constructor(parameters: {
     app: FirebaseApp;
     serviceConfig: ServiceConfig;
     instanceIdentifier: string;
+    headers: Headers;
     authProvider: Provider<FirebaseAuthInternalName>;
     appCheckProvider: Provider<AppCheckInternalComponentName>;
   }) {
@@ -248,6 +305,7 @@ export class FirebaseSql {
       app,
       serviceConfig,
       instanceIdentifier,
+      headers,
       authProvider,
       appCheckProvider
     } = parameters;
@@ -256,12 +314,32 @@ export class FirebaseSql {
     this.schemaName = serviceConfig.schemaName;
     this.restUrl = resolvePostgrestUrl(serviceConfig, app.options.projectId!);
 
+    // PostgrestClient is deliberately instantiated without a static `fetch` option.
+    // Instead, `createBuilderFetch` is passed down to query/filter builders, which
+    // bind an execution-isolated `fetch` dynamically on each query execution to ensure
+    // concurrent executions of the same builder instance do not share a single
+    // `BuilderExecutionTracker` closure.
+    const postgrestClient = new PostgrestClient(this.restUrl, {
+      headers,
+      schema: this.schemaName
+    });
+
+    const abortController = new AbortController();
+    const context: FirebaseSqlContext = {
+      resources: {
+        appId: this.app.options.appId,
+        authTokenProvider: new FirebaseAuthProvider(this.app, authProvider),
+        appCheckTokenProvider: new AppCheckProvider(this.app, appCheckProvider)
+      },
+      abortSignal: abortController.signal
+    };
+
     this._state = {
-      name: 'mutable',
+      name: 'active',
       instanceIdentifier,
-      headers: new Headers(),
-      authProvider,
-      appCheckProvider
+      abortController,
+      postgrestClient,
+      context
     };
   }
 
@@ -271,16 +349,6 @@ export class FirebaseSql {
    */
   _delete(): Promise<void> {
     if (this._state.name === 'terminated') {
-      return Promise.resolve();
-    }
-    if (this._state.name === 'mutable') {
-      const { instanceIdentifier } = this._state;
-      this._state = { name: 'terminated' };
-      _removeServiceInstance(
-        this.app,
-        FIREBASE_SQL_COMPONENT_NAME,
-        instanceIdentifier
-      );
       return Promise.resolve();
     }
 
@@ -309,164 +377,14 @@ export class FirebaseSql {
     return Promise.resolve();
   }
 
-  /**
-   * Sets the client-wide static HTTP headers included on every outgoing request from this client,
-   * overwriting any headers set by an earlier `setHeaders()` call.
-   *
-   * @remarks
-   * When to use: configuring shared custom HTTP headers (such as tenant, locale, or correlation
-   * headers) while {@link FirebaseSql.isMutable} is `true`, before calling {@link FirebaseSql.from}
-   * or {@link FirebaseSql.rpc}. Use {@link Builder.setHeader} to attach or override a header for a
-   * single request; a same-named header passed to `Builder.setHeader()` overrides the client-level
-   * header for that request.
-   *
-   * Behavior and side effects: accepts any `HeadersInit` (`Record<string, string>`,
-   * `[string, string][]`, or `Headers`), defensively copies it into a new `Headers` instance (so
-   * mutating the caller's object, array, or `Headers` afterward has no effect), and replaces—rather
-   * than merges with—any previously set client headers.
-   *
-   * Validation and error precedence: `headers` is parsed (`new Headers(headers)`) and checked for
-   * protected header names synchronously before checking client lifecycle state (`mutable` or
-   * terminated). A failing call leaves {@link FirebaseSql.isMutable} and any previously set headers
-   * unchanged.
-   *
-   * Disallowed headers: do not pass authentication, impersonation, App Check, reserved Firebase
-   * telemetry/routing, or PostgREST-managed headers (`Authorization`,
-   * `X-Firebase-Auth-Impersonate`, `x-firebase-auth-token`, `x-firebase-appcheck`,
-   * `x-goog-api-client`, `x-client-version`, `x-firebase-gmpid`, `x-firebase-client`,
-   * `x-firebase-client-log-type`, `x-goog-request-params`, `x-firebase-sqlconnect-affinity`,
-   * `Accept-Profile`, `Content-Profile`, `X-Retry-Count`, `Prefer`, `Accept`, `Content-Type`,
-   * `Range`, `Range-Unit`), matched trimmed and case-insensitively. Firebase Auth and App Check
-   * tokens are attached automatically when configured on {@link FirebaseSql.app}.
-   *
-   * @param headers - Static HTTP headers (`Record<string, string>`, `[string, string][]`, or `Headers`) to include on every outgoing request.
-   *
-   * @throws `TypeError`
-   * Thrown synchronously if `headers` is a malformed `HeadersInit` or contains invalid HTTP header
-   * names or values rejected by the Fetch `Headers` constructor (for example, spaces in header
-   * names, CR/LF, or non-Latin-1 characters). Evaluated before lifecycle state checks.
-   * @throws {@link FirebaseSqlError} (`reserved-header`, category `'sql-client'`)
-   * Thrown synchronously if any header name (trimmed, case-insensitive) matches a protected auth,
-   * impersonation, App Check, Firebase telemetry/routing, or PostgREST-managed header
-   * (`Authorization`, `X-Firebase-Auth-Impersonate`, `x-firebase-auth-token`,
-   * `x-firebase-appcheck`, `x-goog-api-client`, `x-client-version`, `x-firebase-gmpid`,
-   * `x-firebase-client`, `x-firebase-client-log-type`, `x-goog-request-params`,
-   * `x-firebase-sqlconnect-affinity`, `Accept-Profile`, `Content-Profile`, `X-Retry-Count`,
-   * `Prefer`, `Accept`, `Content-Type`, `Range`, `Range-Unit`). Evaluated before lifecycle state
-   * checks.
-   * @throws {@link FirebaseSqlError} (`already-initialized`, category `'sql-client'`)
-   * Thrown synchronously if {@link FirebaseSql.isMutable} is `false` because {@link FirebaseSql.from}
-   * or {@link FirebaseSql.rpc} has already been called on this client.
-   * @throws {@link FirebaseSqlError} (`terminated`, category `'sql-client'`)
-   * Thrown synchronously if this client has been terminated via {@link terminate} or `deleteApp()`.
-   *
-   * @example
-   * Configure client-wide headers before executing queries, overriding per-request as needed:
-   * ```ts
-   * import { getSql } from 'firebase/sql';
-   *
-   * const sql = getSql({
-   *   serviceId: 'events-db',
-   *   location: 'us-central1'
-   * });
-   *
-   * if (sql.isMutable) {
-   *   sql.setHeaders({
-   *     'x-app-locale': 'en-US',
-   *     'x-client-session': 'sess-42'
-   *   });
-   * }
-   *
-   * // Overwrites previous client headers with only 'x-app-locale'
-   * sql.setHeaders([['x-app-locale', 'fr-FR']]);
-   *
-   * // First from() call locks setHeaders() (sql.isMutable becomes false)
-   * const res = await sql
-   *   .from('events')
-   *   .select('id, title')
-   *   .setHeader('x-app-locale', 'de-DE'); // Overrides for this request only
-   * ```
-   *
-   * @public
-   */
-  setHeaders(headers: HeadersInit): void {
-    const headersCopy = new Headers(headers);
-    validateHeaders(headersCopy);
-
-    if (this._state.name === 'immutable') {
-      throw new FirebaseSqlError(
-        Code.ALREADY_INITIALIZED,
-        'The Firebase SQL client is no longer mutable; ' +
-          'therefore, the headers may not be changed.',
-        FirebaseSqlErrorCategory.SQL_CLIENT
-      );
-    }
+  private _getActiveStateOrThrow(): FirebaseSqlStateActive {
     if (this._state.name === 'terminated') {
       throw new FirebaseSqlError(
         Code.TERMINATED,
-        'The Firebase SQL client has been terminated; ' +
-          'therefore, the headers may not be changed.',
+        'The Firebase SQL client has been terminated.',
         FirebaseSqlErrorCategory.SQL_CLIENT
       );
     }
-
-    this._state.headers = headersCopy;
-  }
-
-  private _assertNotTerminated(): void {
-    if (this._state.name === 'terminated') {
-      this._throwTerminatedError();
-    }
-  }
-
-  private _throwTerminatedError(): never {
-    throw new FirebaseSqlError(
-      Code.TERMINATED,
-      'The Firebase SQL client has been terminated.',
-      FirebaseSqlErrorCategory.SQL_CLIENT
-    );
-  }
-
-  private _ensureImmutableStateOrThrow(): FirebaseSqlStateImmutable {
-    if (this._state.name === 'terminated') {
-      this._throwTerminatedError();
-    }
-
-    if (this._state.name === 'immutable') {
-      return this._state;
-    }
-
-    const { instanceIdentifier, headers, authProvider, appCheckProvider } =
-      this._state;
-
-    // PostgrestClient is deliberately instantiated without a static `fetch` option.
-    // Instead, `createBuilderFetch` is passed down to query/filter builders, which
-    // bind an execution-isolated `fetch` dynamically on each query execution to ensure
-    // concurrent executions of the same builder instance do not share a single
-    // `BuilderExecutionTracker` closure.
-    const postgrestClient = new PostgrestClient(this.restUrl, {
-      headers,
-      schema: this.schemaName
-    });
-
-    const abortController = new AbortController();
-    const context: FirebaseSqlContext = {
-      resources: {
-        appId: this.app.options.appId,
-        authTokenProvider: new FirebaseAuthProvider(this.app, authProvider),
-        appCheckTokenProvider: new AppCheckProvider(this.app, appCheckProvider)
-      },
-      abortSignal: abortController.signal
-    };
-
-    this._state = {
-      name: 'immutable',
-      instanceIdentifier,
-      abortController,
-      postgrestClient,
-      context
-    };
-
     return this._state;
   }
 
@@ -526,16 +444,12 @@ export class FirebaseSql {
    * Preconditions: this `FirebaseSql` instance must not have been terminated via {@link terminate}
    * or `deleteApp()`.
    *
-   * Behavior and side effects: synchronous and performs no network I/O. On the first successful
-   * call to `from()` or {@link FirebaseSql.rpc}, this client permanently transitions
-   * {@link FirebaseSql.isMutable} to `false` (locking {@link FirebaseSql.setHeaders}) and lazily
-   * initializes the underlying PostgREST client along with Firebase Authentication and App Check
-   * token listeners. Terminated state (`terminated`) is checked before validating `table`,
-   * and a throwing call leaves {@link FirebaseSql.isMutable} unchanged. The returned
-   * {@link QueryBuilder} clones URL and header state on each verb call (`select`, `insert`, etc.),
-   * so a single `sql.from('events')` reference can be safely stored and reused across concurrent
-   * queries. Special URI characters (`/`, `?`, `#`) in `table` are percent-encoded to prevent
-   * path traversal.
+   * Behavior and side effects: synchronous and performs no network I/O. Terminated state
+   * (`terminated`) is checked before validating `table`. The returned {@link QueryBuilder}
+   * clones URL and header state on each verb call (`select`, `insert`, etc.), so a single
+   * `sql.from('events')` reference can be safely stored and reused across concurrent queries.
+   * Special URI characters (`/`, `?`, `#`) in `table` are percent-encoded to prevent path
+   * traversal.
    *
    * @param table - Non-empty PostgreSQL table or view name (must not be `'.'`, `'..'`, or blank/whitespace).
    * @returns A stateless {@link QueryBuilder} for starting SQL verb chains on `table`.
@@ -590,9 +504,8 @@ export class FirebaseSql {
    * @public
    */
   from(table: string): QueryBuilder {
-    this._assertNotTerminated();
+    const { context, postgrestClient } = this._getActiveStateOrThrow();
     const encodedTable = this._encodeTableName(table);
-    const { context, postgrestClient } = this._ensureImmutableStateOrThrow();
     const postgrestQueryBuilder = postgrestClient.from(encodedTable);
     return new QueryBuilderImpl(
       postgrestQueryBuilder,
@@ -619,11 +532,7 @@ export class FirebaseSql {
    * wrap array parameters inside an object key, such as `{ target_tags: ['firebase', 'ai'] }`).
    *
    * Behavior and side effects: builder progression is `FirebaseSql -> FilterBuilder<unknown, 'RPC', false>`.
-   * On the first successful call to `rpc()` or {@link FirebaseSql.from}, this client permanently
-   * transitions {@link FirebaseSql.isMutable} to `false` (locking {@link FirebaseSql.setHeaders})
-   * and lazily initializes the underlying PostgREST client along with Firebase Authentication and
-   * App Check token listeners. Terminated state (`terminated`) is checked before validating
-   * `fn`, and a throwing call leaves {@link FirebaseSql.isMutable} unchanged. No HTTP request is
+   * Terminated state (`terminated`) is checked before validating `fn`. No HTTP request is
    * sent until the returned builder is `await`ed or `.then()` is invoked. Each `await` or
    * `.then()` call sends a new HTTP request (results are not cached); awaiting the same `rpc()`
    * builder twice executes the function twice and duplicates side effects for write functions, so
@@ -747,9 +656,8 @@ export class FirebaseSql {
     params?: Args | undefined,
     options?: Readonly<FirebaseSqlRpcOptions> | undefined
   ): FilterBuilder<unknown, 'RPC'> {
-    this._assertNotTerminated();
+    const { context, postgrestClient } = this._getActiveStateOrThrow();
     const encodedFn = this._encodeFunctionName(fn);
-    const { context, postgrestClient } = this._ensureImmutableStateOrThrow();
     const postgrestFilterBuilder = postgrestClient.rpc(
       encodedFn,
       params,
@@ -765,8 +673,197 @@ export class FirebaseSql {
 }
 
 /**
- * Returns the cached or newly initialized {@link FirebaseSql} client bound to the default
- * {@link @firebase/app#FirebaseApp} and the specified {@link ServiceConfig}.
+ * Calls {@link (initializeSql:2) | initializeSql()} with the default `FirebaseApp` returned from
+ * `getApp()`, along with the given `serviceConfig` and `settings`.
+ *
+ * @remarks
+ * When to use: standard single-app setups where `initializeApp({ projectId, ... })` has already
+ * been called for the default Firebase app and you want to provide initialization-time
+ * {@link FirebaseSqlSettings} (such as client-wide static HTTP headers).
+ *
+ * Do not use in multi-app environments targeting a named secondary `FirebaseApp` (pass `app`
+ * explicitly via {@link (initializeSql:2) | initializeSql(app, serviceConfig, settings)}).
+ *
+ * @param serviceConfig - Required service connection configuration (`serviceId` and `location` are mandatory). See {@link ServiceConfig}.
+ * @param settings - Initialization-time client settings (such as client-wide static `headers`). See {@link FirebaseSqlSettings}.
+ * @returns The newly created or matching cached {@link FirebaseSql} client instance.
+ *
+ * @throws `FirebaseError` (`app/no-app`)
+ * Thrown when no default `FirebaseApp` has been initialized.
+ * @throws `TypeError`
+ * Thrown synchronously if `serviceConfig.host` cannot be parsed as a valid URL host, or if
+ * `settings.headers` is a malformed `HeadersInit` or contains invalid HTTP header names or values
+ * rejected by the Fetch `Headers` constructor. Evaluated before checking whether an instance is
+ * already cached.
+ * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
+ * Thrown synchronously if `serviceConfig` is invalid, `app.options.projectId` is missing/empty,
+ * or `settings` is not an object. Evaluated before checking whether an instance is already cached.
+ * @throws {@link FirebaseSqlError} (`reserved-header`, category `'sql-client'`)
+ * Thrown synchronously if any header name in `settings.headers` (trimmed, case-insensitive)
+ * matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or
+ * PostgREST-managed header. Evaluated before checking whether an instance is already cached.
+ * @throws {@link FirebaseSqlError} (`already-initialized`, category `'sql-client'`)
+ * Thrown synchronously if an instance for the same `(app, restUrl, schemaName)` already exists
+ * with different settings (as determined by {@link sqlSettingsEqual}).
+ *
+ * @example
+ * Initialize Firebase SQL with client-wide headers on the default app:
+ * ```ts
+ * import { initializeApp } from 'firebase/app';
+ * import { initializeSql } from 'firebase/sql';
+ *
+ * initializeApp({
+ *   apiKey: 'YOUR_API_KEY',
+ *   appId: 'YOUR_APP_ID',
+ *   projectId: 'my-firebase-project'
+ * });
+ *
+ * const sql = initializeSql(
+ *   { serviceId: 'events-db', location: 'us-central1' },
+ *   { headers: { 'x-app-locale': 'en-US' } }
+ * );
+ * ```
+ *
+ * @public
+ */
+export function initializeSql(
+  serviceConfig: Readonly<ServiceConfig>,
+  settings: Readonly<FirebaseSqlSettings>
+): FirebaseSql;
+
+/**
+ * Initializes a new {@link FirebaseSql} instance for `app` and `serviceConfig`
+ * with the provided {@link FirebaseSqlSettings}.
+ *
+ * @remarks
+ * - Idempotent when called again for the same `(app, restUrl, schemaName)` with
+ *   equal settings (as determined by {@link sqlSettingsEqual}), returning the
+ *   cached instance.
+ * - Defensively copies `serviceConfig` and `settings` so mutating caller-owned objects,
+ *   arrays, or `Headers` instances after initialization has no effect.
+ *
+ * @param app - The {@link @firebase/app#FirebaseApp} instance whose `projectId`, Auth, and App Check providers will be used.
+ * @param serviceConfig - Required service connection configuration (`serviceId` and `location` are mandatory). See {@link ServiceConfig}.
+ * @param settings - Initialization-time client settings (such as client-wide static `headers`). See {@link FirebaseSqlSettings}.
+ * @returns The newly created or matching cached {@link FirebaseSql} client instance for `app`.
+ *
+ * @throws `TypeError`
+ * Thrown synchronously if `serviceConfig.host` cannot be parsed as a valid URL host, or if
+ * `settings.headers` is a malformed `HeadersInit` or contains invalid HTTP header names or values
+ * rejected by the Fetch `Headers` constructor (for example, spaces in header names, CR/LF, or
+ * non-Latin-1 characters). Evaluated before checking whether an instance is already cached.
+ * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
+ * Thrown synchronously if `app.options.projectId` is missing/empty, `serviceConfig` is invalid,
+ * or `settings` is not an object. Evaluated before checking whether an instance is already cached.
+ * @throws {@link FirebaseSqlError} (`reserved-header`, category `'sql-client'`)
+ * Thrown synchronously if any header name in `settings.headers` (trimmed, case-insensitive)
+ * matches a protected auth, impersonation, App Check, Firebase telemetry/routing, or
+ * PostgREST-managed header. Evaluated before checking whether an instance is already cached.
+ * @throws {@link FirebaseSqlError} (`already-initialized`, category `'sql-client'`)
+ * Thrown synchronously if an instance for the same `(app, restUrl, schemaName)` already exists
+ * with different settings (as determined by {@link sqlSettingsEqual}).
+ *
+ * @example
+ * Initialize Firebase SQL with an explicit `FirebaseApp` and static headers:
+ * ```ts
+ * import { initializeApp } from 'firebase/app';
+ * import { initializeSql } from 'firebase/sql';
+ *
+ * const app = initializeApp({
+ *   apiKey: 'YOUR_API_KEY',
+ *   appId: 'YOUR_APP_ID',
+ *   projectId: 'my-firebase-project'
+ * });
+ *
+ * const sql = initializeSql(
+ *   app,
+ *   { serviceId: 'events-db', location: 'us-central1' },
+ *   { headers: { 'x-app-locale': 'en-US' } }
+ * );
+ * ```
+ *
+ * @public
+ */
+export function initializeSql(
+  app: FirebaseApp,
+  serviceConfig: Readonly<ServiceConfig>,
+  settings: Readonly<FirebaseSqlSettings>
+): FirebaseSql;
+
+export function initializeSql(
+  appOrServiceConfig: FirebaseApp | Readonly<ServiceConfig>,
+  serviceConfigOrSettings:
+    Readonly<ServiceConfig> | Readonly<FirebaseSqlSettings>,
+  settings?: Readonly<FirebaseSqlSettings>
+): FirebaseSql {
+  let app: FirebaseApp;
+  let rawServiceConfig: Readonly<ServiceConfig>;
+  let rawSettings: Readonly<FirebaseSqlSettings>;
+
+  if (arguments.length < 3) {
+    app = getApp();
+    rawServiceConfig = appOrServiceConfig as Readonly<ServiceConfig>;
+    rawSettings = serviceConfigOrSettings as Readonly<FirebaseSqlSettings>;
+  } else {
+    app = appOrServiceConfig as FirebaseApp;
+    rawServiceConfig = serviceConfigOrSettings as Readonly<ServiceConfig>;
+    rawSettings = settings as Readonly<FirebaseSqlSettings>;
+  }
+
+  const validatedServiceConfig = validateServiceConfig(rawServiceConfig);
+
+  if (
+    typeof app.options?.projectId !== 'string' ||
+    app.options.projectId.length === 0
+  ) {
+    throw new FirebaseSqlError(
+      Code.INVALID_ARGUMENT,
+      'Project ID must be provided in FirebaseApp options. Did you pass in a proper projectId to initializeApp?',
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+
+  const instanceIdentifier = getInstanceIdentifier(
+    validatedServiceConfig,
+    app.options.projectId
+  );
+  const { settingsSnapshot, headers } = cloneAndValidateSettings(rawSettings);
+  const provider = _getProvider(app, FIREBASE_SQL_COMPONENT_NAME);
+
+  if (provider.isInitialized(instanceIdentifier)) {
+    const existingInstance = provider.getImmediate({
+      identifier: instanceIdentifier
+    });
+    const existingOptions = provider.getOptions(
+      instanceIdentifier
+    ) as FirebaseSqlInstanceOptions;
+    if (sqlSettingsEqual(existingOptions.settings, settingsSnapshot)) {
+      logDebug('Re-using cached Firebase SQL instance');
+      return existingInstance;
+    }
+    throw new FirebaseSqlError(
+      Code.ALREADY_INITIALIZED,
+      'initializeSql() has already been called with different settings. ' +
+        'To avoid this error, call initializeSql() with the same settings as when it was originally called, ' +
+        'or call getSql() to return the already initialized instance.',
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+
+  logDebug('Creating new Firebase SQL instance');
+  return provider.initialize({
+    instanceIdentifier,
+    options: {
+      serviceConfig: validatedServiceConfig,
+      settings: settingsSnapshot,
+      headers
+    } satisfies FirebaseSqlInstanceOptions
+  });
+}
+
+/**
+ * Returns the cached {@link FirebaseSql} instance for the default {@link @firebase/app#FirebaseApp}
+ * and `serviceConfig`, or creates one with default settings (`{}`) if none exists.
  *
  * @remarks
  * When to use: standard single-app setups where `initializeApp({ projectId, ... })` has already
@@ -780,12 +877,13 @@ export class FirebaseSql {
  *
  * Behavior and side effects: synchronous, performs no network I/O, copies and freezes
  * `serviceConfig`, and caches the resulting {@link FirebaseSql} instance on the default app keyed by
- * `(restUrl, schemaName)`. Repeated calls with the same resolved endpoint and
- * `schemaName` return the shared cached instance, including its {@link FirebaseSql.isMutable} and
- * {@link FirebaseSql.setHeaders} state—if the cached instance has already been used, `isMutable` is
- * `false`; use {@link Builder.setHeader} for per-request headers or call {@link terminate} first
- * to obtain a fresh mutable client. Note that if `serviceConfig.host` contains a scheme or path (such
- * as `'http://example.com'`), it does not throw—it resolves to the unintended hostname `'http'` and
+ * `(restUrl, schemaName)`. Repeated calls with the same resolved endpoint and `schemaName` return
+ * the shared cached instance (including an instance previously created via
+ * {@link (initializeSql:1) | initializeSql()}). When creating a new instance, it is initialized
+ * with default settings (`{}`); use {@link (initializeSql:1) | initializeSql()} to configure
+ * client-wide static headers at initialization time, or {@link Builder.setHeader} for per-request
+ * headers. Note that if `serviceConfig.host` contains a scheme or path (such as
+ * `'http://example.com'`), it does not throw—it resolves to the unintended hostname `'http'` and
  * overwrites the path, so always pass a bare hostname.
  *
  * @param serviceConfig - Required service connection configuration (`serviceId` and `location` are mandatory). See {@link ServiceConfig}.
@@ -835,11 +933,11 @@ export class FirebaseSql {
  *
  * @public
  */
-export function getSql(serviceConfig: ServiceConfig): FirebaseSql;
+export function getSql(serviceConfig: Readonly<ServiceConfig>): FirebaseSql;
 
 /**
- * Returns the cached or newly initialized {@link FirebaseSql} client bound to the given
- * {@link @firebase/app#FirebaseApp} and {@link ServiceConfig}.
+ * Returns the cached {@link FirebaseSql} instance for `app` and `serviceConfig`,
+ * or creates one with default settings (`{}`) if none exists.
  *
  * @remarks
  * When to use: binding to a specific `FirebaseApp` instance (including named secondary apps or
@@ -850,22 +948,20 @@ export function getSql(serviceConfig: ServiceConfig): FirebaseSql;
  *
  * Behavior and side effects: synchronous, performs no network I/O, copies and freezes
  * `serviceConfig`, and caches the {@link FirebaseSql} instance on `app` keyed by
- * `(restUrl, schemaName)`. Repeated calls with the same resolved endpoint and
- * `schemaName` return the shared cached instance, sharing its {@link FirebaseSql.isMutable} and
- * {@link FirebaseSql.setHeaders} state—if the cached instance has already been used, `isMutable` is
- * `false`; use {@link Builder.setHeader} for per-operation headers, or call {@link terminate} to
- * evict the cached instance and obtain a fresh mutable client. Note that passing a scheme or path
- * in `serviceConfig.host` does not throw and silently produces a wrong endpoint (for example,
- * `'http://example.com'` resolves to hostname `'http'`).
+ * `(restUrl, schemaName)`. Repeated calls with the same resolved endpoint and `schemaName` return
+ * the shared cached instance (including an instance previously created via
+ * {@link (initializeSql:2) | initializeSql()}). When creating a new instance, it is initialized
+ * with default settings (`{}`); use {@link (initializeSql:2) | initializeSql()} to configure
+ * client-wide static headers at initialization time, or {@link Builder.setHeader} for per-operation
+ * headers. Note that passing a scheme or path in `serviceConfig.host` does not throw and silently
+ * produces a wrong endpoint (for example, `'http://example.com'` resolves to hostname `'http'`).
  *
  * @param app - The {@link @firebase/app#FirebaseApp} instance whose `projectId`, Auth, and App Check providers will be used.
  * @param serviceConfig - Required service connection configuration (`serviceId` and `location` are mandatory). See {@link ServiceConfig}.
  * @returns The cached or newly created {@link FirebaseSql} client instance for `app`.
  *
  * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
- * Thrown when `app` is not an object with an `options` property (note that passing `undefined` as
- * `app` falls back to the default app via `getApp()`, which throws `FirebaseError` `app/no-app` if
- * no default app exists), `app.options.projectId` is missing/empty, `serviceConfig` is null or not an
+ * Thrown when `app.options.projectId` is missing/empty, `serviceConfig` is null or not an
  * object, `serviceId` or `location` is missing/empty, or `port` is not an integer in `1..65535`.
  * @throws `TypeError`
  * Thrown synchronously (before cache lookup) when `serviceConfig.host` cannot be parsed as a valid URL
@@ -909,35 +1005,21 @@ export function getSql(serviceConfig: ServiceConfig): FirebaseSql;
  */
 export function getSql(
   app: FirebaseApp,
-  serviceConfig: ServiceConfig
+  serviceConfig: Readonly<ServiceConfig>
 ): FirebaseSql;
 
 export function getSql(
-  appOrServiceConfig: FirebaseApp | ServiceConfig,
-  serviceConfig?: ServiceConfig
+  appOrServiceConfig: FirebaseApp | Readonly<ServiceConfig>,
+  serviceConfig?: Readonly<ServiceConfig>
 ): FirebaseSql {
   let app: FirebaseApp;
-  let rawServiceConfig: ServiceConfig;
+  let rawServiceConfig: Readonly<ServiceConfig>;
 
   if (serviceConfig === undefined) {
     app = getApp();
-    rawServiceConfig = appOrServiceConfig as ServiceConfig;
+    rawServiceConfig = appOrServiceConfig as Readonly<ServiceConfig>;
   } else {
-    if (appOrServiceConfig === undefined) {
-      app = getApp();
-    } else if (
-      !appOrServiceConfig ||
-      typeof appOrServiceConfig !== 'object' ||
-      !('options' in appOrServiceConfig)
-    ) {
-      throw new FirebaseSqlError(
-        Code.INVALID_ARGUMENT,
-        'First argument passed to getSql() must be a FirebaseApp or ServiceConfig instance.',
-        FirebaseSqlErrorCategory.SQL_CLIENT
-      );
-    } else {
-      app = appOrServiceConfig;
-    }
+    app = appOrServiceConfig as FirebaseApp;
     rawServiceConfig = serviceConfig;
   }
 
@@ -968,7 +1050,11 @@ export function getSql(
   logDebug('Creating new Firebase SQL instance');
   return provider.initialize({
     instanceIdentifier,
-    options: validatedServiceConfig
+    options: {
+      serviceConfig: validatedServiceConfig,
+      settings: {},
+      headers: new Headers()
+    } satisfies FirebaseSqlInstanceOptions
   });
 }
 
@@ -979,16 +1065,16 @@ export function getSql(
  *
  * @remarks
  * When to use: tearing down a client during test cleanup, user session isolation, or evicting a
- * used client so a subsequent {@link (getSql:1) | getSql()} call creates a fresh client with
- * {@link FirebaseSql.isMutable} equal to `true` (for example, to call {@link FirebaseSql.setHeaders}
- * again after queries have started).
+ * client so a subsequent {@link (initializeSql:1) | initializeSql()} or
+ * {@link (getSql:1) | getSql()} call creates a fresh instance (for example, with new
+ * {@link FirebaseSqlSettings}).
  *
  * Behavior and side effects: idempotent—calling `terminate(sql)` repeatedly on an
  * already-terminated instance resolves immediately without side effects and will not evict a newer
- * client created afterward via {@link (getSql:1) | getSql()}.
+ * client created afterward via {@link (initializeSql:1) | initializeSql()} or
+ * {@link (getSql:1) | getSql()}.
  *
- * After termination, calling {@link FirebaseSql.from}, {@link FirebaseSql.rpc}, or
- * {@link FirebaseSql.setHeaders} (after header syntax and protected-header validation) throws
+ * After termination, calling {@link FirebaseSql.from} or {@link FirebaseSql.rpc} throws
  * {@link FirebaseSqlError} (`terminated`, category `'sql-client'`) synchronously. Pre-existing
  * builders created before `terminate(sql)` continue chaining synchronously without throwing, but
  * awaiting them (or any request already in flight) settles with {@link FirebaseSqlError}
@@ -1032,12 +1118,22 @@ export function terminate(sql: FirebaseSql): Promise<void> {
 }
 
 /**
+ * Options passed through `@firebase/component` when initializing a {@link FirebaseSql} instance.
+ * @internal
+ */
+export interface FirebaseSqlInstanceOptions {
+  serviceConfig: ServiceConfig;
+  settings: FirebaseSqlSettings;
+  headers: Headers;
+}
+
+/**
  * Computes a deterministic JSON instance identifier string.
  * Assumes `serviceConfig` has been validated!
  * @internal
  */
 export function getInstanceIdentifier(
-  serviceConfig: ServiceConfig,
+  serviceConfig: Readonly<ServiceConfig>,
   projectId: string
 ): string {
   const resolvedUrl = resolvePostgrestUrl(serviceConfig, projectId);
@@ -1047,21 +1143,140 @@ export function getInstanceIdentifier(
   });
 }
 
-type FirebaseSqlState =
-  | FirebaseSqlStateMutable
-  | FirebaseSqlStateImmutable
-  | FirebaseSqlStateTerminated;
-
-interface FirebaseSqlStateMutable {
-  name: 'mutable';
-  instanceIdentifier: string;
+function cloneAndValidateSettings(rawSettings: unknown): {
+  settingsSnapshot: FirebaseSqlSettings;
   headers: Headers;
-  authProvider: Provider<FirebaseAuthInternalName>;
-  appCheckProvider: Provider<AppCheckInternalComponentName>;
+} {
+  if (
+    !rawSettings ||
+    typeof rawSettings !== 'object' ||
+    Array.isArray(rawSettings)
+  ) {
+    throw new FirebaseSqlError(
+      Code.INVALID_ARGUMENT,
+      'FirebaseSqlSettings must be provided as an object.',
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+
+  const rawHeaders = (rawSettings as Readonly<FirebaseSqlSettings>).headers;
+  if (rawHeaders === undefined) {
+    return {
+      settingsSnapshot: {},
+      headers: new Headers()
+    };
+  }
+
+  if (rawHeaders instanceof Headers) {
+    const headers = new Headers(rawHeaders);
+    validateHeaders(headers);
+    return {
+      settingsSnapshot: { headers: new Headers(headers) },
+      headers
+    };
+  }
+
+  if (Array.isArray(rawHeaders)) {
+    const clonedTuples = rawHeaders.map(entry =>
+      Array.isArray(entry) && entry.length === 2
+        ? ([String(entry[0]), String(entry[1])] as [string, string])
+        : entry
+    );
+    const headers = new Headers(clonedTuples as Array<[string, string]>);
+    validateHeaders(headers);
+    return {
+      settingsSnapshot: { headers: clonedTuples as Array<[string, string]> },
+      headers
+    };
+  }
+
+  const clonedRecord: Record<string, string> = {};
+  for (const [key, value] of Object.entries(rawHeaders)) {
+    clonedRecord[key] = String(value);
+  }
+  const headers = new Headers(clonedRecord);
+  validateHeaders(headers);
+  return {
+    settingsSnapshot: { headers: clonedRecord },
+    headers
+  };
 }
 
-interface FirebaseSqlStateImmutable {
-  name: 'immutable';
+function arrayElementsEqual(left: unknown, right: unknown): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (Array.isArray(left) && Array.isArray(right)) {
+    if (left.length !== right.length) {
+      return false;
+    }
+    for (let i = 0; i < left.length; i++) {
+      if (!arrayElementsEqual(left[i], right[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+function headersInitEqual(
+  left: HeadersInit | undefined,
+  right: HeadersInit | undefined
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (left === undefined || right === undefined) {
+    return false;
+  }
+  if (left instanceof Headers || right instanceof Headers) {
+    if (!(left instanceof Headers) || !(right instanceof Headers)) {
+      return false;
+    }
+    const leftEntries = Array.from(left.entries());
+    const rightEntries = Array.from(right.entries());
+    if (leftEntries.length !== rightEntries.length) {
+      return false;
+    }
+    for (let i = 0; i < leftEntries.length; i++) {
+      if (
+        leftEntries[i][0] !== rightEntries[i][0] ||
+        leftEntries[i][1] !== rightEntries[i][1]
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right)) {
+      return false;
+    }
+    return arrayElementsEqual(left, right);
+  }
+  const leftRecord = left as Record<string, string>;
+  const rightRecord = right as Record<string, string>;
+  const leftKeys = Object.keys(leftRecord);
+  const rightKeys = Object.keys(rightRecord);
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+  for (const key of leftKeys) {
+    if (
+      !Object.prototype.hasOwnProperty.call(rightRecord, key) ||
+      leftRecord[key] !== rightRecord[key]
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+type FirebaseSqlState = FirebaseSqlStateActive | FirebaseSqlStateTerminated;
+
+interface FirebaseSqlStateActive {
+  name: 'active';
   instanceIdentifier: string;
   abortController: AbortController;
   postgrestClient: PostgrestClient<
