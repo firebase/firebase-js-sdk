@@ -21,7 +21,6 @@ import {
   getFullApp,
   getFakeGreCAPTCHA,
   removegreCAPTCHAScriptsOnPage,
-  findgreCAPTCHAScriptsOnPage,
   FAKE_SITE_KEY
 } from '../test/util';
 import { Deferred } from '@firebase/util';
@@ -83,12 +82,25 @@ describe('recaptcha', () => {
       });
 
       const srcSetter = vi.spyOn(HTMLScriptElement.prototype, 'src', 'set');
+      const appendedScripts: HTMLScriptElement[] = [];
+      const originalAppendChild = document.head.appendChild.bind(document.head);
+      vi.spyOn(document.head, 'appendChild').mockImplementation(
+        <T extends Node>(node: T): T => {
+          if (node instanceof HTMLScriptElement) {
+            appendedScripts.push(node);
+            queueMicrotask(() => {
+              node.onload?.(new Event('load'));
+            });
+            return node;
+          }
+          return originalAppendChild(node);
+        }
+      );
 
-      expect(findgreCAPTCHAScriptsOnPage().length).toBe(0);
+      expect(appendedScripts.length).toBe(0);
       await initializeV3(app, FAKE_SITE_KEY);
-      const scripts = findgreCAPTCHAScriptsOnPage();
-      expect(scripts.length).toBe(1);
-      expect(scripts[0].src).toBe(RECAPTCHA_URL);
+      expect(appendedScripts.length).toBe(1);
+      expect(appendedScripts[0].src).toBe(RECAPTCHA_URL);
       if (typeof window.TrustedScriptURL !== 'undefined') {
         expect(srcSetter).toHaveBeenCalledWith(
           expect.any(window.TrustedScriptURL)
@@ -158,12 +170,25 @@ describe('recaptcha', () => {
       });
 
       const srcSetter = vi.spyOn(HTMLScriptElement.prototype, 'src', 'set');
+      const appendedScripts: HTMLScriptElement[] = [];
+      const originalAppendChild = document.head.appendChild.bind(document.head);
+      vi.spyOn(document.head, 'appendChild').mockImplementation(
+        <T extends Node>(node: T): T => {
+          if (node instanceof HTMLScriptElement) {
+            appendedScripts.push(node);
+            queueMicrotask(() => {
+              node.onload?.(new Event('load'));
+            });
+            return node;
+          }
+          return originalAppendChild(node);
+        }
+      );
 
-      expect(findgreCAPTCHAScriptsOnPage().length).toBe(0);
+      expect(appendedScripts.length).toBe(0);
       await initializeEnterprise(app, FAKE_SITE_KEY);
-      const scripts = findgreCAPTCHAScriptsOnPage();
-      expect(scripts.length).toBe(1);
-      expect(scripts[0].src).toBe(
+      expect(appendedScripts.length).toBe(1);
+      expect(appendedScripts[0].src).toBe(
         `${RECAPTCHA_ENTERPRISE_URL}?render=explicit`
       );
       if (typeof window.TrustedScriptURL !== 'undefined') {
@@ -380,6 +405,33 @@ describe('recaptcha', () => {
         code: 'appCheck/exchange-timeout'
       });
       expect(executeSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects immediately on abort during execute() and ignores a late no-callback resolution', async () => {
+      const { fake, executions } = getControlledGreCAPTCHA(false);
+      self.grecaptcha = fake;
+      initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(FAKE_SITE_KEY)
+      });
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+      const controller = new AbortController();
+      const attempt = getToken(app, controller.signal);
+      await until(() => executions.length === 1);
+
+      controller.abort();
+      await expect(attempt).rejects.toMatchObject({
+        code: 'appCheck/exchange-timeout'
+      });
+
+      // A late execute() resolution with no callback must not log a warning or
+      // flip hasWarnedOnRejectedToken after the attempt was already aborted.
+      executions[0].resolve('late-error-token');
+      await Promise.resolve();
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(
+        getStateReference(app).reCAPTCHAState?.hasWarnedOnRejectedToken
+      ).toBeFalsy();
     });
 
     // B's execution starts while A's is still running. B fails, A's stale
@@ -733,30 +785,6 @@ describe('recaptcha', () => {
       }
       queued.splice(0).forEach(cb => cb());
     }
-
-    beforeAll(async () => {
-      // Earlier tests in this file ("loads reCAPTCHA script if it was not
-      // loaded already") inject real api.js/enterprise.js scripts whose
-      // background gstatic.com script can finish loading during later tests
-      // and overwrite self.grecaptcha. Wait for any in-flight ones first.
-      const pending = Array.from(
-        document.querySelectorAll<HTMLScriptElement>(
-          'script[src^="https://www.gstatic.com/recaptcha/"]'
-        )
-      );
-      await Promise.all(
-        pending.map(
-          s =>
-            new Promise<void>(resolve => {
-              s.addEventListener('load', () => resolve(), { once: true });
-              s.addEventListener('error', () => resolve(), { once: true });
-              setTimeout(resolve, 2000);
-            })
-        )
-      );
-      pending.forEach(s => s.remove());
-      self.grecaptcha = undefined;
-    });
 
     afterEach(() => {
       vi.useRealTimers();

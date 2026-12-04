@@ -244,6 +244,7 @@ function awaitWithSignal<T>(
     return promise;
   }
   if (signal.aborted) {
+    promise.catch(() => {});
     return Promise.reject(exchangeTimeoutError());
   }
   return new Promise<T>((resolve, reject) => {
@@ -317,29 +318,33 @@ export async function getToken(
   const successCountBefore = stateBefore.successCount ?? 0;
   const errorCountBefore = stateBefore.errorCount ?? 0;
 
-  const token = await new Promise<string>((resolve, reject) => {
-    // Updated after initialization is complete.
-    const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
-    recaptcha.ready(() => {
-      if (signal?.aborted) {
-        reject(exchangeTimeoutError());
-        return;
-      }
-      try {
-        // widgetId is guaranteed to be available if reCAPTCHAState.initialized.promise resolved.
-        recaptcha
-          .execute(reCAPTCHAState.widgetId!, {
-            action: 'fire_app_check'
-          })
-          .then(resolve, _e => {
-            // grecaptcha.execute() rejects with null, which is not very descriptive.
-            reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
-          });
-      } catch (_e) {
-        reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
-      }
-    });
-  });
+  const token = await awaitWithSignal(
+    new Promise<string>((resolve, reject) => {
+      // Updated after initialization is complete.
+      const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
+      recaptcha.ready(() => {
+        if (signal?.aborted) {
+          reject(exchangeTimeoutError());
+          return;
+        }
+        try {
+          // widgetId is guaranteed to be available if reCAPTCHAState.initialized.promise resolved.
+          recaptcha
+            .execute(reCAPTCHAState.widgetId!, {
+              action: 'fire_app_check'
+            })
+            .then(resolve, _e => {
+              // grecaptcha.execute() rejects with null, which is not very descriptive.
+              reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
+            });
+        } catch (_e) {
+          reject(ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR));
+        }
+      });
+    }),
+    signal
+  );
+  throwIfGivenUp(signal);
 
   /**
    * `grecaptcha.render()` only exposes widget-wide `callback` and
@@ -398,13 +403,17 @@ function renderInvisibleWidget(
     size: 'invisible',
     // Success callback - increment counter
     callback: () => {
-      const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
-      reCAPTCHAState.successCount = (reCAPTCHAState.successCount ?? 0) + 1;
+      const reCAPTCHAState = getStateReference(app).reCAPTCHAState;
+      if (reCAPTCHAState) {
+        reCAPTCHAState.successCount = (reCAPTCHAState.successCount ?? 0) + 1;
+      }
     },
     // Failure callback - increment counter
     'error-callback': () => {
-      const reCAPTCHAState = getStateReference(app).reCAPTCHAState!;
-      reCAPTCHAState.errorCount = (reCAPTCHAState.errorCount ?? 0) + 1;
+      const reCAPTCHAState = getStateReference(app).reCAPTCHAState;
+      if (reCAPTCHAState) {
+        reCAPTCHAState.errorCount = (reCAPTCHAState.errorCount ?? 0) + 1;
+      }
     }
   });
 
