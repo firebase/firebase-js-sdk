@@ -72,7 +72,8 @@ class NetworkRequest<I extends ConnectionType, O> implements Request<O> {
     private progressCallback_: ((p1: number, p2: number) => void) | null,
     private connectionFactory_: () => Connection<I>,
     private retry = true,
-    private isUsingEmulator = false
+    private isUsingEmulator = false,
+    private successCodesOnRetry_: number[] = []
   ) {
     this.promise_ = new Promise((resolve, reject) => {
       this.resolve_ = resolve as (value?: O | PromiseLike<O>) => void;
@@ -85,6 +86,7 @@ class NetworkRequest<I extends ConnectionType, O> implements Request<O> {
    * Actually starts the retry loop.
    */
   private start_(): void {
+    let attempts = 0;
     const doTheRequest: (
       backoffCallback: (success: boolean, ...p2: unknown[]) => void,
       canceled: boolean
@@ -93,6 +95,7 @@ class NetworkRequest<I extends ConnectionType, O> implements Request<O> {
         backoffCallback(false, new RequestEndStatus(false, null, true));
         return;
       }
+      attempts++;
       const connection = this.connectionFactory_();
       this.pendingConnection_ = connection;
 
@@ -138,7 +141,9 @@ class NetworkRequest<I extends ConnectionType, O> implements Request<O> {
             );
             return;
           }
-          const successCode = this.successCodes_.indexOf(status) !== -1;
+          const successCode =
+            this.successCodes_.indexOf(status) !== -1 ||
+            (attempts > 1 && this.successCodesOnRetry_.indexOf(status) !== -1);
           backoffCallback(true, new RequestEndStatus(successCode, connection));
         });
     };
@@ -291,6 +296,7 @@ export function makeRequest<I extends ConnectionType, O>(
     requestInfo.progressCallback,
     requestFactory,
     retry,
-    isUsingEmulator
+    isUsingEmulator,
+    requestInfo.successCodesOnRetry
   );
 }
