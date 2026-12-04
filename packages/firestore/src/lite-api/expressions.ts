@@ -3657,41 +3657,42 @@ export class AggregateFunction implements ProtoValueSerializable, UserData {
    * rejects `partition` and `sort`, which must be specified on the enclosing
    * `addWindowFields()` stage.
    *
-   * - In a `documents` frame, bounds are document offsets relative to the
-   *   current document's position (`'current'` refers strictly to the current
-   *   document's position; tied documents are not included). For `preceding`,
-   *   a positive integer (e.g. `2`) includes up to that many documents before
-   *   the current document, and a negative integer (e.g. `-1`) indicates a
-   *   boundary following the current document, enabling frames that start after
-   *   the current document. For `following`, a positive integer (e.g. `2`)
-   *   includes up to that many documents after the current document, and a
-   *   negative integer (e.g. `-1`) indicates a boundary preceding the current
-   *   document, enabling frames that end before the current document (e.g.
-   *   excluding the current document).
-   * - In a `range` frame, bounds are value or time offsets relative to the
-   *   current document's sort value(s) (`'current'` is peer-inclusive and
-   *   includes all documents tied with the current document's sort value(s),
-   *   equivalent to an offset of `0`, but also allowed with multiple or
-   *   non-numeric sort keys).
-   * 
-   *   For `preceding`, a positive offset subtracts from
-   *   the current document's sort value (looking into the past), and a negative
-   *   offset adds to the current document's sort value (shifting the lower
-   *   boundary past the current document). For a
-   *   descending sort, the direction is reversed.
-   * 
-   *   For `following`, a positive offset
-   *   adds to the current document's sort value (looking into the future), and
-   *   a negative offset subtracts from the current document's sort value
-   *   (shifting the upper boundary before the current document). For a
-   *   descending sort, the direction is reversed.
-   * 
-   *   Range frames with numeric or
-   *   time-unit offsets require a single numeric or timestamp `sort` ordering
-   *   on the enclosing stage (and whole-number offsets when a `unit` is
-   *   specified), whereas range frames bounded only by `'current'` and
-   *   `'unbounded'` support multiple `sort` orderings and non-numeric sort
-   *   values.
+   * <ul>
+   *   <li>In a `documents` frame, bounds are document offsets relative to the
+   *     current document's position (`'current'` refers strictly to the current
+   *     document's position; tied documents are not included).
+   *     <p>For `preceding`, a positive integer (e.g. `2`) includes up to that
+   *     many documents before the current document, and a negative integer
+   *     (e.g. `-1`) indicates a boundary following the current document,
+   *     enabling frames that start after the current document.</p>
+   *     <p>For `following`, a positive integer (e.g. `2`) includes up to that
+   *     many documents after the current document, and a negative integer
+   *     (e.g. `-1`) indicates a boundary preceding the current document,
+   *     enabling frames that end before the current document (e.g. excluding
+   *     the current document).</p>
+   *   </li>
+   *   <li>In a `range` frame, bounds are value or time offsets relative to the
+   *     current document's sort value(s) (`'current'` is peer-inclusive and
+   *     includes all documents tied with the current document's sort value(s),
+   *     equivalent to an offset of `0`, but also allowed with multiple or
+   *     non-numeric sort keys).
+   *     <p>For `preceding`, a positive offset subtracts from the current
+   *     document's sort value (looking into the past), and a negative offset
+   *     adds to the current document's sort value (shifting the lower boundary
+   *     past the current document). For a descending sort, the direction is
+   *     reversed.</p>
+   *     <p>For `following`, a positive offset adds to the current document's
+   *     sort value (looking into the future), and a negative offset subtracts
+   *     from the current document's sort value (shifting the upper boundary
+   *     before the current document). For a descending sort, the direction is
+   *     reversed.</p>
+   *     <p>Range frames with numeric or time-unit offsets require a single
+   *     numeric or timestamp `sort` ordering on the enclosing stage (and
+   *     whole-number offsets when a `unit` is specified), whereas range frames
+   *     bounded only by `'current'` and `'unbounded'` support multiple `sort`
+   *     orderings and non-numeric sort values.</p>
+   *   </li>
+   * </ul>
    *
    * @example
    * ```typescript
