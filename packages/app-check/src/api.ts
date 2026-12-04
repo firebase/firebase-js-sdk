@@ -39,7 +39,9 @@ import {
   addTokenListener,
   removeTokenListener,
   isValid,
-  notifyTokenListeners
+  registerEventListeners,
+  syncTokenRefresher,
+  updateToken
 } from './internal-api';
 import { readTokenFromStorage } from './storage';
 import { getDebugToken, initializeDebugMode, isDebugMode } from './debug';
@@ -104,6 +106,7 @@ export function initializeAppCheck(
 
   _activate(app, options.provider, options.isTokenAutoRefreshEnabled);
   const appCheck = provider.initialize({ options });
+  registerEventListeners(appCheck as AppCheckService);
   // If isTokenAutoRefreshEnabled is false, do not send any requests to the
   // exchange endpoint without an explicit call from the user either directly
   // or through another Firebase library (storage, functions, etc.)
@@ -140,14 +143,24 @@ function _activate(
 
   state.activated = true;
   state.provider = provider; // Read cached token from storage if it exists and store it in memory.
-  state.cachedTokenPromise = readTokenFromStorage(app).then(cachedToken => {
-    if (cachedToken && isValid(cachedToken)) {
-      state.token = cachedToken;
-      // notify all listeners with the cached token
-      notifyTokenListeners(app, { token: cachedToken.token });
-    }
-    return cachedToken;
-  });
+  const p = readTokenFromStorage(app)
+    .then(cachedToken => {
+      if (
+        !state.deleted &&
+        !state.token &&
+        cachedToken &&
+        isValid(cachedToken)
+      ) {
+        updateToken(app, cachedToken, { fromExchange: false });
+      }
+      return cachedToken;
+    })
+    .finally(() => {
+      if (state.cachedTokenPromise === p) {
+        state.cachedTokenPromise = undefined;
+      }
+    });
+  state.cachedTokenPromise = p;
 
   // Global `automaticDataCollectionEnabled` (defaults to true) and
   // `isTokenAutoRefreshEnabled` must both be true.
@@ -180,16 +193,18 @@ export function setTokenAutoRefreshEnabled(
 ): void {
   const app = appCheckInstance.app;
   const state = getStateReference(app);
-  // This will exist if any product libraries have called
-  // `addTokenListener()`
-  if (state.tokenRefresher) {
-    if (isTokenAutoRefreshEnabled === true) {
-      state.tokenRefresher.start();
-    } else {
-      state.tokenRefresher.stop();
-    }
-  }
   state.isTokenAutoRefreshEnabled = isTokenAutoRefreshEnabled;
+  if (
+    isTokenAutoRefreshEnabled &&
+    state.cachedTokenPromise &&
+    !state.tokenRefresher
+  ) {
+    // Startup IndexedDB read is still pending; any listener's
+    // cachedTokenPromise.then(() => syncTokenRefresher) starts the refresher
+    // once it settles.
+    return;
+  }
+  syncTokenRefresher(appCheckInstance as AppCheckService);
 }
 /**
  * Get the current App Check token. If `forceRefresh` is false, this function first

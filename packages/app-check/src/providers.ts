@@ -101,7 +101,8 @@ export class ReCaptchaV3Provider implements AppCheckProvider {
           time: getDurationString(
             this._throttleData.allowRequestsAfter - Date.now()
           ),
-          httpStatus: this._throttleData.httpStatus
+          httpStatus: this._throttleData.httpStatus,
+          allowRequestsAfter: this._throttleData.allowRequestsAfter
         });
       } else {
         throw e;
@@ -198,7 +199,8 @@ export class ReCaptchaEnterpriseProvider implements AppCheckProvider {
           time: getDurationString(
             this._throttleData.allowRequestsAfter - Date.now()
           ),
-          httpStatus: this._throttleData.httpStatus
+          httpStatus: this._throttleData.httpStatus,
+          allowRequestsAfter: this._throttleData.allowRequestsAfter
         });
       } else {
         throw e;
@@ -353,7 +355,8 @@ function throwIfThrottled(throttleData: ThrottleData | null): void {
       // If before, throw.
       throw ERROR_FACTORY.create(AppCheckError.THROTTLED, {
         time: getDurationString(throttleData.allowRequestsAfter - Date.now()),
-        httpStatus: throttleData.httpStatus
+        httpStatus: throttleData.httpStatus,
+        allowRequestsAfter: throttleData.allowRequestsAfter
       });
     }
   }
