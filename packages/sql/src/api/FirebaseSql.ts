@@ -499,6 +499,13 @@ export class FirebaseSql {
   }
 
   private _encodeFunctionName(fn: string): string {
+    if (!fn || typeof fn !== 'string' || fn.trim() === '') {
+      throw new FirebaseSqlError(
+        Code.INVALID_ARGUMENT,
+        'Invalid function name: function name must be a non-empty string.',
+        FirebaseSqlErrorCategory.SQL_CLIENT
+      );
+    }
     return this._encodePathSegment(fn);
   }
 
@@ -643,7 +650,7 @@ export class FirebaseSql {
    * {@link Builder.throwOnError} to reject with {@link FirebaseSqlError} instead.
    *
    * @typeParam Args - Non-iterable object mapping PostgreSQL function parameter names to values.
-   * @param fn - PostgreSQL function name in the active schema ({@link FirebaseSql.schemaName}, or the server default schema when `undefined`; must not be `'.'` or `'..'`; special URI characters are percent-encoded).
+   * @param fn - Non-empty PostgreSQL function name in the active schema ({@link FirebaseSql.schemaName}, or the server default schema when `undefined`; must not be `'.'`, `'..'`, or blank/whitespace; special URI characters are percent-encoded).
    * @param params - Named arguments object passed to the PostgreSQL function. In `POST` mode, serialized with `JSON.stringify` (`bigint` values serialize via `.toString()`, `undefined` properties and functions are omitted, `NaN`/`Infinity` serialize as `null`, `Date` serializes to ISO-8601, and circular references resolve at `await` time as `res.status === 0`, `res.error.category === 'sql-client'`, `res.error.code === 'other'`).
    * @param options - HTTP verb (`get`, `head`) and `count` configuration. See {@link FirebaseSqlRpcOptions}.
    * @returns A lazy {@link FilterBuilder} with untyped result `unknown` and method tag `'RPC'`.
@@ -652,7 +659,8 @@ export class FirebaseSql {
    * Thrown synchronously when called after {@link terminate} or `deleteApp()` (evaluated before
    * argument validation). Re-initialize a client with {@link (getSql:1) | getSql()}.
    * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
-   * Thrown synchronously when `fn` is `'.'` or `'..'`. Pass a valid PostgreSQL function name.
+   * Thrown synchronously when `fn` is empty (`''`), whitespace-only, `'.'`, or `'..'`. Pass a
+   * non-blank, valid PostgreSQL function name.
    *
    * @example
    * Full RPC verb chain on a set-returning function (`RETURNS SETOF events`):

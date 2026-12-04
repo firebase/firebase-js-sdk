@@ -668,6 +668,48 @@ describe('FirebaseSql', () => {
       >;
       expect(wireHeaders['x-after-blank']).toBe('still-mutable');
     });
+
+    it('throws FirebaseSqlError(INVALID_ARGUMENT) on blank rpc() without transitioning mutable state, registering token listeners, or locking headers', async () => {
+      const app = initializeApp({ projectId: 'proj-1' });
+      const sql = FirebaseSql.getSql(app, defaultServiceConfig);
+
+      const authOnInitSpy = vi.spyOn(
+        _getProvider(app, 'auth-internal'),
+        'onInit'
+      );
+      const appCheckOnInitSpy = vi.spyOn(
+        _getProvider(app, 'app-check-internal'),
+        'onInit'
+      );
+
+      for (const blankFn of ['', '   ']) {
+        let caughtErr: unknown;
+        try {
+          void sql.rpc(blankFn);
+        } catch (err) {
+          caughtErr = err;
+        }
+        expect(caughtErr).toBeInstanceOf(FirebaseSqlError);
+        expect((caughtErr as FirebaseSqlError).code).toBe(
+          Code.INVALID_ARGUMENT
+        );
+        expect((caughtErr as FirebaseSqlError).category).toBe(
+          FirebaseSqlErrorCategory.SQL_CLIENT
+        );
+        expect((caughtErr as Error).message).toBe(
+          'Invalid function name: function name must be a non-empty string.'
+        );
+        expect(sql.isMutable).toBe(true);
+        expect(authOnInitSpy).not.toHaveBeenCalled();
+        expect(appCheckOnInitSpy).not.toHaveBeenCalled();
+      }
+
+      // Headers must still be unlocked after rejected blank rpc() calls.
+      expect(() =>
+        sql.setHeaders({ 'X-After-Blank-Rpc': 'still-mutable' })
+      ).not.toThrow();
+      expect(sql.isMutable).toBe(true);
+    });
   });
 });
 
@@ -1293,7 +1335,7 @@ describe('FirebaseSql end-to-end operations', () => {
       expect(mockFetch.mock.calls[2][1]?.method).toBe('HEAD');
     });
 
-    it('rejects dot-segments, percent-encodes /, ../, ?, and # in from() and rpc(), and throws FirebaseSqlError(INVALID_ARGUMENT) on blank from()', async () => {
+    it('rejects dot-segments, percent-encodes /, ../, ?, and # in from() and rpc(), and throws FirebaseSqlError(INVALID_ARGUMENT) on blank from() and rpc()', async () => {
       const app = initializeApp({ projectId: 'proj-1' });
       const sql = FirebaseSql.getSql(app, defaultServiceConfig);
 
@@ -1327,16 +1369,30 @@ describe('FirebaseSql end-to-end operations', () => {
         );
       }
 
-      for (const blankTable of ['', '   ']) {
+      for (const blankName of ['', '   ']) {
         let blankErr: unknown;
         try {
-          sql.from(blankTable);
+          sql.from(blankName);
         } catch (err) {
           blankErr = err;
         }
         expect(blankErr).toBeInstanceOf(FirebaseSqlError);
         expect((blankErr as FirebaseSqlError).code).toBe(Code.INVALID_ARGUMENT);
         expect((blankErr as FirebaseSqlError).category).toBe(
+          FirebaseSqlErrorCategory.SQL_CLIENT
+        );
+
+        let blankRpcErr: unknown;
+        try {
+          void sql.rpc(blankName);
+        } catch (err) {
+          blankRpcErr = err;
+        }
+        expect(blankRpcErr).toBeInstanceOf(FirebaseSqlError);
+        expect((blankRpcErr as FirebaseSqlError).code).toBe(
+          Code.INVALID_ARGUMENT
+        );
+        expect((blankRpcErr as FirebaseSqlError).category).toBe(
           FirebaseSqlErrorCategory.SQL_CLIENT
         );
       }

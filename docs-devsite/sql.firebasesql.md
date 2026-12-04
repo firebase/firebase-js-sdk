@@ -209,7 +209,7 @@ rpc<Args extends object & {
 
 |  Parameter | Type | Description |
 |  --- | --- | --- |
-|  fn | string | PostgreSQL function name in the active schema ([FirebaseSql.schemaName](./sql.firebasesql.md#firebasesqlschemaname)<!-- -->, or the server default schema when <code>undefined</code>; must not be <code>'.'</code> or <code>'..'</code>; special URI characters are percent-encoded). |
+|  fn | string | Non-empty PostgreSQL function name in the active schema ([FirebaseSql.schemaName](./sql.firebasesql.md#firebasesqlschemaname)<!-- -->, or the server default schema when <code>undefined</code>; must not be <code>'.'</code>, <code>'..'</code>, or blank/whitespace; special URI characters are percent-encoded). |
 |  params | Args \| undefined | Named arguments object passed to the PostgreSQL function. In <code>POST</code> mode, serialized with <code>JSON.stringify</code> (<code>bigint</code> values serialize via <code>.toString()</code>, <code>undefined</code> properties and functions are omitted, <code>NaN</code>/<code>Infinity</code> serialize as <code>null</code>, <code>Date</code> serializes to ISO-8601, and circular references resolve at <code>await</code> time as <code>res.status === 0</code>, <code>res.error.category === 'sql-client'</code>, <code>res.error.code === 'other'</code>). |
 |  options | Readonly&lt;[FirebaseSqlRpcOptions](./sql.firebasesqlrpcoptions.md#firebasesqlrpcoptions_interface)<!-- -->&gt; \| undefined | HTTP verb (<code>get</code>, <code>head</code>) and <code>count</code> configuration. See [FirebaseSqlRpcOptions](./sql.firebasesqlrpcoptions.md#firebasesqlrpcoptions_interface)<!-- -->. |
 
@@ -223,7 +223,7 @@ A lazy [FilterBuilder](./sql.filterbuilder.md#filterbuilder_interface) with unty
 
 [FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`terminated`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when called after [terminate()](./sql.md#terminate_bc2cb94) or `deleteApp()` (evaluated before argument validation). Re-initialize a client with [getSql()](./sql.md#getsql_b956f3d)<!-- -->.
 
-[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when `fn` is `'.'` or `'..'`<!-- -->. Pass a valid PostgreSQL function name.
+[FirebaseSqlError](./sql.firebasesqlerror.md#firebasesqlerror_class) (`invalid-argument`<!-- -->, category `'sql-client'`<!-- -->) Thrown synchronously when `fn` is empty (`''`<!-- -->), whitespace-only, `'.'`<!-- -->, or `'..'`<!-- -->. Pass a non-blank, valid PostgreSQL function name.
 
 ### Example 1
 
