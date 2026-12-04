@@ -16,8 +16,8 @@
  */
 
 import {
+  isHiddenOrOffline,
   isOffline,
-  isPausedEnvironment,
   isTabHidden,
   subscribeVisibilityAndNetworkChanges,
   VisibilityNetworkEnv
@@ -28,7 +28,7 @@ describe('environment visibility and network guards', () => {
     const nodeEnv: VisibilityNetworkEnv = { navigator: {} };
     expect(isTabHidden(nodeEnv)).toBe(false);
     expect(isOffline(nodeEnv)).toBe(false);
-    expect(isPausedEnvironment(nodeEnv)).toBe(false);
+    expect(isHiddenOrOffline(nodeEnv)).toBe(false);
     expect(() =>
       subscribeVisibilityAndNetworkChanges(() => {}, nodeEnv)()
     ).not.toThrow();
@@ -37,7 +37,7 @@ describe('environment visibility and network guards', () => {
       navigator: {},
       window: {} as unknown as EventTarget
     };
-    expect(isPausedEnvironment(rnEnv)).toBe(false);
+    expect(isHiddenOrOffline(rnEnv)).toBe(false);
     expect(() =>
       subscribeVisibilityAndNetworkChanges(() => {}, rnEnv)()
     ).not.toThrow();
@@ -61,7 +61,7 @@ describe('environment visibility and network guards', () => {
 
     expect(isTabHidden(workerEnv)).toBe(false);
     expect(isOffline(workerEnv)).toBe(true);
-    expect(isPausedEnvironment(workerEnv)).toBe(true);
+    expect(isHiddenOrOffline(workerEnv)).toBe(true);
 
     const onChange = vi.fn();
     const unsubscribe = subscribeVisibilityAndNetworkChanges(

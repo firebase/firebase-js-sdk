@@ -29,8 +29,8 @@ import { Refresher } from './proactive-refresh';
 import {
   ensureActivated,
   exchangeTimeoutError,
+  isHiddenOrOffline,
   isOffline,
-  isPausedEnvironment,
   isTabHidden,
   subscribeVisibilityAndNetworkChanges
 } from './util';
@@ -151,6 +151,7 @@ function startExchange(
 ): Promise<AppCheckTokenInternal> {
   const { app } = appCheck;
   const state = getStateReference(app);
+  const startedWhileHiddenOrOffline = isHiddenOrOffline();
   const result = new Deferred<AppCheckTokenInternal>();
   const controller = new AbortController();
   const clearInFlight = (): void => {
@@ -185,14 +186,17 @@ function startExchange(
           notifyFailure(app, error);
           if (!state.deleted) {
             if (
-              inFlight.onlineDuringExchange &&
+              (inFlight.onlineDuringExchange ||
+                (startedWhileHiddenOrOffline && !isHiddenOrOffline())) &&
               !isLockout &&
               !isOffline() &&
               state.tokenRefresher?.isRunning()
             ) {
-              // The browser came back online while this attempt was running,
-              // so its failure may be from a dead network: try again (honoring
-              // any active throttle in getWaitDuration()).
+              // Either the browser came back online while this attempt was
+              // running, or it started while hidden/offline and the tab is now
+              // visible and online, so its failure may be from a background or
+              // dead-network state: try again (honoring any active throttle in
+              // getWaitDuration()).
               state.wasLastFailureWhenHiddenOrOffline = false;
               state.tokenRefresher.start();
             } else if (throttle?.allowRequestsAfter !== undefined) {
@@ -294,13 +298,8 @@ export async function getToken(
     if (state.cachedTokenPromise) {
       // Wait for the startup read first; _activate() already calls
       // updateToken() if it finds a valid token.
-      const cachedToken = await state.cachedTokenPromise;
-      token =
-        state.token && isValid(state.token)
-          ? state.token
-          : cachedToken && isValid(cachedToken)
-            ? cachedToken
-            : undefined;
+      await state.cachedTokenPromise;
+      token = state.token && isValid(state.token) ? state.token : undefined;
     } else if (!state.inFlightExchange) {
       // Startup read already settled: re-read IndexedDB in case another tab
       // stored a fresh valid token after our token expired.
@@ -308,16 +307,11 @@ export async function getToken(
       if (state.deleted) {
         return makeDummyTokenResult(appDeletedError());
       }
-      if (stored && isValid(stored)) {
-        if (
-          !state.token ||
-          stored.expireTimeMillis > state.token.expireTimeMillis
-        ) {
-          updateToken(app, stored, { fromExchange: false });
-        }
-        token = state.token && isValid(state.token) ? state.token : stored;
-      } else if (state.token && isValid(state.token)) {
+      if (state.token && isValid(state.token)) {
         token = state.token;
+      } else if (stored && isValid(stored)) {
+        updateToken(app, stored, { fromExchange: false });
+        token = stored;
       }
     }
   }
@@ -387,7 +381,7 @@ export async function getToken(
     // startExchange() already persisted and committed the token.
     return { token: token.token };
   }
-  const fallback = token ?? state.token;
+  const fallback = state.token && isValid(state.token) ? state.token : token;
   if (fallback && isValid(fallback)) {
     // It's also possible a valid token exists, but there's also an error.
     // (Such as if the token is almost expired, tries to refresh, and
@@ -441,6 +435,9 @@ export function addTokenListener(
 ): void {
   const { app } = appCheck;
   const state = getStateReference(app);
+  if (state.deleted) {
+    return;
+  }
   const tokenObserver: AppCheckTokenObserver = {
     next: listener,
     error: onError,
@@ -501,21 +498,24 @@ export function removeTokenListener(
  */
 export function registerEventListeners(appCheck: AppCheckService): void {
   const state = getStateReference(appCheck.app);
-  if (state.eventListenersCleanup) {
+  if (state.deleted || state.eventListenersCleanup) {
     return;
   }
   state.eventListenersCleanup = subscribeVisibilityAndNetworkChanges(event => {
     const currentState = getStateReference(appCheck.app);
-    const isOnlineEvent = event?.type === 'online';
-    const cameBack =
-      isOnlineEvent || (event?.type === 'visibilitychange' && !isTabHidden());
-    if (isOnlineEvent && currentState.inFlightExchange) {
+    const trigger =
+      event?.type === 'online'
+        ? 'online'
+        : event?.type === 'visibilitychange' && !isTabHidden()
+          ? 'visible'
+          : undefined;
+    if (trigger === 'online' && currentState.inFlightExchange) {
       currentState.inFlightExchange.onlineDuringExchange = true;
     }
     // Only sync once the refresher has been set up (after the startup
     // cached token read settles), so events can't start it early.
     if (currentState.tokenRefresher) {
-      syncTokenRefresher(appCheck, { cameBack });
+      syncTokenRefresher(appCheck, { trigger });
     }
   });
 }
@@ -524,18 +524,19 @@ export function registerEventListeners(appCheck: AppCheckService): void {
  * Creates, starts, pauses, or stops the proactive token refresher based on
  * auto-refresh state, active observers, and whether the browser is offline.
  *
- * With `cameBack` (an `online` or visible event), a refresher that isn't
- * running starts (honoring any active server throttle in `getWaitDuration()`).
- * A running refresher reconciles its pending timer:
- * - if its last proactive failure happened while hidden or offline, its
- *   backoff wasn't earned by a real failure, so it starts over,
- * - otherwise `syncTimer()` fixes any OS sleep drift (running right away if
- *   due, or re-arming for the remaining wall-clock time) while keeping the
- *   error backoff intact.
+ * With `trigger` (`'online'` or `'visible'`), a refresher that isn't running
+ * starts (honoring any active server throttle in `getWaitDuration()`). A
+ * running refresher with no exchange in flight reconciles its pending timer:
+ * - on `'online'`, or when its last proactive failure happened while hidden or
+ *   offline, starts over (honoring any active throttle or valid non-due token
+ *   wait in `getWaitDuration()`),
+ * - otherwise (`'visible'`) calls `syncTimer()` to fix OS sleep drift (running
+ *   right away if due, or re-arming for the remaining wall-clock time) while
+ *   keeping the error backoff intact.
  */
 export function syncTokenRefresher(
   appCheck: AppCheckService,
-  { cameBack = false }: { cameBack?: boolean } = {}
+  { trigger }: { trigger?: 'online' | 'visible' } = {}
 ): void {
   const { app } = appCheck;
   const state = getStateReference(app);
@@ -568,9 +569,11 @@ export function syncTokenRefresher(
   if (!state.tokenRefresher.isRunning()) {
     state.wasLastFailureWhenHiddenOrOffline = false;
     state.tokenRefresher.start();
-  } else if (cameBack && !state.inFlightExchange) {
-    if (state.wasLastFailureWhenHiddenOrOffline) {
-      // The backoff wasn't earned by a real failure: start over.
+  } else if (trigger && !state.inFlightExchange) {
+    if (trigger === 'online' || state.wasLastFailureWhenHiddenOrOffline) {
+      // Either the browser just came online, or the backoff wasn't earned by a
+      // real visible failure: start over (getWaitDuration() still honors any
+      // active throttle or valid non-due token).
       state.wasLastFailureWhenHiddenOrOffline = false;
       state.tokenRefresher.start();
     } else {
@@ -625,47 +628,56 @@ function createTokenRefresher(appCheck: AppCheckService): Refresher {
   return new Refresher(
     // Keep in mind when this fails for any reason other than the ones
     // for which we should retry, it will effectively stop the proactive refresh.
-    async () => {
+    async isCurrent => {
       const state = getStateReference(app);
-      if (state.deleted || !state.tokenRefresher?.isRunning()) {
-        return;
-      }
-      if (isOffline()) {
-        state.tokenRefresher.stop();
-        return;
-      }
-      let result: AppCheckTokenResult;
-      if (!state.token || !isValid(state.token)) {
-        // If there is no valid token in memory, try to load one from storage
-        // before exchanging.
-        result = await getToken(appCheck, false);
-      } else {
-        // Before force-refreshing a token that is due, check if another tab
-        // already stored a fresher valid token that isn't due yet.
-        const stored = await readTokenFromStorage(app);
-        if (state.deleted || !state.tokenRefresher?.isRunning()) {
-          return;
+      const shouldStop = (): boolean => {
+        if (state.deleted || !isCurrent()) {
+          return true;
         }
         if (isOffline()) {
-          state.tokenRefresher.stop();
-          return;
+          state.tokenRefresher?.stop();
+          return true;
         }
-        if (
+        return !!(
           state.token &&
           isValid(state.token) &&
           getNextRefreshTimeMillis(state.token) > Date.now()
-        ) {
-          return;
-        }
-        if (
-          stored &&
-          isValid(stored) &&
-          (!state.token ||
-            stored.expireTimeMillis > state.token.expireTimeMillis) &&
-          getNextRefreshTimeMillis(stored) > Date.now()
-        ) {
-          updateToken(app, stored, { fromExchange: false });
-          return;
+        );
+      };
+
+      if (shouldStop()) {
+        return;
+      }
+      if (!state.inFlightExchange) {
+        if (state.cachedTokenPromise) {
+          await state.cachedTokenPromise;
+          if (shouldStop()) {
+            return;
+          }
+        } else {
+          // Before exchanging, check whether another tab already stored a
+          // valid token.
+          const tokenBeforeRead = state.token;
+          const stored = await readTokenFromStorage(app);
+          if (shouldStop()) {
+            return;
+          }
+          if (stored && isValid(stored)) {
+            const storedIsNotDue =
+              getNextRefreshTimeMillis(stored) > Date.now();
+            if (
+              !state.token ||
+              !isValid(state.token) ||
+              (storedIsNotDue &&
+                state.token === tokenBeforeRead &&
+                stored.expireTimeMillis > state.token.expireTimeMillis)
+            ) {
+              updateToken(app, stored, { fromExchange: false });
+              if (storedIsNotDue || shouldStop()) {
+                return;
+              }
+            }
+          }
         }
         if (
           state.allowRequestsAfter !== undefined &&
@@ -673,10 +685,10 @@ function createTokenRefresher(appCheck: AppCheckService): Refresher {
         ) {
           return;
         }
-        result = await getToken(appCheck, true);
       }
 
-      if (state.deleted) {
+      const result = await getToken(appCheck, true);
+      if (state.deleted || !isCurrent()) {
         return;
       }
 
@@ -700,9 +712,13 @@ function createTokenRefresher(appCheck: AppCheckService): Refresher {
       // Runs only when this Refresher generation is still current, so stale
       // generations can never overwrite wasLastFailureWhenHiddenOrOffline.
       const state = getStateReference(app);
+      if (isOffline()) {
+        state.wasLastFailureWhenHiddenOrOffline = false;
+        return false;
+      }
       state.wasLastFailureWhenHiddenOrOffline = isLockoutError(error)
         ? false
-        : isPausedEnvironment();
+        : isTabHidden();
       return true;
     },
     (nextErrorWait?: number) => {

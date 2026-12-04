@@ -30,7 +30,7 @@ export class Refresher {
   // the device slept, so after wake this can be in the past or drifted.
   private dueAt: number | null = null;
   constructor(
-    private readonly operation: () => Promise<unknown>,
+    private readonly operation: (isCurrent: () => boolean) => Promise<unknown>,
     private readonly retryPolicy: (error: unknown) => boolean,
     private readonly getWaitDuration: (nextErrorWait?: number) => number,
     private readonly lowerBound: number,
@@ -137,7 +137,7 @@ export class Refresher {
       return;
     }
     try {
-      await this.operation();
+      await this.operation(() => this.isCurrentRun(runGeneration));
       this.schedule(true, runGeneration);
     } catch (error) {
       if (!this.isCurrentRun(runGeneration)) {
