@@ -262,5 +262,20 @@ describe('core/auth/initialize', () => {
         })
       ).toThrow();
     });
+
+    it('should throw if the persisted user validation timeout is invalid', () => {
+      for (const timeoutMs of [-1, NaN, Infinity, 2 ** 31]) {
+        expect(() =>
+          initializeAuth(fakeApp, {
+            persistedUserValidation: { mode: 'timeout', timeoutMs }
+          })
+        ).toThrow('auth/argument-error');
+      }
+      expect(() =>
+        initializeAuth(fakeApp, {
+          persistedUserValidation: { mode: 'timeout', timeoutMs: 2 ** 31 - 1 }
+        })
+      ).not.toThrow();
+    });
   });
 });

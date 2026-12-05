@@ -90,7 +90,9 @@ export class ProactiveRefresh {
 
   private async iteration(): Promise<void> {
     try {
-      await this.user.getIdToken(true);
+      // An expired token is refreshed anyway, so don't force it, which lets
+      // this share a refresh that is already in flight.
+      await this.user.getIdToken(!this.user.stsTokenManager.isExpired);
     } catch (e) {
       // Only retry on network errors
       if (
