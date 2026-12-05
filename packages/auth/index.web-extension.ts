@@ -16,7 +16,7 @@
  */
 
 // Core functionality shared by all clients
-export * from './src';
+export * from './index.shared';
 
 import { ClientPlatform } from './src/core/util/version';
 
