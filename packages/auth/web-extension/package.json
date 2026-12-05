@@ -4,5 +4,5 @@
   "main": "../dist/web-extension-cjs/index.js",
   "browser": "../dist/web-extension-esm/index.js",
   "module": "../dist/web-extension-esm/index.js",
-  "typings": "../dist/web-extension-esm/auth-web-extension-public.d.ts"
+  "typings": "../dist/web-extension-cjs/auth-web-extension-public.d.ts"
 }
