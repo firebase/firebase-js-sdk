@@ -4450,9 +4450,10 @@ clone@^2.1.2:
   resolved "https://registry.npmjs.org/clone/-/clone-2.1.2.tgz#1b7f4b9f591f1e8f83670401600345a02887435f"
   integrity sha512-3Pe/CF1Nn94hyhIYpjtiLhdCoEoz0DqQ+988E9gmeEdQZlojxnOb74wctFyuwWQHzqyf9X7C7MG8juUpqBJT8w==
 
-"closure-net@git+https://github.com/google/closure-net.git#6f48f578d3e80fe7a85e530a5d95b9351433d135":
+"closure-net@git+https://github.com/google/closure-net.git#e28dbc2c29b25aac605d2f3437ff7dcb13a120d0":
   version "0.0.0"
-  resolved "git+https://github.com/google/closure-net.git#6f48f578d3e80fe7a85e530a5d95b9351433d135"
+  uid e28dbc2c29b25aac605d2f3437ff7dcb13a120d0
+  resolved "git+https://github.com/google/closure-net.git#e28dbc2c29b25aac605d2f3437ff7dcb13a120d0"
 
 cmd-shim@6.0.3:
   version "6.0.3"
