@@ -561,6 +561,52 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
     );
   });
 
+  specTest(
+    'Backs off when watch updates repeatedly cannot be persisted',
+    [],
+    () => {
+      const query1 = query('collection');
+      const doc1 = doc('collection/key1', 1000, { foo: 'a' });
+      const doc2 = doc('collection/key2', 2000, { foo: 'b' });
+      return (
+        spec()
+          .ensureManualLruGC()
+          .userListens(query1)
+          .watchAcksFull(query1, 1000, doc1)
+          .expectEvents(query1, {
+            added: [doc1]
+          })
+          // Only the write fails (e.g. with a QuotaExceededError), so the
+          // read-only probe used to detect recovery succeeds right away.
+          .failDatabaseTransactions('Apply remote event')
+          .watchSends({ affects: [query1] }, doc2)
+          .watchSnapshots(1500)
+          .expectEvents(query1, { fromCache: true })
+          // The first recovery re-enables the network right away.
+          .expectActiveTargets({
+            query: query1,
+            resumeToken: 'resume-token-1000'
+          })
+          .watchAcks(query1)
+          .watchSends({ affects: [query1] }, doc2)
+          .watchSnapshots(1500)
+          // After a consecutive failure, the network stays disabled until the
+          // backoff delay elapses instead of reconnecting in a tight loop.
+          .expectActiveTargets()
+          .recoverDatabase()
+          .runTimer(TimerId.AsyncQueueRetry)
+          .expectActiveTargets({
+            query: query1,
+            resumeToken: 'resume-token-1000'
+          })
+          .watchAcksFull(query1, 2000, doc2)
+          .expectEvents(query1, {
+            added: [doc2]
+          })
+      );
+    }
+  );
+
   specTest('Handles rejections that cannot be persisted', [], () => {
     // This test verifies that the client ignores failures during the
     // 'Release target' transaction.

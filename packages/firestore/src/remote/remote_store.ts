@@ -30,7 +30,7 @@ import { documentKeySet } from '../model/collections';
 import { MutationResult } from '../model/mutation';
 import { MutationBatch, MutationBatchResult } from '../model/mutation_batch';
 import { debugAssert, debugCast } from '../util/assert';
-import { AsyncQueue } from '../util/async_queue';
+import { AsyncQueue, TimerId } from '../util/async_queue';
 import { ByteString } from '../util/byte_string';
 import { FirestoreError } from '../util/error';
 import { logDebug } from '../util/log';
@@ -38,6 +38,7 @@ import { primitiveComparator } from '../util/misc';
 import { SortedMap } from '../util/sorted_map';
 import { BATCHID_UNKNOWN } from '../util/types';
 
+import { ExponentialBackoff } from './backoff';
 import { ConnectivityMonitor, NetworkStatus } from './connectivity_monitor';
 import {
   Datastore,
@@ -159,6 +160,20 @@ class RemoteStoreImpl implements RemoteStore {
   offlineCauses = new Set<OfflineCause>();
 
   /**
+   * Backoff used to delay re-enabling the network after IndexedDB recovers
+   * from repeated failures to persist watch updates. Without it, a write that
+   * keeps failing (e.g. with a QuotaExceededError) while reads still succeed
+   * reconnects the watch stream in a tight loop.
+   */
+  indexedDbRecoveryBackoff: ExponentialBackoff;
+
+  /**
+   * Whether the network was re-enabled after an IndexedDB failure and no
+   * watch snapshot has been persisted since.
+   */
+  recoveredFromIndexedDbFailure = false;
+
+  /**
    * Event handlers that get called when the network is disabled or enabled.
    *
    * PORTING NOTE: These functions are used on the Web client to create the
@@ -199,6 +214,11 @@ class RemoteStoreImpl implements RemoteStore {
     this.onlineStateTracker = new OnlineStateTracker(
       asyncQueue,
       onlineStateHandler
+    );
+
+    this.indexedDbRecoveryBackoff = new ExponentialBackoff(
+      asyncQueue,
+      TimerId.AsyncQueueRetry
     );
   }
 }
@@ -267,6 +287,7 @@ export async function remoteStoreShutdown(
   const remoteStoreImpl = debugCast(remoteStore, RemoteStoreImpl);
   logDebug(LOG_TAG, 'RemoteStore shutting down.');
   remoteStoreImpl.offlineCauses.add(OfflineCause.Shutdown);
+  remoteStoreImpl.indexedDbRecoveryBackoff.cancel();
   await disableNetworkInternal(remoteStoreImpl);
   remoteStoreImpl.connectivityMonitor.shutdown();
 
@@ -652,6 +673,8 @@ async function onWatchStreamChange(
         // We have received a target change with a global snapshot if the snapshot
         // version is not equal to SnapshotVersion.min().
         await raiseWatchSnapshot(remoteStoreImpl, snapshotVersion);
+        remoteStoreImpl.recoveredFromIndexedDbFailure = false;
+        remoteStoreImpl.indexedDbRecoveryBackoff.reset();
       }
     } catch (e) {
       logDebug(LOG_TAG, 'Failed to raise snapshot:', e);
@@ -685,6 +708,7 @@ async function disableNetworkUntilRecovery(
     await disableNetworkInternal(remoteStoreImpl);
     remoteStoreImpl.onlineStateTracker.set(OnlineState.Offline);
 
+    const isGenericProbe = !op;
     if (!op) {
       // Use a simple read operation to determine if IndexedDB recovered.
       // Ideally, we would expose a health check directly on SimpleDb, but
@@ -693,12 +717,29 @@ async function disableNetworkUntilRecovery(
         localStoreGetLastRemoteSnapshotVersion(remoteStoreImpl.localStore);
     }
 
+    const recover = async (): Promise<void> => {
+      remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
+      await enableNetworkInternal(remoteStoreImpl);
+    };
+
     // Probe IndexedDB periodically and re-enable network
     remoteStoreImpl.asyncQueue.enqueueRetryable(async () => {
       logDebug(LOG_TAG, 'Retrying IndexedDB access');
       await op!();
-      remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
-      await enableNetworkInternal(remoteStoreImpl);
+      if (!isGenericProbe) {
+        await recover();
+        return;
+      }
+      // The read-only probe can succeed even though writes keep failing (e.g.
+      // with a QuotaExceededError). Re-enable the network right away the first
+      // time, but if the previous recovery did not result in a persisted
+      // snapshot, back off to avoid reconnecting in a tight loop.
+      const backoff = remoteStoreImpl.indexedDbRecoveryBackoff;
+      backoff.backoffAndRun(recover);
+      if (!remoteStoreImpl.recoveredFromIndexedDbFailure) {
+        remoteStoreImpl.recoveredFromIndexedDbFailure = true;
+        backoff.skipBackoff();
+      }
     });
   } else {
     throw e;
