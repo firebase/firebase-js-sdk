@@ -438,6 +438,34 @@ describe('ChromeAdapter', () => {
         'request-not-supported'
       );
     });
+    it('returns request-not-supported if any part has an unsupported mime type', async () => {
+      const adapter = new ChromeAdapterImpl(
+        {
+          availability: async () => Availability.AVAILABLE
+        } as LanguageModel,
+        InferenceMode.PREFER_ON_DEVICE
+      );
+      expect(
+        await adapter.getOnDeviceStatus({
+          contents: [
+            { role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+            {
+              role: 'user',
+              parts: [
+                {
+                  type: 'inlineData',
+                  inlineData: { mimeType: 'image/png', data: '' }
+                },
+                {
+                  type: 'inlineData',
+                  inlineData: { mimeType: 'application/pdf', data: '' }
+                }
+              ]
+            }
+          ]
+        })
+      ).toBe('request-not-supported');
+    });
     it('returns unavailable if availability is UNAVAILABLE', async () => {
       const adapter = new ChromeAdapterImpl(
         {

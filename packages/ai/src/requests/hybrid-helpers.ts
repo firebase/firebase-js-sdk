@@ -16,6 +16,7 @@
  */
 
 import { AIError } from '../errors';
+import { logger } from '../logger';
 import {
   GenerateContentRequest,
   InferenceMode,
@@ -124,8 +125,24 @@ export async function callCloudOrDevice<Response>(
         }
       }
     }
-    case InferenceMode.PREFER_ON_DEVICE:
-      return (await isOnDeviceAvailable()) ? onDevice() : inCloud();
+    case InferenceMode.PREFER_ON_DEVICE: {
+      const status = chromeAdapter
+        ? await chromeAdapter.getOnDeviceStatus(request)
+        : 'unavailable';
+      if (status === 'available') {
+        return onDevice();
+      }
+      if (status === 'request-not-supported') {
+        logger.warn(
+          'Sending this request to the cloud in PREFER_ON_DEVICE mode, ' +
+            "because the on-device model doesn't support some of its " +
+            'content, such as an unsupported inlineData MIME type or a ' +
+            'function response. Use ONLY_ON_DEVICE mode to keep requests ' +
+            'on the device.'
+        );
+      }
+      return inCloud();
+    }
     case InferenceMode.PREFER_IN_CLOUD:
       try {
         return await inCloud();
