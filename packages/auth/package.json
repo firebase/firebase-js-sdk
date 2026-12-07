@@ -41,7 +41,7 @@
       "default": "./dist/cordova/index.js"
     },
     "./web-extension": {
-      "types:": "./dist/web-extension-esm/auth-web-extension-public.d.ts",
+      "types": "./dist/web-extension-cjs/auth-web-extension-public.d.ts",
       "import": "./dist/web-extension-esm/index.js",
       "require": "./dist/web-extension-cjs/index.js",
       "default": "./dist/web-extension-esm/index.js"
@@ -66,7 +66,7 @@
         "import": "./dist/esm/internal.js"
       },
       "web-extension": {
-        "types:": "./dist/web-extension-cjs/internal/index.d.ts",
+        "types": "./dist/web-extension-cjs/internal/index.d.ts",
         "import": "./dist/web-extension-esm/internal.js",
         "require": "./dist/web-extension-cjs/internal.js",
         "default": "./dist/web-extension-esm/internal.js"

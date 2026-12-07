@@ -35,6 +35,31 @@ const TOP_LEVEL_FIELDS = [
   'main-esm'
 ];
 
+/**
+ * Valid condition keys inside `package.json` `exports` objects.
+ * Prevents typos (such as `"types:"`) that Node and TypeScript silently ignore.
+ */
+const VALID_EXPORT_CONDITIONS = new Set([
+  // Standard Node.js / TypeScript / bundler conditions
+  'types',
+  'node',
+  'node-addons',
+  'import',
+  'require',
+  'module',
+  'browser',
+  'development',
+  'production',
+  'default',
+  // Platform and Firebase-specific conditions used in this repo
+  'react-native',
+  'cordova',
+  'web-extension',
+  'webworker',
+  'lite',
+  'standalone'
+]);
+
 interface Result {
   packageName: string;
   found: boolean;
@@ -42,6 +67,7 @@ interface Result {
   fieldPath: string;
 }
 const results: Result[] = [];
+const invalidExportConditions: string[] = [];
 
 /**
  * Get paths to packages. Only check the ones we actually
@@ -66,8 +92,16 @@ function checkExports(
   exports: Record<string, any>
 ) {
   for (const key in exports) {
-    if (typeof exports[key] === 'string') {
-      const filePath = resolve(pkgRoot, exports[key]);
+    const isTopLevelSubpath = path === '' && key.startsWith('.');
+    if (!isTopLevelSubpath && !VALID_EXPORT_CONDITIONS.has(key)) {
+      invalidExportConditions.push(
+        `${pkgName}: Invalid exports condition key "${key}" at "exports${path}[${key}]".`
+      );
+    }
+
+    const value = exports[key];
+    if (typeof value === 'string') {
+      const filePath = resolve(pkgRoot, value);
       const result = {
         packageName: pkgName,
         found: false,
@@ -78,12 +112,12 @@ function checkExports(
         result.found = true;
       }
       results.push(result);
-    } else {
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
       checkExports(
         pkgName,
         pkgRoot,
         path ? `${path}[${key}]` : `[${key}]`,
-        exports[key]
+        value
       );
     }
   }
@@ -154,7 +188,7 @@ async function main() {
       /**
        * Check all levels of exports field.
        */
-      if (pkg.exports) {
+      if (pkg.exports && typeof pkg.exports === 'object') {
         checkExports(pkg.name, pkgRoot, '', pkg.exports);
       }
       /**
@@ -166,11 +200,11 @@ async function main() {
     }
   }
 
-  let missingPaths: boolean = false;
+  let hasErrors: boolean = false;
 
   for (const result of results) {
     if (!result.found) {
-      missingPaths = true;
+      hasErrors = true;
       console.log(
         `${result.packageName}: Field "${result.fieldPath}" ` +
           `points to ${result.filePath} which is not found.`
@@ -178,10 +212,15 @@ async function main() {
     }
   }
 
+  for (const error of invalidExportConditions) {
+    hasErrors = true;
+    console.log(error);
+  }
+
   /**
-   * Fail CI if any missing paths found.
+   * Fail CI if any missing paths or invalid export conditions found.
    */
-  if (missingPaths) {
+  if (hasErrors) {
     process.exit(1);
   }
 }
