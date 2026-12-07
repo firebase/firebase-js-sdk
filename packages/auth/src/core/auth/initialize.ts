@@ -67,15 +67,23 @@ export function initializeAuth(app: FirebaseApp, deps?: Dependencies): Auth {
   }
 
   const validation = deps?.persistedUserValidation;
-  if (validation?.mode === 'timeout') {
-    const { timeoutMs } = validation;
+  if (validation) {
+    const { mode } = validation;
     _assert(
-      Number.isFinite(timeoutMs) &&
-        timeoutMs >= 0 &&
-        timeoutMs <= MAX_TIMEOUT_MS,
+      mode === 'blocking' || mode === 'timeout' || mode === 'background',
       AuthErrorCode.ARGUMENT_ERROR,
       { appName: app.name }
     );
+    if (mode === 'timeout') {
+      const { timeoutMs } = validation;
+      _assert(
+        Number.isFinite(timeoutMs) &&
+          timeoutMs >= 0 &&
+          timeoutMs <= MAX_TIMEOUT_MS,
+        AuthErrorCode.ARGUMENT_ERROR,
+        { appName: app.name }
+      );
+    }
   }
 
   const auth = provider.initialize({ options: deps }) as AuthImpl;
