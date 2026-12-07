@@ -39,11 +39,19 @@ export interface AppCheckState {
 export interface ReCAPTCHAState {
   initialized: Deferred<GreCAPTCHA>;
   widgetId?: string;
-  // True if the most recent recaptcha check succeeded.
-  succeeded?: boolean;
+  // Number of success callbacks seen so far, to ensure an execution actually
+  // invoked `callback` rather than returning an error token silently.
+  successCount?: number;
   // Number of error callbacks seen so far, to detect a failure during an
-  // execution even if a later success callback overwrote `succeeded`.
+  // execution even if a concurrent success callback also fires.
   errorCount?: number;
+  // Whether script loading or widget setup failed so getToken() can retry.
+  initFailed?: boolean;
+  // Whether a warning has already been logged for the current streak of
+  // rejected reCAPTCHA tokens (cleared on the next successful execution).
+  hasWarnedOnRejectedToken?: boolean;
+  siteKey?: string;
+  isEnterprise?: boolean;
 }
 
 export interface DebugState {

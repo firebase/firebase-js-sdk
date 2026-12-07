@@ -36,7 +36,6 @@ import {
   initializeV3 as initializeRecaptchaV3,
   initializeEnterprise as initializeRecaptchaEnterprise
 } from './recaptcha';
-import { getStateReference } from './state';
 import { AppCheckProvider, AppCheckTokenInternal, ThrottleData } from './types';
 import { getDurationString, throwIfGivenUp } from './util';
 
@@ -72,25 +71,7 @@ export class ReCaptchaV3Provider implements AppCheckProvider {
 
     // Top-level `getToken()` has already checked that App Check is initialized
     // and therefore this._app and this._heartbeatServiceProvider are available.
-    const errorCountBefore = getStateReference(this._app!).reCAPTCHAState
-      ?.errorCount;
-    const attestedClaimsToken = await getReCAPTCHAToken(
-      this._app!,
-      signal
-    ).catch(_e => {
-      // reCaptcha.execute() throws null which is not very descriptive.
-      throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-    });
-    // Check if a failure state was set by the recaptcha "error-callback".
-    // `succeeded` alone is not enough: the widget's callbacks are shared by
-    // every execution, so a later success callback can overwrite a failure.
-    const reCAPTCHAState = getStateReference(this._app!).reCAPTCHAState;
-    if (
-      !reCAPTCHAState?.succeeded ||
-      reCAPTCHAState.errorCount !== errorCountBefore
-    ) {
-      throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-    }
+    const attestedClaimsToken = await getReCAPTCHAToken(this._app!, signal);
     throwIfGivenUp(signal);
     let result;
     try {
@@ -187,25 +168,7 @@ export class ReCaptchaEnterpriseProvider implements AppCheckProvider {
     throwIfThrottled(this._throttleData);
     // Top-level `getToken()` has already checked that App Check is initialized
     // and therefore this._app and this._heartbeatServiceProvider are available.
-    const errorCountBefore = getStateReference(this._app!).reCAPTCHAState
-      ?.errorCount;
-    const attestedClaimsToken = await getReCAPTCHAToken(
-      this._app!,
-      signal
-    ).catch(_e => {
-      // reCaptcha.execute() throws null which is not very descriptive.
-      throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-    });
-    // Check if a failure state was set by the recaptcha "error-callback".
-    // `succeeded` alone is not enough: the widget's callbacks are shared by
-    // every execution, so a later success callback can overwrite a failure.
-    const reCAPTCHAState = getStateReference(this._app!).reCAPTCHAState;
-    if (
-      !reCAPTCHAState?.succeeded ||
-      reCAPTCHAState.errorCount !== errorCountBefore
-    ) {
-      throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-    }
+    const attestedClaimsToken = await getReCAPTCHAToken(this._app!, signal);
     throwIfGivenUp(signal);
     let result;
     try {

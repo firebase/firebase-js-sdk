@@ -19,12 +19,7 @@ import { getFakeGreCAPTCHA, getFullApp } from '../test/util';
 import { Deferred, FirebaseError } from '@firebase/util';
 import { AppCheckError } from './errors';
 import { AppCheckTokenInternal } from './types';
-import {
-  clearState,
-  DEFAULT_STATE,
-  getStateReference,
-  setInitialState
-} from './state';
+import { clearState, DEFAULT_STATE, setInitialState } from './state';
 import { deleteApp, FirebaseApp } from '@firebase/app';
 
 import * as client from './client';
@@ -51,7 +46,7 @@ describe('ReCaptchaV3Provider', () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: 0 });
     app = getFullApp();
-    setInitialState(app, DEFAULT_STATE);
+    setInitialState(app, { ...DEFAULT_STATE });
     self.grecaptcha = getFakeGreCAPTCHA() as any;
     vi.spyOn(recaptcha, 'getToken').mockResolvedValue('fake-recaptcha-token');
   });
@@ -72,7 +67,6 @@ describe('ReCaptchaV3Provider', () => {
         expireTimeMillis: 10
       });
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const token = await provider.getToken();
     expect(
       (exchangeTokenStub.mock.calls[0][0] as any).body['recaptcha_v3_token']
@@ -93,7 +87,6 @@ describe('ReCaptchaV3Provider', () => {
         expireTimeMillis: 10
       });
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const token = await provider.getToken(true);
     expect(
       (exchangeTokenStub.mock.calls[0][0] as any).body['recaptcha_v3_token']
@@ -112,7 +105,6 @@ describe('ReCaptchaV3Provider', () => {
       })
     );
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     await expect(provider.getToken()).rejects.toThrow('1d');
     // Wait 10s and try again to see if wait time string decreases.
     vi.advanceTimersByTime(10000);
@@ -129,7 +121,6 @@ describe('ReCaptchaV3Provider', () => {
         })
       );
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     await expect(provider.getToken()).rejects.toThrow('503');
     expect(exchangeTokenStub).toHaveBeenCalled();
     exchangeTokenStub.mockClear();
@@ -172,7 +163,6 @@ describe('ReCaptchaV3Provider', () => {
       .spyOn(client, 'exchangeToken')
       .mockResolvedValue(fakeToken);
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const { signal } = new AbortController();
 
     await provider.getToken(false, signal);
@@ -190,7 +180,6 @@ describe('ReCaptchaV3Provider', () => {
       .spyOn(window, 'fetch')
       .mockRejectedValue(new Error('unexpected request'));
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const controller = new AbortController();
 
     const result = provider.getToken(false, controller.signal);
@@ -211,7 +200,6 @@ describe('ReCaptchaV3Provider', () => {
       .spyOn(client, 'exchangeToken')
       .mockReturnValue(exchange.promise);
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const controller = new AbortController();
 
     const result = provider.getToken(false, controller.signal);
@@ -241,7 +229,6 @@ describe('ReCaptchaV3Provider', () => {
         })
       );
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const controller = new AbortController();
 
     const givenUp = provider.getToken(false, controller.signal);
@@ -264,7 +251,7 @@ describe('ReCaptchaEnterpriseProvider', () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: 0 });
     app = getFullApp();
-    setInitialState(app, DEFAULT_STATE);
+    setInitialState(app, { ...DEFAULT_STATE });
     self.grecaptcha = getFakeGreCAPTCHA() as any;
     vi.spyOn(recaptcha, 'getToken').mockResolvedValue('fake-recaptcha-token');
   });
@@ -285,7 +272,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
         expireTimeMillis: 10
       });
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const token = await provider.getToken();
     expect(
       (exchangeTokenStub.mock.calls[0][0] as any).body[
@@ -308,7 +294,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
         expireTimeMillis: 10
       });
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const token = await provider.getToken(true);
     expect(
       (exchangeTokenStub.mock.calls[0][0] as any).body['limited_use']
@@ -329,7 +314,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
       })
     );
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     await expect(provider.getToken()).rejects.toThrow('1d');
     // Wait 10s and try again to see if wait time string decreases.
     vi.advanceTimersByTime(10000);
@@ -346,7 +330,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
         })
       );
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     await expect(provider.getToken()).rejects.toThrow('503');
     expect(exchangeTokenStub).toHaveBeenCalled();
     exchangeTokenStub.mockClear();
@@ -389,7 +372,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
       .spyOn(client, 'exchangeToken')
       .mockResolvedValue(fakeToken);
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const { signal } = new AbortController();
 
     await provider.getToken(false, signal);
@@ -407,7 +389,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
       .spyOn(window, 'fetch')
       .mockRejectedValue(new Error('unexpected request'));
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const controller = new AbortController();
 
     const result = provider.getToken(false, controller.signal);
@@ -428,7 +409,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
       .spyOn(client, 'exchangeToken')
       .mockReturnValue(exchange.promise);
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const controller = new AbortController();
 
     const result = provider.getToken(false, controller.signal);
@@ -458,7 +438,6 @@ describe('ReCaptchaEnterpriseProvider', () => {
         })
       );
     provider.initialize(app);
-    getStateReference(app).reCAPTCHAState!.succeeded = true;
     const controller = new AbortController();
 
     const givenUp = provider.getToken(false, controller.signal);
