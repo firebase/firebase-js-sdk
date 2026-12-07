@@ -123,7 +123,7 @@ export function CrashlyticsRoutes({
 
   return React.createElement(CrashlyticsErrorBoundary, {
     onError,
-    key: location.pathname,
+    pathname: location.pathname,
     children: React.createElement(RoutesRR, props, children)
   });
 }

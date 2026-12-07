@@ -17,21 +17,31 @@
 
 import { Component, ReactNode, ErrorInfo } from 'react';
 
+interface CrashlyticsErrorBoundaryProps {
+  children: ReactNode;
+  onError: (error: Error) => void;
+  pathname: string;
+}
+
+interface CrashlyticsErrorBoundaryState {
+  error: Error | null;
+}
+
 /**
  * Error boundary component that captures errors thrown by its children and reports them to Crashlytics.
  *
  * @internal
  */
 export class CrashlyticsErrorBoundary extends Component<
-  { children: ReactNode; onError: (error: Error) => void },
-  { error: Error | null }
+  CrashlyticsErrorBoundaryProps,
+  CrashlyticsErrorBoundaryState
 > {
-  constructor(props: { children: ReactNode; onError: (error: Error) => void }) {
+  constructor(props: CrashlyticsErrorBoundaryProps) {
     super(props);
     this.state = { error: null };
   }
 
-  static getDerivedStateFromError(error: Error): { error: Error } {
+  static getDerivedStateFromError(error: Error): CrashlyticsErrorBoundaryState {
     return { error };
   }
 
@@ -39,6 +49,12 @@ export class CrashlyticsErrorBoundary extends Component<
     this.props.onError(error);
     // Re-throw the error to allow other boundaries to catch it.
     throw error;
+  }
+
+  componentDidUpdate(prevProps: CrashlyticsErrorBoundaryProps): void {
+    if (this.state.error && prevProps.pathname !== this.props.pathname) {
+      this.setState({ error: null });
+    }
   }
 
   render(): ReactNode {
