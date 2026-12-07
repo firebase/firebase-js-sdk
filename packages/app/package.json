@@ -1,6 +1,6 @@
 {
   "name": "@firebase/app",
-  "version": "0.16.4",
+  "version": "0.16.7",
   "description": "The primary entrypoint to the Firebase JS SDK",
   "author": "Firebase <firebase-support@google.com> (https://firebase.google.com/)",
   "main": "dist/index.cjs.js",
@@ -29,6 +29,7 @@
     "test": "run-p --npm-path npm lint test:all",
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "vitest run --project=browser",
     "test:node": "vitest run --project=node",
     "trusted-type-check": "tsec -p tsconfig.json --noEmit",

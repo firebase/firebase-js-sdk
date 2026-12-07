@@ -54,7 +54,7 @@ body:
   - type: dropdown
     id: firebase-sdk-products
     attributes:
-      label: Firebase SDK Product(s)
+      label: 'Firebase SDK Product:'
       description: Select the Firebase product(s) relevant to your issue. You can select multiple options in the dropdown.
       multiple: true
       options:

@@ -28,6 +28,7 @@
     "test": "run-p --npm-path npm type-check lint test:all",
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "vitest run",
     "test:browser:debug": "vitest --browser.headless=false",
     "trusted-type-check": "tsec -p tsconfig.json --noEmit",
@@ -50,13 +51,13 @@
     "url": "https://github.com/firebase/firebase-js-sdk/issues"
   },
   "devDependencies": {
-    "@firebase/app": "0.16.4",
+    "@firebase/app": "0.16.7",
     "rollup": "4.62.2",
     "@rollup/plugin-commonjs": "21.1.0",
     "@rollup/plugin-json": "6.1.0",
     "@rollup/plugin-node-resolve": "16.0.0",
+    "@rollup/plugin-terser": "1.0.2",
     "rollup-plugin-typescript2": "0.37.0",
-    "rollup-plugin-uglify": "6.0.4",
     "typescript": "5.5.4"
   },
   "peerDependencies": {

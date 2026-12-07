@@ -30,7 +30,7 @@
     "@firebase/app-compat": "0.x"
   },
   "devDependencies": {
-    "@firebase/app-compat": "0.5.20",
+    "@firebase/app-compat": "0.5.23",
     "rollup": "4.62.2",
     "@rollup/plugin-json": "6.1.0",
     "rollup-plugin-typescript2": "0.37.0",
@@ -54,6 +54,7 @@
     "test": "run-p --npm-path npm lint test:all",
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "vitest run --project=browser",
     "test:browser:debug": "vitest --project=browser --browser.headless=false",
     "test:node": "vitest run --project=node",

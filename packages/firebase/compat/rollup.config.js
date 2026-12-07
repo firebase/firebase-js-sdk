@@ -22,23 +22,27 @@ import commonjs from '@rollup/plugin-commonjs';
 import sourcemaps from 'rollup-plugin-sourcemaps';
 import rollupTypescriptPlugin from 'rollup-plugin-typescript2';
 import typescript from 'typescript';
-import { uglify } from 'rollup-plugin-uglify';
 import terser from '@rollup/plugin-terser';
 import json from '@rollup/plugin-json';
 import pkg from '../package.json' with { type: 'json' };
 import compatPkg from './package.json' with { type: 'json' };
 import appPkg from './app/package.json' with { type: 'json' };
 import { emitModulePackageFile } from '../../../scripts/build/rollup_emit_module_package_file.js';
+import { transpileJs } from '../../../scripts/build/rollup_transpile_js.js';
 
 const __dirname = import.meta.dirname;
 
 const external = Object.keys(pkg.dependencies || {});
-const uglifyOptions = {
+const terserOptions = {
   mangle: {
     // Hack for a bug in Closure regarding switch block scope
     reserved: ['__PRIVATE_lastReasonableEscapeIndex']
   },
-  webkit: true // Necessary to avoid https://bugs.webkit.org/show_bug.cgi?id=223533
+  safari10: true,
+  format: {
+    comments: false,
+    webkit: true // Necessary to avoid https://bugs.webkit.org/show_bug.cgi?id=223533
+  }
 };
 
 /**
@@ -95,6 +99,13 @@ const typescriptPluginCDN = rollupTypescriptPlugin({
 });
 
 /**
+ * Transpiles the JavaScript modules in the CDN bundles, mostly third-party
+ * dependencies, to the tsconfig target, so the bundles don't contain newer
+ * syntax than that target.
+ */
+const transpileJsPlugin = transpileJs();
+
+/**
  * Individual Component Builds
  */
 const appBuilds = [
@@ -148,7 +159,12 @@ const appBuilds = [
       format: 'umd',
       name: GLOBAL_NAME
     },
-    plugins: [...plugins, typescriptPluginCDN, uglify(uglifyOptions)]
+    plugins: [
+      ...plugins,
+      typescriptPluginCDN,
+      transpileJsPlugin,
+      terser(terserOptions)
+    ]
   }
 ];
 
@@ -216,7 +232,12 @@ const componentBuilds = compatPkg.components
       {
         input: `${__dirname}/${component}/index.ts`,
         output: createUmdOutputConfig(`firebase-${component}-compat.js`),
-        plugins: [...plugins, typescriptPluginCDN, uglify(uglifyOptions)],
+        plugins: [
+          ...plugins,
+          typescriptPluginCDN,
+          transpileJsPlugin,
+          terser(terserOptions)
+        ],
         external: ['@firebase/app-compat', '@firebase/app']
       }
     ];
@@ -250,7 +271,12 @@ const completeBuilds = [
       sourcemap: true,
       name: GLOBAL_NAME
     },
-    plugins: [...plugins, typescriptPluginCDN, uglify(uglifyOptions)]
+    plugins: [
+      ...plugins,
+      typescriptPluginCDN,
+      transpileJsPlugin,
+      terser(terserOptions)
+    ]
   },
   /**
    * App Node.js Builds
@@ -304,6 +330,7 @@ const completeBuilds = [
       }),
       json({ preferConst: true }),
       commonjs(),
+      transpileJsPlugin,
       terser()
     ]
   }

@@ -1,6 +1,6 @@
 {
   "name": "@firebase/app-compat",
-  "version": "0.5.20",
+  "version": "0.5.23",
   "description": "The primary entrypoint to the Firebase JS SDK",
   "author": "Firebase <firebase-support@google.com> (https://firebase.google.com/)",
   "main": "dist/index.cjs.js",
@@ -27,6 +27,7 @@
     "dev": "rollup -c -w",
     "test": "run-p --npm-path npm lint test:all",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",
     "test:browser": "vitest run --project=browser",
     "test:browser:debug": "vitest --project=browser --browser.headless=false",
@@ -37,7 +38,7 @@
   },
   "license": "Apache-2.0",
   "dependencies": {
-    "@firebase/app": "0.16.4",
+    "@firebase/app": "0.16.7",
     "@firebase/util": "1.15.3",
     "@firebase/logger": "0.5.2",
     "@firebase/component": "0.7.5",
