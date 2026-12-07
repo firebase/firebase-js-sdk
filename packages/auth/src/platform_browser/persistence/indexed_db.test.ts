@@ -1991,5 +1991,50 @@ describe('platform_browser/persistence/indexed_db', () => {
         await blocker.stop();
       }
     }, 20000);
+
+    it('returns cached null on DB_TIMEOUT after _poll observes deletion so queued cross-tab sign-out does not wedge', async () => {
+      const page = createAuth();
+      await page._initializeWithPersistence(defaultHierarchy);
+      const userA = testUser(page, 'uid-signout-timeout', 'a@b.c', true);
+      await page._updateCurrentUser(userA);
+
+      // Simulate an external tab deleting the record and _poll() advancing localCache[userKey] to null.
+      const rawDb = await _openDatabase();
+      try {
+        await _deleteObject(rawDb, userKey);
+      } finally {
+        rawDb.close();
+      }
+
+      // Gate auth's queue so _onStorageEvent() runs its _get(userKey) after DB starts timing out.
+      let releaseQueue!: () => void;
+      const queuedTask = (page as any).queue(
+        () =>
+          new Promise<void>(resolve => {
+            releaseQueue = resolve;
+          })
+      );
+
+      await (persistence as any)._poll();
+      expect((persistence as any).localCache[userKey]).toBeNull();
+
+      const withRetriesSpy = vi
+        .spyOn(persistence as any, '_withRetries')
+        .mockRejectedValue(new Error('DB_TIMEOUT'));
+      try {
+        // Cold keys absent from localCache must still reject on DB_TIMEOUT.
+        await expect(
+          persistence._get('firebase:authUser:api-key:never-cached')
+        ).rejects.toThrow('DB_TIMEOUT');
+
+        // Releasing the queue lets the already-scheduled _onStorageEvent() read cached null.
+        releaseQueue();
+        await queuedTask;
+        await (page as any).queue(async () => {});
+        expect(page.currentUser).toBeNull();
+      } finally {
+        withRetriesSpy.mockRestore();
+      }
+    });
   });
 });

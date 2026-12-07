@@ -45,14 +45,13 @@ export class PersistenceUserManager {
   private readonly fullUserKey: string;
   private readonly fullPersistenceKey: string;
   private readonly boundEventHandler: () => void;
-  private hasInitialUser: boolean;
-  private initialUser: UserInternal | null | undefined;
+  private initialUser: UserInternal | null;
 
   private constructor(
     public persistence: PersistenceInternal,
     private readonly auth: AuthInternal,
     private readonly userKey: string,
-    initialUser?: { hasValue: boolean; user: UserInternal | null }
+    initialUser: UserInternal | null = null
   ) {
     const { config, name } = this.auth;
     this.fullUserKey = _persistenceKeyName(this.userKey, config.apiKey, name);
@@ -61,8 +60,7 @@ export class PersistenceUserManager {
       config.apiKey,
       name
     );
-    this.hasInitialUser = initialUser?.hasValue ?? false;
-    this.initialUser = initialUser?.user;
+    this.initialUser = initialUser;
     this.boundEventHandler = () => {
       Promise.resolve(auth._onStorageEvent()).catch(() => {
         // Best effort; prevent unhandled rejections from background storage sync.
@@ -76,17 +74,13 @@ export class PersistenceUserManager {
   }
 
   private clearInitialUser(): void {
-    this.hasInitialUser = false;
-    this.initialUser = undefined;
+    this.initialUser = null;
   }
 
-  _consumeInitialUser(): { hasValue: boolean; user: UserInternal | null } {
-    if (!this.hasInitialUser) {
-      return { hasValue: false, user: null };
-    }
-    const user = this.initialUser ?? null;
+  _consumeInitialUser(): UserInternal | null {
+    const user = this.initialUser;
     this.clearInitialUser();
-    return { hasValue: true, user };
+    return user;
   }
 
   setCurrentUser(user: UserInternal): Promise<void> {
@@ -114,24 +108,10 @@ export class PersistenceUserManager {
       return { persisted: true };
     }
     const existingValue = result.existingValue ?? null;
-    if (!existingValue) {
+    // Only IndexedDB implements _setIf, and the SDK only stores user objects
+    // under this key there, so treat anything else as no stored user.
+    if (!existingValue || typeof existingValue !== 'object') {
       return { persisted: false, storedUser: null };
-    }
-    if (typeof existingValue === 'string') {
-      const response = await getAccountInfo(this.auth, {
-        idToken: existingValue
-      }).catch(() => undefined);
-      if (!response) {
-        return { persisted: false, storedUser: null };
-      }
-      return {
-        persisted: false,
-        storedUser: await UserImpl._fromGetAccountInfoResponse(
-          this.auth,
-          response,
-          existingValue
-        )
-      };
     }
     try {
       return {
@@ -224,7 +204,6 @@ export class PersistenceUserManager {
     let foundUser: UserInternal | null = null;
     let foundPersistence: PersistenceInternal | null = null;
     const unreadablePersistences = new Set<PersistenceInternal>();
-    const emptyPersistences = new Set<PersistenceInternal>();
     for (const persistence of persistenceHierarchy) {
       let blob: PersistedBlob | string | null = null;
       try {
@@ -234,7 +213,6 @@ export class PersistenceUserManager {
         continue;
       }
       if (!blob) {
-        emptyPersistences.add(persistence);
         continue;
       }
       try {
@@ -302,13 +280,13 @@ export class PersistenceUserManager {
       selectedPersistence = foundPersistence;
     }
 
-    const getInitialUser = ():
-      { hasValue: boolean; user: UserInternal | null } | undefined =>
-      foundPersistence && foundUser
-        ? { hasValue: true, user: foundUser }
-        : emptyPersistences.has(selectedPersistence)
-          ? { hasValue: true, user: null }
-          : undefined;
+    // Only reuse the pre-probe user when the selected persistence timed out its
+    // availability probe (avoiding a redundant read that stalls for 2.5s behind
+    // another tab's lock). When unblocked or signed out, let AuthImpl re-read
+    // after listener registration so concurrent sign-ins/sign-outs aren't missed.
+    const initialUser = timedOutPersistences.has(selectedPersistence)
+      ? foundUser
+      : null;
 
     // If we find the user in a persistence that does support migration, use
     // that migration path (of only persistences that support migration)
@@ -327,7 +305,7 @@ export class PersistenceUserManager {
         selectedPersistence,
         auth,
         userKey,
-        getInitialUser()
+        initialUser
       );
     }
 
@@ -364,7 +342,7 @@ export class PersistenceUserManager {
       selectedPersistence,
       auth,
       userKey,
-      getInitialUser()
+      initialUser
     );
   }
 }

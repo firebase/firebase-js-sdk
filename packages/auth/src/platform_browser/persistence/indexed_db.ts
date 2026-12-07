@@ -731,9 +731,9 @@ class IndexedDBLocalPersistence implements InternalPersistence {
       if (
         e instanceof Error &&
         e.message === DB_TIMEOUT_ERROR &&
-        this.localCache[key] != null
+        Object.prototype.hasOwnProperty.call(this.localCache, key)
       ) {
-        return this.localCache[key] as T;
+        return this.localCache[key] as T | null;
       }
       throw e;
     }

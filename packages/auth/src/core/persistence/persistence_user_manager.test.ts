@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+import { FetchProvider } from '../util/fetch_provider';
 import { testAuth, testUser, TestAuth } from '../../../test/helpers/mock_auth';
 import { UserImpl } from '../user/user_impl';
 import { _getInstance } from '../util/instantiator';
@@ -652,22 +653,30 @@ describe('core/persistence/persistence_user_manager', () => {
       });
     });
 
-    it('#_consumeInitialUser returns user read during create() once without re-reading storage', async () => {
-      const { persistence, stub } = makePersistence(PersistenceType.LOCAL);
+    it('#_consumeInitialUser returns user once when availability probe timed out, and null otherwise', async () => {
+      const timedOut = makePersistence(PersistenceType.LOCAL);
       const user = testUser(auth, 'initial-uid');
-      stub._isAvailable.mockResolvedValue(true);
-      stub._get.mockResolvedValue(user.toJSON());
+      timedOut.stub._isAvailable.mockResolvedValue(false);
+      timedOut.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      timedOut.stub._get.mockResolvedValue(user.toJSON());
 
-      const created = await PersistenceUserManager.create(auth, [persistence]);
-      expect(stub._get).toHaveBeenCalledTimes(1);
+      const createdTimedOut = await PersistenceUserManager.create(auth, [
+        timedOut.persistence
+      ]);
+      expect(timedOut.stub._get).toHaveBeenCalledTimes(1);
+      expect(createdTimedOut._consumeInitialUser()?.uid).toBe('initial-uid');
+      expect(timedOut.stub._get).toHaveBeenCalledTimes(1);
+      expect(createdTimedOut._consumeInitialUser()).toBeNull();
 
-      const first = created._consumeInitialUser();
-      expect(first.hasValue).toBe(true);
-      expect(first.user?.uid).toBe('initial-uid');
-      expect(stub._get).toHaveBeenCalledTimes(1);
-
-      const second = created._consumeInitialUser();
-      expect(second.hasValue).toBe(false);
+      const healthy = makePersistence(PersistenceType.LOCAL);
+      healthy.stub._isAvailable.mockResolvedValue(true);
+      healthy.stub._get.mockResolvedValue(user.toJSON());
+      const createdHealthy = await PersistenceUserManager.create(auth, [
+        healthy.persistence
+      ]);
+      expect(createdHealthy._consumeInitialUser()).toBeNull();
     });
 
     it('#setCurrentUserIfSameUid delegates to _setIf and parses existingValue on mismatch', async () => {
@@ -693,6 +702,28 @@ describe('core/persistence/persistence_user_manager', () => {
       expect(stub._setIf).toHaveBeenCalledTimes(1);
       expect(result.persisted).toBe(false);
       expect(result.storedUser?.uid).toBe('uid-b');
+    });
+
+    it('#setCurrentUserIfSameUid treats non-object existingValue as null without calling fetch', async () => {
+      const { persistence, stub } = makePersistence(PersistenceType.LOCAL);
+      const userA = testUser(auth, 'uid-a');
+      const fetchSpy = vi.spyOn(FetchProvider, 'fetch');
+      try {
+        stub._setIf = vi.fn().mockResolvedValue({
+          persisted: false,
+          existingValue: 'unexpected-raw-string'
+        });
+
+        const created = await PersistenceUserManager.create(auth, [
+          persistence
+        ]);
+        const result = await created.setCurrentUserIfSameUid(userA);
+
+        expect(result).toEqual({ persisted: false, storedUser: null });
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
     });
   });
 });

@@ -1840,7 +1840,7 @@ describe('core/auth/auth_impl', () => {
       expect(stateSpy).toHaveBeenCalledWith(null);
     });
 
-    it('reuses initial user from PersistenceUserManager.create() and skips _set when reload leaves user unchanged', async () => {
+    it('reuses initial user from PersistenceUserManager.create() when availability probe timed out and skips _set when reload leaves user unchanged', async () => {
       vi.spyOn(reload, '_reloadWithoutSaving').mockResolvedValue();
       const authImpl = new AuthImpl(
         FAKE_APP,
@@ -1861,7 +1861,8 @@ describe('core/auth/auth_impl', () => {
       const setSpy = vi.fn().mockResolvedValue(undefined);
       const mockPersistence: PersistenceInternal = {
         type: PersistenceType.LOCAL,
-        _isAvailable: async () => true,
+        _isAvailable: async () => false,
+        _probeAvailability: async () => ({ available: false, timedOut: true }),
         _set: setSpy,
         _get: getSpy,
         _remove: async () => {},
@@ -1917,6 +1918,189 @@ describe('core/auth/auth_impl', () => {
       expect(setSpy).toHaveBeenCalledTimes(1);
       expect(authImpl.currentUser?.uid).toBe('mutated-on-reload-uid');
       expect(authImpl.currentUser?.displayName).toBe('Updated On Reload');
+    });
+
+    it('picks up a concurrent sign-in instead of removing it when startup initially reads null', async () => {
+      vi.spyOn(reload, '_reloadWithoutSaving').mockResolvedValue();
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      const userB = testUser(authImpl, 'concurrent-signin-uid');
+      let storedBlob: Record<string, unknown> | null = null;
+      const removeSpy = vi.fn(async () => {
+        storedBlob = null;
+      });
+      const mockPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _probeAvailability: async () => {
+          // Simulate another tab signing in after create()'s initial empty _get()
+          storedBlob = userB.toJSON();
+          return { available: true, timedOut: false };
+        },
+        _set: async (_key, val) => {
+          storedBlob = val as Record<string, unknown>;
+        },
+        _get: async <T>() => storedBlob as unknown as T,
+        _remove: removeSpy,
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      };
+
+      await authImpl._initializeWithPersistence([mockPersistence]);
+      await authImpl.authStateReady();
+
+      expect(removeSpy).not.toHaveBeenCalled();
+      expect(storedBlob).toEqual(userB.toJSON());
+      expect(authImpl.currentUser?.uid).toBe('concurrent-signin-uid');
+    });
+
+    it('re-reads storage after listener registration on unblocked signed-in startup to pick up a concurrent sign-out', async () => {
+      vi.spyOn(reload, '_reloadWithoutSaving').mockResolvedValue();
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      const userA = testUser(authImpl, 'signed-out-during-probe-uid');
+      let storedBlob: Record<string, unknown> | null = userA.toJSON();
+      const mockPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _probeAvailability: async () => {
+          // Simulate another tab signing out before _addListener() subscribes
+          storedBlob = null;
+          return { available: true, timedOut: false };
+        },
+        _set: async (_key, val) => {
+          storedBlob = val as Record<string, unknown>;
+        },
+        _get: async <T>() => storedBlob as unknown as T,
+        _remove: async () => {
+          storedBlob = null;
+        },
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      };
+
+      await authImpl._initializeWithPersistence([mockPersistence]);
+      await authImpl.authStateReady();
+
+      expect(authImpl.currentUser).toBeNull();
+    });
+
+    it('uses conditional persistence during mutated startup reload instead of overwriting concurrent sign-out or account switch', async () => {
+      const makeAuth = (): AuthImpl =>
+        new AuthImpl(
+          FAKE_APP,
+          FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+          FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+          {
+            apiKey: FAKE_APP.options.apiKey!,
+            apiHost: DefaultConfig.API_HOST,
+            apiScheme: DefaultConfig.API_SCHEME,
+            tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+            clientPlatform: ClientPlatform.BROWSER,
+            sdkClientVersion: 'v'
+          }
+        );
+
+      const makeConditionalPersistence = (
+        getBlob: () => Record<string, unknown> | null,
+        setBlob: (v: Record<string, unknown> | null) => void
+      ): PersistenceInternal => ({
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _set: async (_key, val) => {
+          setBlob(val as Record<string, unknown>);
+        },
+        _setIf: async (_key, val, condition) => {
+          const current = getBlob();
+          if (!condition(current)) {
+            return { persisted: false, existingValue: current };
+          }
+          setBlob(val as Record<string, unknown>);
+          return { persisted: true };
+        },
+        _get: async <T>() => getBlob() as unknown as T,
+        _remove: async () => {
+          setBlob(null);
+        },
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      });
+
+      // Case 1: Another tab signs out while startup reload mutates userA
+      const auth1 = makeAuth();
+      const userA1 = testUser(auth1, 'init-race-user-a');
+      let stored1: Record<string, unknown> | null = userA1.toJSON();
+      vi.spyOn(reload, '_reloadWithoutSaving').mockImplementationOnce(
+        async user => {
+          stored1 = null;
+          user.displayName = 'Mutated During Startup';
+        }
+      );
+      await auth1._initializeWithPersistence([
+        makeConditionalPersistence(
+          () => stored1,
+          v => {
+            stored1 = v;
+          }
+        )
+      ]);
+      await auth1.authStateReady();
+
+      expect(auth1._isInitialized).toBe(true);
+      expect(stored1).toBeNull();
+      expect(auth1.currentUser).toBeNull();
+
+      // Case 2: Another tab switches to userB while startup reload mutates userA
+      const auth2 = makeAuth();
+      const userA2 = testUser(auth2, 'init-race-user-a');
+      const userB = testUser(auth2, 'init-race-user-b');
+      let stored2: Record<string, unknown> | null = userA2.toJSON();
+      vi.spyOn(reload, '_reloadWithoutSaving').mockImplementationOnce(
+        async user => {
+          stored2 = userB.toJSON();
+          user.displayName = 'Mutated During Startup';
+        }
+      );
+      await auth2._initializeWithPersistence([
+        makeConditionalPersistence(
+          () => stored2,
+          v => {
+            stored2 = v;
+          }
+        )
+      ]);
+      await auth2.authStateReady();
+
+      expect(auth2._isInitialized).toBe(true);
+      expect(stored2?.uid).toBe('init-race-user-b');
+      expect(auth2.currentUser?.uid).toBe('init-race-user-b');
     });
   });
 
