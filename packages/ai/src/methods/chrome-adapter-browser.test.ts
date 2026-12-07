@@ -33,6 +33,9 @@ import {
   GenerateContentRequest,
   AIErrorCode,
   InferenceMode,
+  Language,
+  Outcome,
+  Part,
   TextPart
 } from '../types';
 import { Schema } from '../api';
@@ -466,6 +469,42 @@ describe('ChromeAdapter', () => {
         })
       ).toBe('request-not-supported');
     });
+    const unsupportedParts: Part[] = [
+      { type: 'functionCall', functionCall: { name: 'greet', args: {} } },
+      {
+        type: 'functionResponse',
+        functionResponse: { name: 'greet', response: {} }
+      },
+      {
+        type: 'fileData',
+        fileData: { mimeType: 'image/png', fileUri: 'gs://bucket/a.png' }
+      },
+      {
+        type: 'executableCode',
+        executableCode: { language: Language.PYTHON, code: 'print(1)' }
+      },
+      {
+        type: 'codeExecutionResult',
+        codeExecutionResult: { outcome: Outcome.OK, output: '1' }
+      }
+    ];
+    for (const part of unsupportedParts) {
+      it(`returns request-not-supported for a ${part.type} part`, async () => {
+        const adapter = new ChromeAdapterImpl(
+          {
+            availability: async () => Availability.AVAILABLE
+          } as LanguageModel,
+          InferenceMode.PREFER_ON_DEVICE
+        );
+        expect(
+          await adapter.getOnDeviceStatus({
+            contents: [
+              { role: 'user', parts: [{ type: 'text', text: 'hi' }, part] }
+            ]
+          })
+        ).toBe('request-not-supported');
+      });
+    }
     it('returns unavailable if availability is UNAVAILABLE', async () => {
       const adapter = new ChromeAdapterImpl(
         {
