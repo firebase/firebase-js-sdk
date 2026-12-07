@@ -421,10 +421,7 @@ export function arrayValueContains(
   needle: Value,
   options?: EqualOptions
 ): boolean {
-  return (
-    (haystack.values || []).find(v => valueEquals(v, needle, options)) !==
-    undefined
-  );
+  return (haystack.values || []).some(v => valueEquals(v, needle, options));
 }
 
 export function valueCompare(left: Value, right: Value): number {
