@@ -1,5 +1,11 @@
 # @firebase/app-check-types
 
+## 0.6.0
+
+### Minor Changes
+
+- [`964465c`](https://github.com/firebase/firebase-js-sdk/commit/964465c5332f96ffdfcc20f4832fa88f209af813) [#10722](https://github.com/firebase/firebase-js-sdk/pull/10722) - Added an optional `getLimitedUseToken` method to `CustomProviderOptions` (and the compat `AppCheckProvider` interface) so custom App Check providers can supply tokens suitable for limited-use consumption. When `getLimitedUseToken` is not provided and a limited-use token is requested, `CustomProvider` logs a debug message and falls back to `getToken`.
+
 ## 0.5.5
 
 ### Patch Changes

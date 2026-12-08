@@ -1,5 +1,14 @@
 # Unreleased
 
+## 1.1.7
+
+### Patch Changes
+
+- Updated dependencies [[`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71), [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/app-check-interop-types@0.3.6
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
 ## 1.1.6
 
 ### Patch Changes

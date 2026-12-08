@@ -1,5 +1,15 @@
 # @firebase/database-compat
 
+## 2.1.9
+
+### Patch Changes
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/util@1.15.4
+  - @firebase/database@1.1.7
+  - @firebase/component@0.7.6
+  - @firebase/database-types@1.0.23
+
 ## 2.1.8
 
 ### Patch Changes
