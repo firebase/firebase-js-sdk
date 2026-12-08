@@ -23,6 +23,7 @@ import {
 import { AttributesStore } from '../attributes-store';
 import { breadcrumbs } from '../breadcrumbs';
 import { TelemetryStore } from '../telemetry-store';
+import { CrashlyticsFeatureInternal } from '../types';
 import { AppCheckProvider } from './appcheck-provider';
 import { FirebaseAttributesLogProcessor } from './attributes-log-processor';
 import { createLoggerProvider } from './logger-provider';
@@ -30,6 +31,8 @@ import { OnErrorLogRecordProcessor } from './on-error-log-record-processor';
 import { SeverityNumber } from '@opentelemetry/api';
 import { Provider } from '@firebase/component';
 import { AppCheckInternalComponentName } from '@firebase/app-check-interop-types';
+import { ATTR_KEY_SESSION_SAMPLING_RATE } from '../constants';
+import { SamplingDecision, SessionSampler } from '../sampling/session-sampler';
 
 describe('createLoggerProvider', () => {
   let app: FirebaseApp;
@@ -83,7 +86,7 @@ describe('createLoggerProvider', () => {
     const { loggerProvider: provider, onErrorLogRecordProcessor } =
       createLoggerProvider(
         app,
-        { features: [breadcrumbs()] },
+        { features: [breadcrumbs({ capture: [] })] },
         attributesStore,
         telemetryStore,
         []
@@ -108,6 +111,30 @@ describe('createLoggerProvider', () => {
     expect(batchEmitSpy).not.toHaveBeenCalled();
     expect(attributesEmitSpy.mock.invocationCallOrder[0]).toBeLessThan(
       onErrorEmitSpy.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('should initialize the breadcrumbs logger instrumentations with the logger provider', () => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const feature = breadcrumbs({ capture: [] }) as CrashlyticsFeatureInternal;
+    const initializeLoggerInstrumentationsSpy = vi.spyOn(
+      feature,
+      'initializeLoggerInstrumentations'
+    );
+
+    const { loggerProvider } = createLoggerProvider(
+      app,
+      { features: [feature] },
+      attributesStore,
+      telemetryStore,
+      []
+    );
+
+    expect(initializeLoggerInstrumentationsSpy).toHaveBeenCalledWith(
+      loggerProvider
     );
   });
 
@@ -244,6 +271,182 @@ describe('createLoggerProvider', () => {
     }
   });
 
+  describe('session sampling', () => {
+    function createSampler(
+      decision: Partial<SamplingDecision>
+    ): SessionSampler {
+      const fullDecision: SamplingDecision = {
+        sessionId: 'session-1',
+        sampled: true,
+        samplingRate: 1,
+        ...decision
+      };
+      return {
+        getDecision: vi.fn().mockReturnValue(fullDecision),
+        applySampling: SessionSampler.prototype.applySampling
+      } as unknown as SessionSampler;
+    }
+
+    function exportedLogRecords(
+      fetchStub: ReturnType<typeof vi.spyOn>
+    ): Array<{ attributes: Array<{ key: string; value: unknown }> }> {
+      const body = (fetchStub.mock.calls[0][1] as RequestInit)
+        .body as Uint8Array;
+      const payload = JSON.parse(new TextDecoder().decode(body));
+      return payload.resourceLogs.flatMap((rl: any) =>
+        rl.scopeLogs.flatMap((sl: any) => sl.logRecords)
+      );
+    }
+
+    it('should stamp session.sampling.rate on every exported log record of a sampled session', async () => {
+      const fetchStub = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('', { status: 200 }));
+      try {
+        const sampler = createSampler({ sampled: true, samplingRate: 0.25 });
+        const { loggerProvider: provider } = createLoggerProvider(
+          app,
+          {},
+          attributesStore,
+          telemetryStore,
+          [],
+          sampler
+        );
+        const logger = provider.getLogger('test');
+        logger.emit({ severityNumber: SeverityNumber.ERROR, body: 'one' });
+        logger.emit({ severityNumber: SeverityNumber.INFO, body: 'two' });
+        await provider.forceFlush();
+
+        expect(sampler.getDecision).toHaveBeenCalled();
+        expect(fetchStub).toHaveBeenCalledTimes(1);
+        const records = exportedLogRecords(fetchStub);
+        expect(records).toHaveLength(2);
+        for (const record of records) {
+          const attr = record.attributes.find(
+            a => a.key === ATTR_KEY_SESSION_SAMPLING_RATE
+          );
+          expect(attr?.value).toEqual({ doubleValue: 0.25 });
+        }
+      } finally {
+        fetchStub.mockRestore();
+      }
+    });
+
+    it('should drop all log records of an unsampled session without a network request', async () => {
+      const fetchStub = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('', { status: 200 }));
+      try {
+        const sampler = createSampler({ sampled: false, samplingRate: 0.25 });
+        const { loggerProvider: provider } = createLoggerProvider(
+          app,
+          {},
+          attributesStore,
+          telemetryStore,
+          [],
+          sampler
+        );
+        provider.getLogger('test').emit({
+          severityNumber: SeverityNumber.ERROR,
+          body: 'dropped'
+        });
+        await provider.forceFlush();
+
+        expect(sampler.getDecision).toHaveBeenCalled();
+        expect(fetchStub).not.toHaveBeenCalled();
+      } finally {
+        fetchStub.mockRestore();
+      }
+    });
+
+    it('should apply sampling to breadcrumb logs released by OnErrorLogRecordProcessor', async () => {
+      const fetchStub = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('', { status: 200 }));
+      try {
+        const sampler = createSampler({ sampled: false, samplingRate: 0.5 });
+        const { loggerProvider: provider, onErrorLogRecordProcessor } =
+          createLoggerProvider(
+            app,
+            { features: [breadcrumbs({ capture: [] })] },
+            attributesStore,
+            telemetryStore,
+            [],
+            sampler
+          );
+        provider.getLogger('test').emit({
+          severityNumber: SeverityNumber.INFO,
+          body: 'breadcrumb'
+        });
+        onErrorLogRecordProcessor!.onErrorOccurred();
+        await provider.forceFlush();
+
+        expect(fetchStub).not.toHaveBeenCalled();
+      } finally {
+        fetchStub.mockRestore();
+      }
+    });
+
+    it('should export without a sampling attribute when no sampler is provided', async () => {
+      const fetchStub = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('', { status: 200 }));
+      try {
+        const { loggerProvider: provider } = createLoggerProvider(
+          app,
+          {},
+          attributesStore,
+          telemetryStore,
+          []
+        );
+        provider.getLogger('test').emit({
+          severityNumber: SeverityNumber.ERROR,
+          body: 'plain'
+        });
+        await provider.forceFlush();
+
+        expect(fetchStub).toHaveBeenCalledTimes(1);
+        const [record] = exportedLogRecords(fetchStub);
+        expect(
+          record.attributes.some(a => a.key === ATTR_KEY_SESSION_SAMPLING_RATE)
+        ).toBe(false);
+      } finally {
+        fetchStub.mockRestore();
+      }
+    });
+
+    it('should fail the export without a network request when sampling throws', async () => {
+      const fetchStub = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('', { status: 200 }));
+      try {
+        const sampler = createSampler({});
+        vi.mocked(sampler.getDecision).mockImplementation(() => {
+          throw new Error('sampling failed');
+        });
+        const { loggerProvider: provider } = createLoggerProvider(
+          app,
+          {},
+          attributesStore,
+          telemetryStore,
+          [],
+          sampler
+        );
+        provider.getLogger('test').emit({
+          severityNumber: SeverityNumber.ERROR,
+          body: 'one'
+        });
+        // Resolves right away: the batch fails instead of waiting for the export timeout.
+        await provider.forceFlush();
+
+        expect(sampler.getDecision).toHaveBeenCalled();
+        expect(fetchStub).not.toHaveBeenCalled();
+      } finally {
+        fetchStub.mockRestore();
+      }
+    });
+  });
+
   it('should export logs even when installations.getId() rejects', async () => {
     const fetchStub = vi
       .spyOn(globalThis, 'fetch')
@@ -338,7 +541,7 @@ describe('createLoggerProvider', () => {
         try {
           createLoggerProvider(
             app,
-            { features: [breadcrumbs()] },
+            { features: [breadcrumbs({ capture: [] })] },
             attributesStore,
             telemetryStore,
             []
@@ -367,7 +570,7 @@ describe('createLoggerProvider', () => {
         try {
           createLoggerProvider(
             app,
-            { features: [breadcrumbs()] },
+            { features: [breadcrumbs({ capture: [] })] },
             attributesStore,
             telemetryStore,
             []

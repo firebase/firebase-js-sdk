@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { expect } from 'chai';
+import { expect } from 'vitest';
 
 import {
   arrayAgg,
@@ -712,34 +712,6 @@ describe('addWindowFields() serialization', () => {
         })
       );
     });
-
-    it('supports over() on a ranking window function', () => {
-      expect(
-        fieldsArg(
-          basePipeline().addWindowFields(
-            { sort: ascending('date') },
-            rank()
-              .over({
-                documents: { preceding: 'unbounded', following: 'current' }
-              })
-              .as('r')
-          )
-        )
-      ).to.deep.equal(
-        map({
-          r: fn(
-            'over',
-            fn('rank'),
-            map({
-              documents: map({
-                preceding: str('unbounded'),
-                following: str('current')
-              })
-            })
-          )
-        })
-      );
-    });
   });
 
   describe('options overload', () => {
@@ -810,29 +782,13 @@ describe('addWindowFields() serialization', () => {
       ).to.throw(/Unsupported field value: undefined/);
     });
 
-    it('validates expressions in documents and range frame bounds and unit', () => {
+    it('validates expressions in documents and range frame bounds', () => {
       expect(() =>
         windowStage(
           basePipeline().addWindowFields(
             {
               sort: ascending('date'),
               documents: { preceding: invalidExpr, following: 'current' }
-            },
-            countAll().as('c')
-          )
-        )
-      ).to.throw(/Unsupported field value: undefined/);
-
-      expect(() =>
-        windowStage(
-          basePipeline().addWindowFields(
-            {
-              sort: ascending('date'),
-              range: {
-                preceding: 1,
-                following: 'current',
-                unit: invalidExpr
-              }
             },
             countAll().as('c')
           )

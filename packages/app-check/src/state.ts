@@ -24,23 +24,64 @@ import {
 import { Refresher } from './proactive-refresh';
 import { Deferred } from '@firebase/util';
 import { GreCAPTCHA } from './recaptcha';
+
 export interface AppCheckState {
   activated: boolean;
   tokenObservers: AppCheckTokenObserver[];
   provider?: AppCheckProvider;
   token?: AppCheckTokenInternal;
+  /** Pending startup read from IndexedDB; cleared once it settles. */
   cachedTokenPromise?: Promise<AppCheckTokenInternal | undefined>;
-  exchangeTokenPromise?: Promise<AppCheckTokenInternal>;
+  /** The token exchange in flight, shared by concurrent getToken() calls. */
+  inFlightExchange?: InFlightExchange;
+  /** Unblocks getToken() callers awaiting storage writes if deleteApp() runs. */
+  pendingWriteCancels?: Set<() => void>;
   tokenRefresher?: Refresher;
+  /** Removes the online/offline/visibilitychange listeners. */
+  eventListenersCleanup?: () => void;
+  /** Set by deleteApp() before the app itself is marked deleted. */
+  deleted?: boolean;
+  /** End of an active provider throttle (`INITIAL_THROTTLE` / `THROTTLED`). */
+  allowRequestsAfter?: number;
+  /**
+   * Set when a proactive refresh attempt fails while hidden or offline (never
+   * on 403/404 lockouts), so returning to the tab restarts its backoff.
+   */
+  wasLastFailureWhenHiddenOrOffline?: boolean;
   reCAPTCHAState?: ReCAPTCHAState;
   isTokenAutoRefreshEnabled?: boolean;
+}
+
+export interface InFlightExchange {
+  promise: Promise<AppCheckTokenInternal>;
+  /**
+   * Rejects this exchange and aborts its signal (used by deleteApp()).
+   * A late result is ignored.
+   */
+  cancel: () => void;
+  /**
+   * An `online` event arrived while this exchange was running, so if it fails
+   * (other than a 403/404 lockout), the failure may be from a dead network.
+   */
+  onlineDuringExchange?: boolean;
 }
 
 export interface ReCAPTCHAState {
   initialized: Deferred<GreCAPTCHA>;
   widgetId?: string;
-  // True if the most recent recaptcha check succeeded.
-  succeeded?: boolean;
+  // Number of success callbacks seen so far, to ensure an execution actually
+  // invoked `callback` rather than returning an error token silently.
+  successCount?: number;
+  // Number of error callbacks seen so far, to detect a failure during an
+  // execution even if a concurrent success callback also fires.
+  errorCount?: number;
+  // Whether script loading or widget setup failed so getToken() can retry.
+  initFailed?: boolean;
+  // Whether a warning has already been logged for the current streak of
+  // rejected reCAPTCHA tokens (cleared on the next successful execution).
+  hasWarnedOnRejectedToken?: boolean;
+  siteKey?: string;
+  isEnterprise?: boolean;
 }
 
 export interface DebugState {
@@ -81,6 +122,20 @@ export function setInitialState(
 
 // for testing only
 export function clearState(): void {
+  for (const state of APP_CHECK_STATES.values()) {
+    state.deleted = true;
+    state.eventListenersCleanup?.();
+    state.inFlightExchange?.cancel();
+    if (state.pendingWriteCancels) {
+      for (const cancel of [...state.pendingWriteCancels]) {
+        cancel();
+      }
+      state.pendingWriteCancels.clear();
+    }
+    if (state.tokenRefresher?.isRunning()) {
+      state.tokenRefresher.stop();
+    }
+  }
   APP_CHECK_STATES.clear();
   DEBUG_STATE.enabled = false;
   DEBUG_STATE.token = undefined;
