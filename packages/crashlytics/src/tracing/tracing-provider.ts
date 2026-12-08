@@ -34,17 +34,13 @@ import {
   StackContextManager,
   TracerProvider as SdkTracerProvider
 } from '@opentelemetry/sdk-trace';
-import { registerInstrumentations } from '@opentelemetry/instrumentation';
-import { XMLHttpRequestInstrumentation } from '@opentelemetry/instrumentation-xml-http-request';
-import { FetchInstrumentation } from '@opentelemetry/instrumentation-fetch';
-import { DocumentLoadInstrumentation } from '@opentelemetry/instrumentation-document-load';
 import {
   ExporterMetrics,
   OTLPExporterBase,
   OTLPExporterConfigBase,
   createOtlpNetworkExportDelegate
 } from '@opentelemetry/otlp-exporter-base';
-import { DynamicHeaderProvider } from '../types';
+import { DynamicHeaderProvider, NetworkInstrumentationConfig } from '../types';
 import { FirebaseApp } from '@firebase/app';
 import { AttributesStore } from '../attributes-store';
 import { TelemetryStore } from '../telemetry-store';
@@ -62,14 +58,13 @@ import {
 } from '../constants';
 import { CrashlyticsOptions } from '../public-types';
 import {
+  getBreadcrumbsFeature,
   getClientConfigUrl,
   getOtlpExportEndpointUrl,
   isClientConfigUrl,
   isOtlpExportUrl
 } from '../helpers';
 import type { SessionSampler } from '../sampling/session-sampler';
-
-let unregisterInstrumentations: (() => void) | undefined;
 
 /**
  * Result returned by {@link createTracingProvider}.
@@ -165,7 +160,7 @@ export function createTracingProvider(
   // Also ignore the SDK's own GetClientConfig request, so the config fetch never produces a span.
   const clientConfigUrl = getClientConfigUrl(app.options, crashlyticsOptions);
 
-  const networkInstrumentationConfig = {
+  const networkInstrumentationConfig: NetworkInstrumentationConfig = {
     ignoreUrls: [
       new RegExp(cleanedRegexEndpointUrl),
       ...(clientConfigUrl
@@ -174,17 +169,9 @@ export function createTracingProvider(
     ]
   };
 
-  if (unregisterInstrumentations) {
-    unregisterInstrumentations();
-  }
-
-  unregisterInstrumentations = registerInstrumentations({
-    instrumentations: [
-      new FetchInstrumentation(networkInstrumentationConfig),
-      new XMLHttpRequestInstrumentation(networkInstrumentationConfig),
-      new DocumentLoadInstrumentation()
-    ]
-  });
+  getBreadcrumbsFeature(crashlyticsOptions)?.initializeTracingInstrumentations(
+    networkInstrumentationConfig
+  );
 
   return { tracingProvider, onErrorSpanProcessor };
 }
@@ -276,13 +263,5 @@ export class OTLPTraceExporter
       });
     }
     super.export(filteredSpans, resultCallback);
-  }
-}
-
-/** @internal */
-export function unregisterTracingInstrumentations(): void {
-  if (unregisterInstrumentations) {
-    unregisterInstrumentations();
-    unregisterInstrumentations = undefined;
   }
 }

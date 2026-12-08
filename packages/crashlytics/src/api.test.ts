@@ -62,7 +62,12 @@ import {
 import { TelemetryStore } from './telemetry-store';
 import { OnErrorLogRecordProcessor } from './logging/on-error-log-record-processor';
 import { FirebaseAttributesLogProcessor } from './logging/attributes-log-processor';
-import { breadcrumbs } from './breadcrumbs';
+import {
+  breadcrumbs,
+  fetchRequests,
+  routeChanges,
+  webVitals
+} from './breadcrumbs';
 import type { MockInstance } from 'vitest';
 
 const PROJECT_ID = 'my-project';
@@ -243,16 +248,51 @@ describe('Top level API', () => {
       const app = getFakeApp();
       expect(
         getCrashlytics(app, {
-          features: [breadcrumbs()]
+          features: [breadcrumbs({ capture: [] })]
         })
       ).toBe(
         getCrashlytics(app, {
-          features: [breadcrumbs()]
+          features: [breadcrumbs({ capture: [] })]
         })
       );
       expect(() => {
         getCrashlytics(app, {
           features: []
+        });
+      }).toThrow('getCrashlytics() cannot be called with different options');
+    });
+
+    it('works when called multiple times with the same logger, tracing, and marker breadcrumbs regardless of order', () => {
+      const app = getFakeApp();
+      const instance = getCrashlytics(app, {
+        features: [
+          breadcrumbs({
+            capture: [webVitals(), fetchRequests(), routeChanges()]
+          })
+        ]
+      });
+      expect(
+        getCrashlytics(app, {
+          features: [
+            breadcrumbs({
+              capture: [webVitals(), fetchRequests(), routeChanges()]
+            })
+          ]
+        })
+      ).toBe(instance);
+      // Order of instrumentations in capture does not affect option equality.
+      expect(
+        getCrashlytics(app, {
+          features: [
+            breadcrumbs({
+              capture: [routeChanges(), webVitals(), fetchRequests()]
+            })
+          ]
+        })
+      ).toBe(instance);
+      expect(() => {
+        getCrashlytics(app, {
+          features: [breadcrumbs({ capture: [webVitals()] })]
         });
       }).toThrow('getCrashlytics() cannot be called with different options');
     });
@@ -306,9 +346,35 @@ describe('Top level API', () => {
       expect(crashlytics.onErrorSpanProcessor).toBeUndefined();
     });
 
-    it('should initialize tracing when breadcrumbs() is passed in features', () => {
-      const crashlytics = getCrashlytics(getFakeApp(), {
-        features: [breadcrumbs()]
+    it('should not initialize tracing when breadcrumbs() has an empty capture list', () => {
+      const crashlytics = getCrashlytics(app, {
+        features: [breadcrumbs({ capture: [] })]
+      }) as CrashlyticsInternal;
+
+      expect(crashlytics.tracingProvider).toBeNull();
+      expect(crashlytics.onErrorSpanProcessor).toBeUndefined();
+      expect(crashlytics.telemetryStore).toBeInstanceOf(TelemetryStore);
+      expect(crashlytics.onErrorLogRecordProcessor).toBeInstanceOf(
+        OnErrorLogRecordProcessor
+      );
+    });
+
+    it('should not initialize tracing when breadcrumbs() has no span instrumentations', () => {
+      const crashlytics = getCrashlytics(app, {
+        features: [breadcrumbs({ capture: [webVitals(), routeChanges()] })]
+      }) as CrashlyticsInternal;
+
+      expect(crashlytics.tracingProvider).toBeNull();
+      expect(crashlytics.onErrorSpanProcessor).toBeUndefined();
+      expect(crashlytics.telemetryStore).toBeInstanceOf(TelemetryStore);
+      expect(crashlytics.onErrorLogRecordProcessor).toBeInstanceOf(
+        OnErrorLogRecordProcessor
+      );
+    });
+
+    it('should initialize tracing when breadcrumbs() includes a span instrumentation', () => {
+      const crashlytics = getCrashlytics(app, {
+        features: [breadcrumbs({ capture: [fetchRequests()] })]
       }) as CrashlyticsInternal;
 
       expect(crashlytics.tracingProvider).not.toBeNull();
@@ -479,11 +545,11 @@ describe('Top level API', () => {
   });
 
   describe('logViewBoundary()', () => {
-    it("should emit a log record with the severity number of SeverityNumber.INFO, the body of 'Navigation event', and the attribute of 'app.screen.id' as the path of navigation when breadcrumbs() is enabled", () => {
+    it("should emit a log record with the severity number of SeverityNumber.INFO, the body of 'Navigation event', and the attribute of 'app.screen.id' as the path of navigation when routeChanges() is captured", () => {
       const urlTemplate = '/users/:id';
       const crashlyticsWithTracing: CrashlyticsInternal = {
         ...fakeCrashlytics,
-        options: { features: [breadcrumbs()] }
+        options: { features: [breadcrumbs({ capture: [routeChanges()] })] }
       };
       logViewBoundary(crashlyticsWithTracing, urlTemplate);
 
@@ -494,12 +560,12 @@ describe('Top level API', () => {
       expect(log.attributes![SPAN_ATTR_KEY.APP_SCREEN_ID]).toBe(urlTemplate);
     });
 
-    it('should emit a log record with additional attributes if available when breadcrumbs() is enabled', () => {
+    it('should emit a log record with additional attributes if available when routeChanges() is captured', () => {
       const urlTemplate = '/users/:id';
       const additionalAttributes = { 'custom.attr': 'value' };
       const crashlyticsWithTracing: CrashlyticsInternal = {
         ...fakeCrashlytics,
-        options: { features: [breadcrumbs()] }
+        options: { features: [breadcrumbs({ capture: [routeChanges()] })] }
       };
       logViewBoundary(
         crashlyticsWithTracing,
@@ -521,6 +587,28 @@ describe('Top level API', () => {
       };
       logViewBoundary(fakeCrashlytics, urlTemplate);
       logViewBoundary(crashlyticsWithoutTracing, urlTemplate);
+
+      expect(emittedLogs.length).toBe(0);
+    });
+
+    it('should not emit a log record when breadcrumbs() has an empty capture list', () => {
+      const urlTemplate = '/users/:id';
+      const crashlyticsWithoutCapture: CrashlyticsInternal = {
+        ...fakeCrashlytics,
+        options: { features: [breadcrumbs({ capture: [] })] }
+      };
+      logViewBoundary(crashlyticsWithoutCapture, urlTemplate);
+
+      expect(emittedLogs.length).toBe(0);
+    });
+
+    it('should not emit a log record when breadcrumbs() captures other instrumentations without routeChanges()', () => {
+      const urlTemplate = '/users/:id';
+      const crashlyticsWithOtherCapture: CrashlyticsInternal = {
+        ...fakeCrashlytics,
+        options: { features: [breadcrumbs({ capture: [webVitals()] })] }
+      };
+      logViewBoundary(crashlyticsWithOtherCapture, urlTemplate);
 
       expect(emittedLogs.length).toBe(0);
     });
