@@ -66,6 +66,14 @@ reproduction steps, the error message you received, and any screenshots or other
 more context you can provide the better we will be able to understand the issue, route it to the
 appropriate team, and provide you with the help you need.
 
+If you are reporting a bug found by reading or analyzing the code (rather than hitting it in a real
+application), also include a plain-language explanation (without relying on internal function,
+variable, or file names) of how a real user runs into it and how likely or common that scenario is
+(e.g., *"With this bug, no users can log in with Google Auth on Safari"* or *"This errors about 20%
+of the time when a user tries to update their profile in Firestore"*). Do not invent percentages or
+frequencies; only state how common it is if you can justify it from how the code is triggered. See
+[AGENTS.md](AGENTS.md#bugs-found-by-code-inspection-issues-and-prs) for details.
+
 Also as a great rule of thumb:
 
 **If you get help, help others. Good karma rulez!**
@@ -110,6 +118,10 @@ we fully validate your contribution.
 Request that relates to your submission. You don't want to duplicate effort.
 * Create an issue to discuss a change before submitting a PR. We'd hate to have to turn down your
 contributions because of something that could have been communicated early on.
+* If your PR fixes a bug found by reading or analyzing the code (rather than hit in a real app),
+include the plain-language user impact, likelihood, and public-API verification details described in
+[AGENTS.md](AGENTS.md#bugs-found-by-code-inspection-issues-and-prs) unless the linked issue already
+covers them.
 * [Create a fork of the GitHub repo][fork-repo] to ensure that you can push your changes for us to
 review.
 * Make your changes in a new git branch:

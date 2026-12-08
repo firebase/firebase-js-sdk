@@ -6,6 +6,10 @@ Before you file this pull request, please read these guidelines:
   * Read the contribution guidelines (CONTRIBUTING.md).
   * If this has been discussed in an issue, make sure to link to the issue here. 
     If not, go file an issue about this **before creating a pull request** to discuss.
+  * If this fixes a bug found by reading code rather than hit in an app, include the
+    plain-language user impact and likelihood described in
+    [AGENTS.md](https://github.com/firebase/firebase-js-sdk/blob/main/AGENTS.md#bugs-found-by-code-inspection-issues-and-prs)
+    (unless the linked issue already covers it).
 
 ### Testing
 
