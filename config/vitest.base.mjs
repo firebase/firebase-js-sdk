@@ -37,33 +37,30 @@ function getConcurrency() {
 
 const maxForks = getConcurrency();
 
-const BROWSER_MAP = {
-  ChromeHeadless: 'chromium',
-  chromium: 'chromium',
-  chrome: 'chromium',
-  WebkitHeadless: 'webkit',
-  webkit: 'webkit',
-  safari: 'webkit',
-  Firefox: 'firefox',
-  FirefoxHeadless: 'firefox',
-  firefox: 'firefox'
-};
+const SUPPORTED_BROWSERS = new Set(['chromium', 'firefox', 'webkit']);
 
-function getBrowserInstances() {
+function getBrowsers() {
   if (!process.env.BROWSERS) {
-    return [{ browser: 'chromium' }];
+    return ['chromium'];
   }
   const browsers = process.env.BROWSERS.split(',')
-    .map(b => BROWSER_MAP[b.trim()])
+    .map(b => b.trim())
     .filter(Boolean);
-  const uniqueBrowsers = [...new Set(browsers)];
-  if (uniqueBrowsers.length === 0) {
-    console.warn(
-      `Unsupported BROWSERS value "${process.env.BROWSERS}". Defaulting to chromium.`
-    );
-    return [{ browser: 'chromium' }];
+  if (browsers.length === 0) {
+    return ['chromium'];
   }
-  return uniqueBrowsers.map(browser => ({ browser }));
+  const unsupported = browsers.filter(b => !SUPPORTED_BROWSERS.has(b));
+  if (unsupported.length > 0) {
+    throw new Error(
+      `Unsupported BROWSERS value(s): ${unsupported.join(', ')}. ` +
+        `Supported values are: ${[...SUPPORTED_BROWSERS].join(', ')}.`
+    );
+  }
+  return [...new Set(browsers)];
+}
+
+function getBrowserInstances() {
+  return getBrowsers().map(browser => ({ browser }));
 }
 
 /**
@@ -195,11 +192,7 @@ export function applyProjectDefaults(config, defaults = {}, projectNames) {
 }
 
 export function isCoverageEnabled() {
-  const isChromiumOnly =
-    !process.env.BROWSERS ||
-    process.env.BROWSERS.split(',').every(
-      b => b.trim() === 'ChromeHeadless' || b.trim() === 'chromium'
-    );
+  const isChromiumOnly = getBrowsers().every(b => b === 'chromium');
   const hasCoverageFlag = process.argv.some(
     arg =>
       arg === '--coverage' ||

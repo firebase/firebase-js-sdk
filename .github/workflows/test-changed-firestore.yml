@@ -262,7 +262,7 @@ jobs:
       - name: Run compat tests
         run: cd packages/firestore-compat && xvfb-run yarn run test:ci
         env:
-          BROWSERS: 'Firefox'
+          BROWSERS: 'firefox'
 
   test-firefox:
     name: Test Firestore on Firefox
@@ -312,7 +312,7 @@ jobs:
       - name: Run tests
         run: cd packages/firestore && xvfb-run yarn run ${{ matrix.test-name }}
         env:
-          BROWSERS: 'Firefox'
+          BROWSERS: 'firefox'
           EXPERIMENTAL_MODE: true
 
   compat-test-webkit:
@@ -344,7 +344,7 @@ jobs:
       - name: Run compat tests
         run: cd packages/firestore-compat && yarn run test:ci
         env:
-          BROWSERS: 'WebkitHeadless'
+          BROWSERS: 'webkit'
 
   test-webkit:
     name: Test Firestore on Webkit
@@ -381,7 +381,7 @@ jobs:
       - name: Run tests
         run: cd packages/firestore && yarn run ${{ matrix.test-name }}
         env:
-          BROWSERS: 'WebkitHeadless'
+          BROWSERS: 'webkit'
           EXPERIMENTAL_MODE: true
   # A job that fails if any required job in the test matrix fails,
   # to be used as a required check for merging.

@@ -19,33 +19,37 @@ const { execSync } = require('child_process');
 const fs = require('fs');
 
 const BROWSER_EXECUTABLES = {
-  ChromeHeadless: ['chromium', 'chromium-headless-shell'],
   chromium: ['chromium', 'chromium-headless-shell'],
-  chrome: ['chromium', 'chromium-headless-shell'],
-  WebkitHeadless: ['webkit'],
-  webkit: ['webkit'],
-  safari: ['webkit'],
-  Firefox: ['firefox'],
-  FirefoxHeadless: ['firefox'],
-  firefox: ['firefox']
+  firefox: ['firefox'],
+  webkit: ['webkit']
 };
 
 function getRequiredExecutables() {
   if (!process.env.BROWSERS) {
-    return ['chromium', 'chromium-headless-shell'];
+    return BROWSER_EXECUTABLES.chromium;
+  }
+  const browsers = process.env.BROWSERS.split(',')
+    .map(b => b.trim())
+    .filter(Boolean);
+  if (browsers.length === 0) {
+    return BROWSER_EXECUTABLES.chromium;
+  }
+  const unsupported = browsers.filter(
+    b => !Object.hasOwn(BROWSER_EXECUTABLES, b)
+  );
+  if (unsupported.length > 0) {
+    throw new Error(
+      `Unsupported BROWSERS value(s): ${unsupported.join(', ')}. ` +
+        `Supported values are: ${Object.keys(BROWSER_EXECUTABLES).join(', ')}.`
+    );
   }
   const executables = new Set();
-  for (const browser of process.env.BROWSERS.split(',')) {
-    const mapped = BROWSER_EXECUTABLES[browser.trim()];
-    if (mapped) {
-      for (const exec of mapped) {
-        executables.add(exec);
-      }
+  for (const browser of browsers) {
+    for (const exec of BROWSER_EXECUTABLES[browser]) {
+      executables.add(exec);
     }
   }
-  return executables.size > 0
-    ? [...executables]
-    : ['chromium', 'chromium-headless-shell'];
+  return [...executables];
 }
 
 function areExecutablesInstalled(executables) {
