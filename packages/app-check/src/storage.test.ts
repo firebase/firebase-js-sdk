@@ -65,4 +65,73 @@ describe('Storage', () => {
     expect(await readTokenFromStorage(app)).toBe(undefined);
     expect(warnStub.mock.calls[0][0]).toContain('something went wrong!');
   });
+
+  it('writeTokenToStorage() resolves (and warns) if the IndexedDB transaction aborts without onerror', async () => {
+    const warnStub = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    // Ensure DB is opened first so we spy on the real IDBDatabase.transaction.
+    await readTokenFromStorage(app);
+
+    const txSpy = vi
+      .spyOn(IDBDatabase.prototype, 'transaction')
+      .mockImplementation(() => {
+        const fakeTx: {
+          objectStore: () => { put: () => Record<string, unknown> };
+          onerror: ((e: Event) => void) | null;
+          onabort: ((e: Event) => void) | null;
+        } = {
+          objectStore: () => ({
+            put: () => {
+              queueMicrotask(() => {
+                fakeTx.onabort?.({
+                  target: { error: new Error('transaction aborted') }
+                } as unknown as Event);
+              });
+              return {};
+            }
+          }),
+          onerror: null,
+          onabort: null
+        };
+        return fakeTx as unknown as IDBTransaction;
+      });
+
+    await expect(writeTokenToStorage(app, fakeToken)).resolves.toBeUndefined();
+    expect(warnStub).toHaveBeenCalled();
+    expect(String(warnStub.mock.calls[0][0])).toContain('transaction aborted');
+    txSpy.mockRestore();
+  });
+
+  it('readTokenFromStorage() resolves undefined (and warns) if the IndexedDB transaction aborts without onerror', async () => {
+    const warnStub = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    await readTokenFromStorage(app);
+
+    const txSpy = vi
+      .spyOn(IDBDatabase.prototype, 'transaction')
+      .mockImplementation(() => {
+        const fakeTx: {
+          objectStore: () => { get: () => Record<string, unknown> };
+          onerror: ((e: Event) => void) | null;
+          onabort: ((e: Event) => void) | null;
+        } = {
+          objectStore: () => ({
+            get: () => {
+              queueMicrotask(() => {
+                fakeTx.onabort?.({
+                  target: { error: new Error('read aborted') }
+                } as unknown as Event);
+              });
+              return {};
+            }
+          }),
+          onerror: null,
+          onabort: null
+        };
+        return fakeTx as unknown as IDBTransaction;
+      });
+
+    await expect(readTokenFromStorage(app)).resolves.toBeUndefined();
+    expect(warnStub).toHaveBeenCalled();
+    expect(String(warnStub.mock.calls[0][0])).toContain('read aborted');
+    txSpy.mockRestore();
+  });
 });
