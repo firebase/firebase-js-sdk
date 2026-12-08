@@ -19,6 +19,6 @@
 
 ## Bugs found by code inspection (issues and PRs)
 If you are filing an issue or PR for a bug found by reading or analyzing the code (rather than hitting it in a real application), include a **Real-world impact** section describing the problem in **plain language** (as an end user or app developer would experience it, without relying on internal function, variable, or file names):
-- **How a real user runs into it:** Give a concrete scenario in everyday terms (e.g., *"With this bug, no users can log in with Google Auth on Safari"* or *"This errors about 20% of the time when a user tries to update their profile in Firestore"*).
+- **How a real user runs into it:** Give a concrete scenario in everyday terms (e.g., *"With this bug, no users can log in with Google Auth on Safari"* or *"If a user has the app open in two tabs and signs out in one, the other tab keeps showing them as signed in"*).
 - **How likely or common it is:** Explain what has to happen in normal app usage to trigger this, and whether that situation is common or rare/theoretical. Do not invent percentages or frequencies; only state how common it is if you can justify it from how the code is triggered. If you aren't sure whether public APIs can actually reach the bug, say so plainly.
 - **Verification:** State whether a test reproduces the failure through a public API path, rather than only by calling or mocking internal helpers.
