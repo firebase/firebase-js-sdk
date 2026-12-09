@@ -55,8 +55,8 @@ describe('initialization', () => {
 
   it('k78wdetjp3 getSql(ServiceConfig) incorporates serviceId into restUrl', () => {
     initializeApp({ projectId: 'test-project' });
-    return fc.assert(
-      fc.asyncProperty(serviceConfigArb(), serviceConfig => {
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
         const serviceId = serviceConfig.serviceId;
         const sql = getSql(serviceConfig);
         const restUrlComponents = componentsFromRestUrl(sql.restUrl);
