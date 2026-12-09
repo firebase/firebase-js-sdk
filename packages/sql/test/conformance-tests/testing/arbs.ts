@@ -1,0 +1,99 @@
+/**
+ * @license
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import fc, { type Arbitrary } from 'fast-check';
+
+import type { ServiceConfig } from '../../../src/core/serviceConfig';
+
+export function pathSegmentArb(): Arbitrary<string> {
+  return fc
+    .oneof(
+      fc.string({ minLength: 1 }),
+      fc.string({ minLength: 1, unit: 'grapheme' })
+    )
+    .filter(s => s !== '.' && s !== '..');
+}
+
+export function projectIdArb(): Arbitrary<string> {
+  return pathSegmentArb();
+}
+
+export function schemaNameArb(): Arbitrary<string> {
+  return fc
+    .string({ minLength: 1 })
+    .filter(s => s.length > 0 && s.trim() === s);
+}
+
+export function serviceIdArb(): Arbitrary<string> {
+  return pathSegmentArb();
+}
+
+export function locationArb(): Arbitrary<string> {
+  return pathSegmentArb();
+}
+
+export function hostArb(): Arbitrary<string> {
+  return fc.oneof(
+    { weight: 5, arbitrary: fc.domain() },
+    { weight: 3, arbitrary: fc.ipV4() },
+    { weight: 2, arbitrary: fc.ipV6().map(ip => `[${ip}]`) },
+    { weight: 1, arbitrary: fc.constant('localhost') }
+  );
+}
+
+export function portArb(): Arbitrary<number> {
+  return fc.integer({ min: 1, max: 65535 });
+}
+
+export type ServiceConfigArbs = {
+  [K in keyof Required<ServiceConfig>]: Arbitrary<ServiceConfig[K]>;
+};
+
+export function serviceConfigArb(
+  arbs?: Partial<ServiceConfigArbs> | undefined
+): Arbitrary<ServiceConfig> {
+  const model: ServiceConfigArbs = {
+    serviceId: arbs?.serviceId ?? serviceIdArb(),
+    location: arbs?.location ?? locationArb(),
+    schemaName:
+      arbs?.schemaName ??
+      fc.option(schemaNameArb(), { nil: undefined, freq: 10 }),
+    host: arbs?.host ?? fc.option(hostArb(), { nil: undefined, freq: 10 }),
+    port: arbs?.port ?? fc.option(portArb(), { nil: undefined, freq: 10 }),
+    sslEnabled:
+      arbs?.sslEnabled ?? fc.option(fc.boolean(), { nil: undefined, freq: 10 })
+  };
+
+  const requiredKeys: Array<keyof ServiceConfigArbs> = [
+    'serviceId',
+    'location'
+  ];
+  if (arbs?.schemaName !== undefined) {
+    requiredKeys.push('schemaName');
+  }
+  if (arbs?.host !== undefined) {
+    requiredKeys.push('host');
+  }
+  if (arbs?.port !== undefined) {
+    requiredKeys.push('port');
+  }
+  if (arbs?.sslEnabled !== undefined) {
+    requiredKeys.push('sslEnabled');
+  }
+
+  return fc.record(model, { requiredKeys });
+}

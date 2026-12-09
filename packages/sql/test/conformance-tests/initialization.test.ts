@@ -18,8 +18,37 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND.
 // Source: initialization.ts
 
-import { describe, it } from 'vitest';
+import { deleteApp, initializeApp } from '@firebase/app';
+import fc from 'fast-check';
+import { beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
+
+import { getSql } from '../../src/api/FirebaseSql';
+import { registerSql } from '../../src/register';
+
+import { projectIdArb, serviceConfigArb } from './testing/arbs';
+import { deleteAllApps } from './testing/firebase_app_management';
+import { componentsFromRestUrl } from './testing/rest_url';
 
 describe('initialization', () => {
-  it('xckakzdbqx a simple test that does nothing', () => {});
+  beforeAll(() => registerSql());
+  beforeEach(() => deleteAllApps());
+  afterEach(() => deleteAllApps());
+
+  it('j4x5skpqg3 getSql(ServiceConfig) incorporates projectId into restUrl', () =>
+    fc.assert(
+      fc.asyncProperty(
+        projectIdArb(),
+        serviceConfigArb(),
+        async (projectId, serviceConfig) => {
+          const app = initializeApp({ projectId });
+          try {
+            const sql = getSql(serviceConfig);
+            const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+            expect(restUrlComponents.projectId, 'projectId').toBe(projectId);
+          } finally {
+            await deleteApp(app);
+          }
+        }
+      )
+    ));
 });
