@@ -379,6 +379,6 @@ browserDescribe('Popup IdP tests', driver => {
       user = await driver.getUserSnapshot();
       expect(user.uid).toBe(user1.uid);
       expect(user.email).toBe(user1.email);
-    }, 15_000); // Test takes a while due to the 2 closed-by-user timeouts.
+    });
   });
 });

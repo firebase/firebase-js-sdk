@@ -59,6 +59,7 @@ describe('core/strategies/abstract_popup_redirect_operation', () => {
   let eventManager: AuthEventManager;
 
   beforeEach(async () => {
+    vi.resetAllMocks();
     auth = await testAuth();
     eventManager = new AuthEventManager(auth);
     resolver = _getInstance(makeMockPopupRedirectResolver(eventManager));
@@ -366,7 +367,6 @@ describe('core/strategies/abstract_popup_redirect_operation', () => {
             resolveIdp = resolve;
           })
         );
-        signInSpy.mockClear();
         const unregisterSpy = vi.spyOn(eventManager, 'unregisterConsumer');
 
         const registered = waitForConsumerRegistration();
@@ -448,6 +448,34 @@ describe('core/strategies/abstract_popup_redirect_operation', () => {
             authEvent({ type: AuthEventType.SIGN_IN_VIA_POPUP, error: ERROR })
           )
         ).resolves.toBeUndefined();
+        expect(idp._signIn).toHaveBeenCalledTimes(1);
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
+      });
+
+      it('no-ops on late onError() and onAuthEvent() calls after rejection before any auth event', async () => {
+        (operation as unknown as Record<string, unknown>).filter = [
+          AuthEventType.SIGN_IN_VIA_POPUP
+        ];
+        const registered = waitForConsumerRegistration();
+        const execPromise = operation.execute();
+        await registered;
+
+        operation.triggerReject(ERROR);
+        await expect(execPromise).rejects.toBe(ERROR);
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
+
+        expect(() => operation.onError(ERROR)).not.toThrow();
+        await expect(
+          operation.onAuthEvent(
+            authEvent({ type: AuthEventType.SIGN_IN_VIA_POPUP })
+          )
+        ).resolves.toBeUndefined();
+        await expect(
+          operation.onAuthEvent(
+            authEvent({ type: AuthEventType.SIGN_IN_VIA_POPUP, error: ERROR })
+          )
+        ).resolves.toBeUndefined();
+        expect(idp._signIn).not.toHaveBeenCalled();
         expect(operation.cleanUp).toHaveBeenCalledTimes(1);
       });
     });

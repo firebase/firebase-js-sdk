@@ -110,11 +110,14 @@ export abstract class AbstractPopupRedirectOperation implements AuthEventConsume
       bypassAuthState: this.bypassAuthState
     };
 
+    let cred: UserCredentialInternal;
     try {
-      this.resolve(await this.getIdpTask(type)(params));
+      cred = await this.getIdpTask(type)(params);
     } catch (e) {
       this.reject(e as Error);
+      return;
     }
+    this.resolve(cred);
   }
 
   onError(error: FirebaseError): void {

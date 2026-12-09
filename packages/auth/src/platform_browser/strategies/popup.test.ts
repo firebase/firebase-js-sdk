@@ -64,7 +64,7 @@ describe('platform_browser/strategies/popup', () => {
   let pendingTimeouts: TimerMap;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     auth = await testAuth();
     eventManager = new AuthEventManager(auth);
     underlyingWindow = { closed: false };
@@ -648,11 +648,13 @@ describe('platform_browser/strategies/popup', () => {
       await flushMicrotasks();
 
       // Popup posts matching event and immediately closes (e.g. mobile Safari/Chrome, Firefox).
+      expect(vi.getTimerCount()).toBe(1);
       eventManager.onEvent({
         ...BASE_AUTH_EVENT,
         eventId: MATCHING_EVENT_ID,
         type: AuthEventType.SIGN_IN_VIA_POPUP
       });
+      expect(vi.getTimerCount()).toBe(0);
       underlyingWindow.closed = true;
 
       // Advance well past both poll interval and legacy 8s timeout while _signIn is still pending.
@@ -694,11 +696,13 @@ describe('platform_browser/strategies/popup', () => {
       await vi.advanceTimersByTimeAsync(500);
 
       // Matching event arrives inside the grace window, but the IDP exchange takes 20s.
+      expect(vi.getTimerCount()).toBe(1);
       eventManager.onEvent({
         ...BASE_AUTH_EVENT,
         eventId: MATCHING_EVENT_ID,
         type: AuthEventType.SIGN_IN_VIA_POPUP
       });
+      expect(vi.getTimerCount()).toBe(0);
 
       await vi.advanceTimersByTimeAsync(20_000);
       expect(settled).toBeNull();
@@ -922,7 +926,7 @@ describe('platform_browser/strategies/popup', () => {
       await expect(promise).resolves.toBe(cred);
 
       // Late origin validation rejection must not trigger an unhandled debugAssert error.
-      rejectOrigin(_createError(auth, AuthErrorCode.UNAUTHORIZED_DOMAIN));
+      rejectOrigin(_createError(auth, AuthErrorCode.INVALID_ORIGIN));
       await flushMicrotasks();
     });
 
