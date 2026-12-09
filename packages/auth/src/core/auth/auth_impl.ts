@@ -196,7 +196,6 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
         await this.initializeCurrentUser(popupRedirectResolver);
       } catch (e) {
         _logWarn(`Failed to initialize current user: ${e}`);
-        await this.directlySetCurrentUser(null).catch(() => {});
       }
 
       this.lastNotifiedUid = this.currentUser?.uid || null;
@@ -219,26 +218,69 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       return;
     }
 
-    const user = await this.assertedPersistence.getCurrentUser();
+    let sameUserToSync: UserInternal | null = null;
+    await this.queue(async () => {
+      if (this._deleted) {
+        return;
+      }
 
-    if (!this.currentUser && !user) {
-      // No change, do nothing (was signed out and remained signed out).
-      return;
+      const user = await this.assertedPersistence.getCurrentUser();
+      if (this._deleted) {
+        return;
+      }
+
+      if (!this.currentUser && !user) {
+        // No change, do nothing (was signed out and remained signed out).
+        return;
+      }
+
+      // If the same user is to be synchronized.
+      if (this.currentUser && user && this.currentUser.uid === user.uid) {
+        const previousAccessToken =
+          this._currentUser.stsTokenManager.accessToken;
+        // Data update, simply copy data changes.
+        this._currentUser._assign(user);
+        if (
+          this._currentUser.stsTokenManager.accessToken &&
+          !this._currentUser.stsTokenManager.isExpired
+        ) {
+          if (
+            previousAccessToken !==
+            this._currentUser.stsTokenManager.accessToken
+          ) {
+            this.notifyAuthListeners();
+          }
+          return;
+        }
+        sameUserToSync = this._currentUser;
+        return;
+      }
+
+      if (user) {
+        _assert(
+          this.tenantId === user.tenantId,
+          this,
+          AuthErrorCode.TENANT_ID_MISMATCH
+        );
+      }
+
+      // Update current Auth state in memory only; the change originated from
+      // storage so echoing a write back is redundant and can fail or overwrite
+      // newer cross-tab state. Skip blocking callbacks as they do not apply to
+      // changes from another tab.
+      await this.directlySetCurrentUser(
+        user,
+        /* persistBeforeUpdatingState */ false,
+        /* skipPersistence */ true
+      );
+      this.notifyAuthListeners();
+    });
+
+    if (sameUserToSync && !this._deleted) {
+      // Run outside this.queue() because getIdToken() may call _persistUserIfCurrent()
+      // after refreshing an expired or missing access token from STS.
+      await (sameUserToSync as UserInternal).getIdToken();
     }
-
-    // If the same user is to be synchronized.
-    if (this.currentUser && user && this.currentUser.uid === user.uid) {
-      // Data update, simply copy data changes.
-      this._currentUser._assign(user);
-      // If tokens changed from previous user tokens, this will trigger
-      // notifyAuthListeners_.
-      await this.currentUser.getIdToken();
-      return;
-    }
-
-    // Update current Auth state. Either a new login or logout.
-    // Skip blocking callbacks, they should not apply to a change in another tab.
-    await this._updateCurrentUser(user, /* skipBeforeStateCallbacks */ true);
   }
 
   private async initializeCurrentUserFromIdToken(
@@ -283,8 +325,17 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     }
 
     // First check to see if we have a pending redirect event.
+    // Reuse the user already read by PersistenceUserManager.create() when the
+    // selected persistence timed out its availability probe (avoiding a second
+    // storage read that stalls for 2.5s if IndexedDB is blocked behind another
+    // tab's transaction). Otherwise read again after listener registration so
+    // concurrent sign-ins or sign-outs are picked up.
     const previouslyStoredUser =
-      (await this.assertedPersistence.getCurrentUser()) as UserInternal | null;
+      (this.assertedPersistence._consumeInitialUser() ??
+        (await this.assertedPersistence.getCurrentUser())) as UserInternal | null;
+    const initialUserJson = previouslyStoredUser
+      ? JSON.stringify(previouslyStoredUser.toJSON())
+      : null;
     let futureCurrentUser = previouslyStoredUser;
     let needsTocheckMiddleware = false;
     if (popupRedirectResolver && this.config.authDomain) {
@@ -328,7 +379,10 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       }
 
       if (futureCurrentUser) {
-        return this.reloadAndSetCurrentUserOrClear(futureCurrentUser);
+        return this.reloadAndSetCurrentUserOrClear(
+          futureCurrentUser,
+          futureCurrentUser === previouslyStoredUser ? initialUserJson : null
+        );
       } else {
         return this.directlySetCurrentUser(null);
       }
@@ -344,10 +398,17 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       this.redirectUser &&
       this.redirectUser._redirectEventId === futureCurrentUser._redirectEventId
     ) {
-      return this.directlySetCurrentUser(futureCurrentUser);
+      return this.directlySetCurrentUser(
+        futureCurrentUser,
+        /* persistBeforeUpdatingState */ false,
+        /* skipPersistence */ futureCurrentUser === previouslyStoredUser
+      );
     }
 
-    return this.reloadAndSetCurrentUserOrClear(futureCurrentUser);
+    return this.reloadAndSetCurrentUserOrClear(
+      futureCurrentUser,
+      futureCurrentUser === previouslyStoredUser ? initialUserJson : null
+    );
   }
 
   private async tryRedirectSignIn(
@@ -388,7 +449,8 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
   }
 
   private async reloadAndSetCurrentUserOrClear(
-    user: UserInternal
+    user: UserInternal,
+    persistedUserJson: string | null = null
   ): Promise<void> {
     try {
       await _reloadWithoutSaving(user);
@@ -400,7 +462,23 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       }
     }
 
-    return this.directlySetCurrentUser(user);
+    const fromStorage = persistedUserJson !== null;
+    const unchanged =
+      fromStorage && JSON.stringify(user.toJSON()) === persistedUserJson;
+    if (!fromStorage || unchanged) {
+      return this.directlySetCurrentUser(
+        user,
+        /* persistBeforeUpdatingState */ false,
+        /* skipPersistence */ unchanged
+      );
+    }
+    // Update memory first so a failed write still leaves the user signed in.
+    await this.directlySetCurrentUser(
+      user,
+      /* persistBeforeUpdatingState */ false,
+      /* skipPersistence */ true
+    );
+    return this.directlyPersistUserIfSameUid(user);
   }
 
   useDeviceLanguage(): void {
@@ -452,7 +530,13 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     }
 
     return this.queue(async () => {
-      await this.directlySetCurrentUser(user as UserInternal | null);
+      if (this._deleted) {
+        return;
+      }
+      await this.directlySetCurrentUser(
+        user as UserInternal | null,
+        /* persistBeforeUpdatingState */ true
+      );
       this.notifyAuthListeners();
     });
   }
@@ -683,9 +767,52 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     return null;
   }
 
+  private async directlyPersistUserIfSameUid(
+    user: UserInternal
+  ): Promise<void> {
+    if (user !== this.currentUser || this._deleted) {
+      return;
+    }
+    if (!this.persistenceManager) {
+      return;
+    }
+    let result: { persisted: boolean; storedUser?: UserInternal | null };
+    try {
+      result = await this.persistenceManager.setCurrentUserIfSameUid(user);
+    } catch (e) {
+      const originalMessage = (e as Error)?.message || String(e);
+      const error = _errorWithCustomMessage(
+        this,
+        AuthErrorCode.INTERNAL_ERROR,
+        `An internal AuthError has occurred: ${originalMessage}`
+      );
+      error.customData = { originalError: e };
+      throw error;
+    }
+    if (this._deleted || user !== this.currentUser) {
+      return;
+    }
+    if (!result.persisted) {
+      const stored = result.storedUser ?? null;
+      if (stored) {
+        _assert(
+          this.tenantId === stored.tenantId,
+          this,
+          AuthErrorCode.TENANT_ID_MISMATCH
+        );
+      }
+      await this.directlySetCurrentUser(
+        stored,
+        /* persistBeforeUpdatingState */ false,
+        /* skipPersistence */ true
+      );
+      this.notifyAuthListeners();
+    }
+  }
+
   async _persistUserIfCurrent(user: UserInternal): Promise<void> {
     if (user === this.currentUser) {
-      return this.queue(async () => this.directlySetCurrentUser(user));
+      return this.queue(() => this.directlyPersistUserIfSameUid(user));
     }
   }
 
@@ -720,7 +847,7 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
   }
 
   private notifyAuthListeners(): void {
-    if (!this._isInitialized) {
+    if (!this._isInitialized || this._deleted) {
       return;
     }
 
@@ -801,18 +928,26 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
    * because the queue shouldn't rely on another queued callback.
    */
   private async directlySetCurrentUser(
-    user: UserInternal | null
+    user: UserInternal | null,
+    persistBeforeUpdatingState = false,
+    skipPersistence = false
   ): Promise<void> {
-    if (this.currentUser && this.currentUser !== user) {
-      this._currentUser._stopProactiveRefresh();
-    }
-    if (user && this.isProactiveRefreshEnabled) {
-      user._startProactiveRefresh();
+    const updateInMemoryState = (): void => {
+      if (this.currentUser && this.currentUser !== user) {
+        this._currentUser._stopProactiveRefresh();
+      }
+      if (user && this.isProactiveRefreshEnabled && !this._deleted) {
+        user._startProactiveRefresh();
+      }
+
+      this.currentUser = user;
+    };
+
+    if (!persistBeforeUpdatingState || skipPersistence) {
+      updateInMemoryState();
     }
 
-    this.currentUser = user;
-
-    if (this.persistenceManager) {
+    if (this.persistenceManager && !skipPersistence) {
       try {
         if (user) {
           await this.persistenceManager.setCurrentUser(user);
@@ -829,6 +964,16 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
         error.customData = { originalError: e };
         throw error;
       }
+    }
+
+    if (persistBeforeUpdatingState && !skipPersistence) {
+      if (this._deleted) {
+        if (this.currentUser) {
+          this._currentUser._stopProactiveRefresh();
+        }
+        return;
+      }
+      updateInMemoryState();
     }
   }
 

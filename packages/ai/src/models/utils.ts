@@ -59,19 +59,22 @@ export function initApiSettings(ai: AI): ApiSettings {
     apiSettings.getAppCheckToken = () => {
       return Promise.resolve({ token });
     };
-  } else if ((ai as AIService).appCheck) {
-    if (ai.options?.useLimitedUseAppCheckTokens) {
-      apiSettings.getAppCheckToken = () =>
-        (ai as AIService).appCheck!.getLimitedUseToken();
-    } else {
-      apiSettings.getAppCheckToken = () =>
-        (ai as AIService).appCheck!.getToken();
-    }
+  } else {
+    apiSettings.getAppCheckToken = async () => {
+      const appCheck = (ai as AIService).appCheck;
+      if (!appCheck) {
+        return undefined;
+      }
+      return ai.options?.useLimitedUseAppCheckTokens
+        ? appCheck.getLimitedUseToken()
+        : appCheck.getToken();
+    };
   }
 
-  if ((ai as AIService).auth) {
-    apiSettings.getAuthToken = () => (ai as AIService).auth!.getToken();
-  }
+  apiSettings.getAuthToken = async () => {
+    const auth = (ai as AIService).auth;
+    return auth ? auth.getToken() : null;
+  };
 
   return apiSettings;
 }

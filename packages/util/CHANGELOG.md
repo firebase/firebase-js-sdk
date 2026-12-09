@@ -1,5 +1,11 @@
 # @firebase/util
 
+## 1.15.4
+
+### Patch Changes
+
+- [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4) [#10642](https://github.com/firebase/firebase-js-sdk/pull/10642) - Restrict `emulatorHosts` in the `__FIREBASE_DEFAULTS__` cookie to loopback page origins and loopback target hosts, and ignore `forceEnvironment` when supplied via cookie. Apps that relied on cookie-based emulator auto-connect from a non-loopback URL (such as a LAN IP) should call `connect*Emulator()` directly.
+
 ## 1.15.3
 
 ### Patch Changes

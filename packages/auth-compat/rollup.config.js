@@ -17,17 +17,27 @@
 
 import json from '@rollup/plugin-json';
 import resolve from '@rollup/plugin-node-resolve';
-import { uglify } from 'rollup-plugin-uglify';
+import terser from '@rollup/plugin-terser';
 import typescriptPlugin from 'rollup-plugin-typescript2';
 import typescript from 'typescript';
 import { emitModulePackageFile } from '../../scripts/build/rollup_emit_module_package_file.js';
 import pkg from './package.json' with { type: 'json' };
+import tsconfig from './tsconfig.json' with { type: 'json' };
 
 const deps = Object.keys(
   Object.assign({}, pkg.peerDependencies, pkg.dependencies)
 );
 
-const buildPlugins = [json(), resolve(), typescriptPlugin({ typescript })];
+const buildPlugins = [
+  json(),
+  resolve(),
+  typescriptPlugin({
+    typescript,
+    tsconfigOverride: {
+      exclude: [...(tsconfig.exclude || []), '**/*.test.ts']
+    }
+  })
+];
 
 const browserBuilds = [
   {
@@ -119,7 +129,7 @@ const umdBuild = {
              );
            }`
   },
-  plugins: [...buildPlugins, uglify()],
+  plugins: [...buildPlugins, terser({ format: { comments: false } })],
   external: ['@firebase/app-compat', '@firebase/app']
 };
 

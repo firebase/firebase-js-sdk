@@ -1,5 +1,18 @@
 # @firebase/functions
 
+## 0.15.0
+
+### Minor Changes
+
+- [`6f79a31`](https://github.com/firebase/firebase-js-sdk/commit/6f79a318f0f71e1dfad2028ae5d255c06c70ba55) [#10624](https://github.com/firebase/firebase-js-sdk/pull/10624) (fixes [#10600](https://github.com/firebase/firebase-js-sdk/issues/10600)) - Preserve the underlying `fetch` / stream error as `cause` on `FunctionsError` when a callable request fails, and add `signal?: AbortSignal` support to `HttpsCallableOptions`.
+
+### Patch Changes
+
+- Updated dependencies [[`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71), [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/app-check-interop-types@0.3.6
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
 ## 0.14.0
 
 ### Minor Changes

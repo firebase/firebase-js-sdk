@@ -4,11 +4,19 @@
 
 ```ts
 
-import { AnyValueMap } from '@opentelemetry/api-logs';
+import { Attributes } from '@opentelemetry/api';
 import { FirebaseApp } from '@firebase/app';
 
 // @public
-export function breadcrumbs(): CrashlyticsFeature;
+export function all(): BreadcrumbInstrumentation[];
+
+// @public
+export interface BreadcrumbInstrumentation {}
+
+// @public
+export function breadcrumbs(options: {
+    capture: BreadcrumbInstrumentation[];
+}): CrashlyticsFeature;
 
 // @beta
 export interface Crashlytics {
@@ -22,13 +30,19 @@ export interface CrashlyticsFeature {}
 export interface CrashlyticsOptions {
     appVersion?: string;
     captureUnhandledErrors?: boolean;
-    customAttributes?: AnyValueMap;
+    customAttributes?: Attributes;
     endpointUrl?: string;
     // @public
     features?: CrashlyticsFeature[];
     region?: string;
     registerGlobalLoggerProvider?: boolean;
 }
+
+// @public
+export function documentLoads(): BreadcrumbInstrumentation;
+
+// @public
+export function fetchRequests(): BreadcrumbInstrumentation;
 
 // @beta
 export function flush(crashlytics: Crashlytics): Promise<void>;
@@ -39,20 +53,38 @@ app?: FirebaseApp,
 options?: CrashlyticsOptions
 ): Crashlytics;
 
+// @public
+export function lifecycleEvents(): BreadcrumbInstrumentation;
+
 // Warning: (ae-incompatible-release-tags) The symbol "log" is marked as @public, but its signature references "Crashlytics" which is marked as @beta
 //
 // @public
 export function log(
 crashlytics: Crashlytics,
 message: string,
-attributes?: AnyValueMap
+attributes?: Attributes
 ): void;
+
+// @public
+export function navigationTimings(): BreadcrumbInstrumentation;
 
 // @beta
 export function recordError(
 crashlytics: Crashlytics,
 error: unknown,
-attributes?: AnyValueMap
+attributes?: Attributes
 ): void;
+
+// @public
+export function routeChanges(): BreadcrumbInstrumentation;
+
+// @public
+export function userActions(): BreadcrumbInstrumentation;
+
+// @public
+export function webVitals(): BreadcrumbInstrumentation;
+
+// @public
+export function xhrRequests(): BreadcrumbInstrumentation;
 
 ```

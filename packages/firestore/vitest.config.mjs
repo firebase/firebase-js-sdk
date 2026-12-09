@@ -15,32 +15,20 @@
  * limitations under the License.
  */
 
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import ts from 'typescript';
-import createBaseConfig from '../../config/vitest.base.mjs';
+import createBaseConfig, {
+  applyProjectDefaults,
+  isCoverageEnabled
+} from '../../config/vitest.base.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// The `test-firestore` job in `.github/workflows/test-all.yml` runs
-// `find ./packages/firestore/coverage -type f -name "lcov.info"`, which fails
-// if the `coverage` directory does not exist. Create an empty placeholder in CI
-// until Vitest coverage is configured.
-// TODO: Re-enable test coverage reporting across all migrated packages as a
-// follow-up task after the main unit test migration is complete.
-if (process.env.CI) {
-  const coverageDir = path.resolve(__dirname, 'coverage');
-  fs.mkdirSync(coverageDir, { recursive: true });
-  const lcovPath = path.resolve(coverageDir, 'lcov.info');
-  if (!fs.existsSync(lcovPath)) {
-    fs.writeFileSync(lcovPath, '');
-  }
-}
 
 function stripTypeExportsPlugin() {
   // TODO: Use ts.transpileModule per file, for speed
   let program;
+  const enableSourceMap = isCoverageEnabled();
   return {
     name: 'strip-type-exports',
     enforce: 'pre',
@@ -61,7 +49,8 @@ function stripTypeExportsPlugin() {
           ...parsedConfig.options,
           module: ts.ModuleKind.ESNext,
           target: ts.ScriptTarget.ESNext,
-          sourceMap: false,
+          sourceMap: enableSourceMap,
+          inlineSources: enableSourceMap,
           inlineSourceMap: false
         });
       }
@@ -70,13 +59,24 @@ function stripTypeExportsPlugin() {
         return null;
       }
       let emittedCode = null;
+      let emittedMap = null;
       program.emit(sf, (fileName, data) => {
         if (fileName.endsWith('.js')) {
           emittedCode = data;
+        } else if (fileName.endsWith('.js.map')) {
+          emittedMap = data;
         }
       });
       if (emittedCode !== null) {
-        return { code: emittedCode, map: null };
+        let map = null;
+        if (emittedMap) {
+          map = JSON.parse(emittedMap);
+          // tsc writes `sources` relative to the outDir output path; point them
+          // at the module itself so Vite and coverage resolve the right file.
+          map.sources = [cleanId];
+          delete map.sourceRoot;
+        }
+        return { code: emittedCode, map };
       }
       return null;
     }
@@ -178,6 +178,8 @@ config.test.projects = config.test.projects.map(project => {
               USE_MOCK_PERSISTENCE: process.env.USE_MOCK_PERSISTENCE,
               FIRESTORE_RUN_LARGE_DOC_TESTS:
                 process.env.FIRESTORE_RUN_LARGE_DOC_TESTS,
+              FIRESTORE_RUN_COMPREHENSIVE_TESTS:
+                process.env.FIRESTORE_RUN_COMPREHENSIVE_TESTS,
               INCLUDE_FIRESTORE_PERSISTENCE:
                 process.env.INCLUDE_FIRESTORE_PERSISTENCE
             })
@@ -209,10 +211,6 @@ config.test.projects = config.test.projects.map(project => {
     test: {
       ...project.test,
       setupFiles,
-      fileParallelism: false,
-      testTimeout: 20000,
-      hookTimeout: 20000,
-      retry: process.env.CI ? 3 : 0,
       ...(isBrowser
         ? {
             browser: {
@@ -226,8 +224,7 @@ config.test.projects = config.test.projects.map(project => {
                         ? 'firefox'
                         : 'chromium'
                 }
-              ],
-              screenshotFailures: false
+              ]
             },
             isolate: false
           }
@@ -236,6 +233,14 @@ config.test.projects = config.test.projects.map(project => {
       exclude
     }
   };
+});
+
+applyProjectDefaults(config, {
+  testTimeout: 20000,
+  hookTimeout: 20000,
+  retry: process.env.CI ? 3 : 0,
+  fileParallelism: false,
+  screenshotFailures: false
 });
 
 export default config;

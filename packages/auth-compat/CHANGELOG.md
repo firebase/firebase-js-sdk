@@ -1,5 +1,32 @@
 # @firebase/auth-compat
 
+## 0.6.17
+
+### Patch Changes
+
+- [`cf27d0a`](https://github.com/firebase/firebase-js-sdk/commit/cf27d0a7a5e10c1db71c9c45fcdadfb64c6ceeac) [#10743](https://github.com/firebase/firebase-js-sdk/pull/10743) (fixes [#10691](https://github.com/firebase/firebase-js-sdk/issues/10691)) - Fixed an issue where a signed-out user could be signed back in on the next page load if IndexedDB was busy when the page started (#10691). Auth now syncs sign-in state across tabs with `BroadcastChannel` instead of polling IndexedDB every 800 ms, so background tabs no longer hold IndexedDB locks that block other tabs (#10540). While IndexedDB stays blocked, `signOut()` now rejects with `auth/internal-error` instead of appearing to succeed.
+
+- [`059eb62`](https://github.com/firebase/firebase-js-sdk/commit/059eb62a113def2fb6bdc87750e63369d620c4e4) [#10706](https://github.com/firebase/firebase-js-sdk/pull/10706) - Upgrade `@rollup/plugin-terser` to `1.0.2` and replace `rollup-plugin-uglify` with `@rollup/plugin-terser` in Rollup builds.
+
+- Updated dependencies [[`cf27d0a`](https://github.com/firebase/firebase-js-sdk/commit/cf27d0a7a5e10c1db71c9c45fcdadfb64c6ceeac), [`f889cf1`](https://github.com/firebase/firebase-js-sdk/commit/f889cf1dfd6ada9759e183090596eb0f307e4045), [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/auth@1.13.12
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
+## 0.6.16
+
+### Patch Changes
+
+- Updated dependencies [[`e101b00`](https://github.com/firebase/firebase-js-sdk/commit/e101b004a39fa9ad63212d69f8dc68e825cfcc6a)]:
+  - @firebase/auth@1.13.11
+
+## 0.6.15
+
+### Patch Changes
+
+- Updated dependencies [[`adfab71`](https://github.com/firebase/firebase-js-sdk/commit/adfab71e85b11ec4ed01d1a59a0acef50beb67dd)]:
+  - @firebase/auth@1.13.10
+
 ## 0.6.14
 
 ### Patch Changes

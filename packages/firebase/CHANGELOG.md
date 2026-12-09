@@ -1,5 +1,110 @@
 # firebase
 
+## 13.5.0
+
+### Minor Changes
+
+- [`a763b47`](https://github.com/firebase/firebase-js-sdk/commit/a763b47128a76c703bdfa4e2710ee2a8745cf951) [#10643](https://github.com/firebase/firebase-js-sdk/pull/10643) (fixes [#10635](https://github.com/firebase/firebase-js-sdk/issues/10635)) - Fixed `InferenceMode.ONLY_ON_DEVICE` sending requests to the cloud when the on-device model API isn't available (for example, in browsers without Chrome's `LanguageModel` API, or in Node). `generateContent()`, `generateContentStream()`, chat, and `initializeDeviceModel()` now throw an `AIError` with code `API_NOT_ENABLED`, and `countTokens()` throws its existing `UNSUPPORTED` error.
+
+  In `ONLY_ON_DEVICE` mode, inference methods also now throw an `AIError` with the new code `DEVICE_MODEL_NOT_INITIALIZED` if the on-device model needs to be downloaded and `initializeDeviceModel()` hasn't been called to start the download.
+
+- [`964465c`](https://github.com/firebase/firebase-js-sdk/commit/964465c5332f96ffdfcc20f4832fa88f209af813) [#10722](https://github.com/firebase/firebase-js-sdk/pull/10722) - Added an optional `getLimitedUseToken` method to `CustomProviderOptions` (and the compat `AppCheckProvider` interface) so custom App Check providers can supply tokens suitable for limited-use consumption. When `getLimitedUseToken` is not provided and a limited-use token is requested, `CustomProvider` logs a debug message and falls back to `getToken`.
+
+- [`6f79a31`](https://github.com/firebase/firebase-js-sdk/commit/6f79a318f0f71e1dfad2028ae5d255c06c70ba55) [#10624](https://github.com/firebase/firebase-js-sdk/pull/10624) (fixes [#10600](https://github.com/firebase/firebase-js-sdk/issues/10600)) - Preserve the underlying `fetch` / stream error as `cause` on `FunctionsError` when a callable request fails, and add `signal?: AbortSignal` support to `HttpsCallableOptions`.
+
+- [`c892af1`](https://github.com/firebase/firebase-js-sdk/commit/c892af1683ac9e57ab978af2ff7a3c608dcaf27b) [#10711](https://github.com/firebase/firebase-js-sdk/pull/10711) - Graduate Pipeline window functions from Public Preview to GA.
+
+### Patch Changes
+
+- [`059eb62`](https://github.com/firebase/firebase-js-sdk/commit/059eb62a113def2fb6bdc87750e63369d620c4e4) [#10706](https://github.com/firebase/firebase-js-sdk/pull/10706) - Upgrade `@rollup/plugin-terser` to `1.0.2` and replace `rollup-plugin-uglify` with `@rollup/plugin-terser` in Rollup builds.
+
+- Updated dependencies [[`8fec55e`](https://github.com/firebase/firebase-js-sdk/commit/8fec55e05abbd5bd807be274d8ea9e4c0639641c), [`a763b47`](https://github.com/firebase/firebase-js-sdk/commit/a763b47128a76c703bdfa4e2710ee2a8745cf951), [`964465c`](https://github.com/firebase/firebase-js-sdk/commit/964465c5332f96ffdfcc20f4832fa88f209af813), [`ebac1ae`](https://github.com/firebase/firebase-js-sdk/commit/ebac1ae8ed0df0c1620bcad0a0ec9c6f7773ee2e), [`3a72b22`](https://github.com/firebase/firebase-js-sdk/commit/3a72b22875a893038b1d084dd66765853b36711d), [`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71), [`cf27d0a`](https://github.com/firebase/firebase-js-sdk/commit/cf27d0a7a5e10c1db71c9c45fcdadfb64c6ceeac), [`f889cf1`](https://github.com/firebase/firebase-js-sdk/commit/f889cf1dfd6ada9759e183090596eb0f307e4045), [`8080b94`](https://github.com/firebase/firebase-js-sdk/commit/8080b94b674931ed5131d7471890a16817298f39), [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4), [`ef88796`](https://github.com/firebase/firebase-js-sdk/commit/ef887969e32a3ebc52d49f0be1d463748205db04), [`5b2e788`](https://github.com/firebase/firebase-js-sdk/commit/5b2e788c0207c20540bdd8a2295627d1845e9835), [`15799da`](https://github.com/firebase/firebase-js-sdk/commit/15799daaa1a95751c5dbbce6a33d6c61f5b53ee8), [`5774594`](https://github.com/firebase/firebase-js-sdk/commit/5774594e08db8277e61d4ed408e325692398945c), [`b614826`](https://github.com/firebase/firebase-js-sdk/commit/b61482639cc492cb69d7ddcab3a6e2e786361d1b), [`cb84bcb`](https://github.com/firebase/firebase-js-sdk/commit/cb84bcbe923fdeca8f52cfdc1086cb015f7e3eaf), [`6f79a31`](https://github.com/firebase/firebase-js-sdk/commit/6f79a318f0f71e1dfad2028ae5d255c06c70ba55), [`6ae441a`](https://github.com/firebase/firebase-js-sdk/commit/6ae441ab3b503e4173e628a518180229951f4fca), [`c892af1`](https://github.com/firebase/firebase-js-sdk/commit/c892af1683ac9e57ab978af2ff7a3c608dcaf27b), [`059eb62`](https://github.com/firebase/firebase-js-sdk/commit/059eb62a113def2fb6bdc87750e63369d620c4e4), [`6e8b0eb`](https://github.com/firebase/firebase-js-sdk/commit/6e8b0eb9e64365fb7c4b44359949a83f865c41c4)]:
+  - @firebase/ai@3.2.0
+  - @firebase/app-check@0.14.0
+  - @firebase/app-check-compat@0.5.0
+  - @firebase/auth@1.13.12
+  - @firebase/auth-compat@0.6.17
+  - @firebase/app@0.16.8
+  - @firebase/crashlytics@0.2.1
+  - @firebase/util@1.15.4
+  - @firebase/data-connect@0.7.5
+  - @firebase/firestore@4.21.0
+  - @firebase/functions@0.15.0
+  - @firebase/database@1.1.7
+  - @firebase/storage@0.14.7
+  - @firebase/storage-compat@0.4.7
+  - @firebase/analytics@0.10.27
+  - @firebase/app-compat@0.5.24
+  - @firebase/installations@0.6.25
+  - @firebase/messaging@0.13.4
+  - @firebase/performance@0.7.15
+  - @firebase/remote-config@0.10.1
+  - @firebase/analytics-compat@0.2.33
+  - @firebase/database-compat@2.1.9
+  - @firebase/firestore-compat@0.4.19
+  - @firebase/functions-compat@0.5.1
+  - @firebase/installations-compat@0.2.25
+  - @firebase/messaging-compat@0.2.31
+  - @firebase/performance-compat@0.2.28
+  - @firebase/remote-config-compat@0.2.32
+
+## 13.4.0
+
+### Minor Changes
+
+- [`79b89f2`](https://github.com/firebase/firebase-js-sdk/commit/79b89f2939e584da90d3670dc576852fd1a6f4a7) [#10620](https://github.com/firebase/firebase-js-sdk/pull/10620) - Upgraded OpenTelemetry dependencies to 3.x (`@opentelemetry/api` 1.10.0, SDKs 3.1.1, exporters and instrumentations 0.301.2, `@opentelemetry/browser-instrumentation` 0.11.0, `@opentelemetry/instrumentation-document-load` 0.70.0, and `@opentelemetry/semantic-conventions` 1.45.0), removing deprecated `@opentelemetry/api-logs`, `@opentelemetry/sdk-trace-base`, and `@opentelemetry/sdk-trace-web` dependencies, and updated public attribute types (`CrashlyticsOptions.customAttributes`, `log()`, and `recordError()`) to use `Attributes` from `@opentelemetry/api`.
+
+### Patch Changes
+
+- Updated dependencies [[`79b89f2`](https://github.com/firebase/firebase-js-sdk/commit/79b89f2939e584da90d3670dc576852fd1a6f4a7), [`e101b00`](https://github.com/firebase/firebase-js-sdk/commit/e101b004a39fa9ad63212d69f8dc68e825cfcc6a)]:
+  - @firebase/crashlytics@0.2.0
+  - @firebase/app@0.16.7
+  - @firebase/auth@1.13.11
+  - @firebase/analytics@0.10.26
+  - @firebase/app-check@0.13.2
+  - @firebase/app-compat@0.5.23
+  - @firebase/auth-compat@0.6.16
+  - @firebase/analytics-compat@0.2.32
+  - @firebase/app-check-compat@0.4.8
+
+## 13.3.0
+
+### Minor Changes
+
+- [`36a8dda`](https://github.com/firebase/firebase-js-sdk/commit/36a8ddaa8b13f3f81b026c44c6ab701b53103666) [#10504](https://github.com/firebase/firebase-js-sdk/pull/10504) - Added `SpeechMetadata` and `TextPart.speechMetadata` (in Public Preview) to specify the speaker and vocal style for a piece of text when generating speech with Gemini TTS models.
+
+- [`b464f6c`](https://github.com/firebase/firebase-js-sdk/commit/b464f6cca230e0f82520b5f84fc12cb9f0d8a793) [#10401](https://github.com/firebase/firebase-js-sdk/pull/10401) - Added support for window functions in Pipelines. Window functions are in preview until the backend launch is announced in the [Firestore release notes](https://docs.cloud.google.com/firestore/docs/release-notes).
+
+- [`1ffc994`](https://github.com/firebase/firebase-js-sdk/commit/1ffc994f68f272f0cea12387a588fffe4c590066) [#10541](https://github.com/firebase/firebase-js-sdk/pull/10541) - Deprecated `RemoteConfigOptions.templateId` and `RemoteConfigOptions.initialFetchResponse`. Remote Config server-side rendering (SSR) hydration is no longer supported, and server templates (`"firebase-server"`) can't be fetched from client apps. These options will be removed in a future major release.
+
+### Patch Changes
+
+- [`cd161bf`](https://github.com/firebase/firebase-js-sdk/commit/cd161bf5be6a4ec7bb6b27073ca7af764bc7e933) [#10591](https://github.com/firebase/firebase-js-sdk/pull/10591) - Fixed an issue where `response.promptFeedback` was always `undefined` for `GoogleAIBackend` responses because the mapped prompt feedback was assigned to the wrong property.
+
+- [`6746f86`](https://github.com/firebase/firebase-js-sdk/commit/6746f8607f064ad93979c0a1005631a40ae7f5a8) [#10592](https://github.com/firebase/firebase-js-sdk/pull/10592) - Fixed the compat CDN bundles `firebase-compat.js` and `firebase-firestore-compat.js`, which contained ES2022 syntax (static class fields) and failed to load in browsers that support only ES2020.
+
+- [`6746f86`](https://github.com/firebase/firebase-js-sdk/commit/6746f8607f064ad93979c0a1005631a40ae7f5a8) [#10592](https://github.com/firebase/firebase-js-sdk/pull/10592) - Fixed the Crashlytics CDN bundle (`firebase-crashlytics.js`), which imported Node.js built-in modules such as `fs` and `zlib` and failed to load in browsers.
+
+- [`54e602c`](https://github.com/firebase/firebase-js-sdk/commit/54e602c78ed6af1a025cd9fe86630aa3056cb647) [#10568](https://github.com/firebase/firebase-js-sdk/pull/10568) - Fixed an issue where `documentSnapshotFromJSON()` and `querySnapshotFromJSON()` threw an error when the snapshot data or document path contained multi-byte UTF-8 characters (such as em-dashes, emoji, or accented characters). ([#10557](https://github.com/firebase/firebase-js-sdk/issues/10557))
+
+- [`79c5c47`](https://github.com/firebase/firebase-js-sdk/commit/79c5c4755e4c29aee493105c4876ac42477ae2a3) [#10571](https://github.com/firebase/firebase-js-sdk/pull/10571) - Fix transactions becoming permanently stuck after overlapping writes cancel the same in-flight transaction more than once.
+
+- [`94fc24e`](https://github.com/firebase/firebase-js-sdk/commit/94fc24e6c4aad730e1ee7a1a40878bb503582f81) [#10599](https://github.com/firebase/firebase-js-sdk/pull/10599) (fixes [#8837](https://github.com/firebase/firebase-js-sdk/issues/8837)) - TypeScript versions older than 4.5, which can't parse the Firebase type declarations, now report that Firebase requires TypeScript 4.5 or later. TypeScript leaves out this error if other type declarations, such as a recent `@types/node`, also fail to parse.
+
+- Updated dependencies [[`c0a4c7b`](https://github.com/firebase/firebase-js-sdk/commit/c0a4c7ba42ce3110b61ef2e8986a77995141bb2b), [`cd161bf`](https://github.com/firebase/firebase-js-sdk/commit/cd161bf5be6a4ec7bb6b27073ca7af764bc7e933), [`adfab71`](https://github.com/firebase/firebase-js-sdk/commit/adfab71e85b11ec4ed01d1a59a0acef50beb67dd), [`36a8dda`](https://github.com/firebase/firebase-js-sdk/commit/36a8ddaa8b13f3f81b026c44c6ab701b53103666), [`a61f2f0`](https://github.com/firebase/firebase-js-sdk/commit/a61f2f0de86114b58192d1449ec0183ec3dbeeea), [`b464f6c`](https://github.com/firebase/firebase-js-sdk/commit/b464f6cca230e0f82520b5f84fc12cb9f0d8a793), [`54e602c`](https://github.com/firebase/firebase-js-sdk/commit/54e602c78ed6af1a025cd9fe86630aa3056cb647), [`79c5c47`](https://github.com/firebase/firebase-js-sdk/commit/79c5c4755e4c29aee493105c4876ac42477ae2a3), [`1ffc994`](https://github.com/firebase/firebase-js-sdk/commit/1ffc994f68f272f0cea12387a588fffe4c590066), [`96fb62c`](https://github.com/firebase/firebase-js-sdk/commit/96fb62ce1050c6a1371a7a84762cb48877d541d9)]:
+  - @firebase/ai@3.1.0
+  - @firebase/auth@1.13.10
+  - @firebase/app@0.16.6
+  - @firebase/crashlytics@0.1.1
+  - @firebase/firestore@4.20.0
+  - @firebase/database@1.1.6
+  - @firebase/remote-config@0.10.0
+  - @firebase/auth-compat@0.6.15
+  - @firebase/app-compat@0.5.22
+  - @firebase/firestore-compat@0.4.18
+  - @firebase/database-compat@2.1.8
+  - @firebase/remote-config-compat@0.2.31
+
 ## 13.2.0
 
 ### Minor Changes

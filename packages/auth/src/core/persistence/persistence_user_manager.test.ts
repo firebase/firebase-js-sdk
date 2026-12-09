@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+import { FetchProvider } from '../util/fetch_provider';
 import { testAuth, testUser, TestAuth } from '../../../test/helpers/mock_auth';
 import { UserImpl } from '../user/user_impl';
 import { _getInstance } from '../util/instantiator';
@@ -71,6 +72,26 @@ describe('core/persistence/persistence_user_manager', () => {
       stub._isAvailable.mockResolvedValue(true);
       const manager = await PersistenceUserManager.create(auth, [persistence]);
       expect(manager.persistence).toBe(persistence);
+    });
+
+    it('swallows rejections from auth._onStorageEvent in storage event listener', async () => {
+      const { persistence, stub } = makePersistence();
+      stub._isAvailable.mockResolvedValue(true);
+      const onStorageEventSpy = vi
+        .spyOn(auth, '_onStorageEvent')
+        .mockRejectedValueOnce(new Error('DB_TIMEOUT'));
+
+      const manager = await PersistenceUserManager.create(auth, [persistence]);
+      const listener = stub._addListener.mock.calls[0][1];
+      listener(null);
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(onStorageEventSpy).toHaveBeenCalledTimes(1);
+      manager.delete();
+      expect(stub._removeListener).toHaveBeenCalledWith(
+        'firebase:authUser:test-api-key:test-app',
+        listener
+      );
     });
 
     it('chooses the first one with a user', async () => {
@@ -146,9 +167,11 @@ describe('core/persistence/persistence_user_manager', () => {
       c.stub._get.mockResolvedValue(testUser(auth, 'wrong-uid').toJSON());
 
       let persistedUserInA: PersistenceValue | null = null;
-      a.stub._set.mockImplementation(async (_, value) => {
-        persistedUserInA = value;
-      });
+      a.stub._set.mockImplementation(
+        async (_: string, value: PersistenceValue) => {
+          persistedUserInA = value;
+        }
+      );
       a.stub._get.mockImplementation(async () => persistedUserInA);
 
       const out = await PersistenceUserManager.create(auth, search);
@@ -183,9 +206,11 @@ describe('core/persistence/persistence_user_manager', () => {
       c.stub._get.mockResolvedValue(testUser(auth, 'wrong-uid').toJSON());
 
       let persistedUserInB: PersistenceValue | null = null;
-      b.stub._set.mockImplementation(async (_, value) => {
-        persistedUserInB = value;
-      });
+      b.stub._set.mockImplementation(
+        async (_: string, value: PersistenceValue) => {
+          persistedUserInB = value;
+        }
+      );
       b.stub._get.mockImplementation(async () => persistedUserInB);
 
       const out = await PersistenceUserManager.create(auth, search);
@@ -204,6 +229,184 @@ describe('core/persistence/persistence_user_manager', () => {
 
       expect(out.persistence).toBe(b.persistence);
       expect((await out.getCurrentUser())!.uid).toBe(user.uid);
+    });
+
+    it('keeps primary persistence with existing user and skips migration when _probeAvailability timed out (#10691)', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const search = [a.persistence, b.persistence];
+      const auth = await testAuth();
+      const user = testUser(auth, 'uid');
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(user.toJSON());
+      b.stub._get.mockResolvedValue(null);
+
+      const out = await PersistenceUserManager.create(auth, search);
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
+      // Readable secondary stores are still purged to clean up any pre-existing stale duplicates
+      expect(b.stub._remove).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
+      expect(out.persistence).toBe(a.persistence);
+      expect((await out.getCurrentUser())?.uid).toBe('uid');
+    });
+
+    it('purges pre-existing stale copy in readable secondary store when primary times out with existing user (#10691 upgrade)', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'uid-stale');
+      a.stub._isAvailable.mockResolvedValue(false);
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(user.toJSON());
+      b.stub._get.mockResolvedValue(user.toJSON());
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(out.persistence).toBe(a.persistence);
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
+      expect(b.stub._remove).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
+    });
+
+    it('purges readable non-migratable secondary store when primary times out with an existing user and migrationHierarchy is empty', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.SESSION, false);
+      const user = testUser(auth, 'uid-no-migration-target');
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(user.toJSON());
+      b.stub._get.mockResolvedValue(user.toJSON());
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(out.persistence).toBe(a.persistence);
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
+      expect(b.stub._remove).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
+    });
+
+    it('migrates existing user when _probeAvailability reports permanent non-timeout unavailability', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'uid-perm');
+      a.stub._isAvailable.mockResolvedValue(false);
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: false });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(user.toJSON());
+      b.stub._get.mockResolvedValue(null);
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(a.stub._probeAvailability).toHaveBeenCalledTimes(1);
+      expect(a.stub._isAvailable).not.toHaveBeenCalled();
+      expect(out.persistence).toBe(b.persistence);
+      expect(b.stub._set).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app',
+        user.toJSON()
+      );
+      expect(a.stub._remove).toHaveBeenCalledExactlyOnceWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
+    });
+
+    it('falls back to secondary persistence and skips _remove on primary when primary has no user and _probeAvailability timed out', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const search = [a.persistence, b.persistence];
+      const auth = await testAuth();
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(null);
+      b.stub._get.mockResolvedValue(null);
+
+      const out = await PersistenceUserManager.create(auth, search);
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
+      expect(out.persistence).toBe(b.persistence);
+    });
+
+    it('falls back to secondary user and skips _remove on primary when primary has no user and _probeAvailability timed out', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'secondary-uid');
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      b.stub._isAvailable.mockResolvedValue(true);
+      a.stub._get.mockResolvedValue(null);
+      b.stub._get.mockResolvedValue(user.toJSON());
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(out.persistence).toBe(b.persistence);
+      expect((await out.getCurrentUser())?.uid).toBe('secondary-uid');
+      expect(a.stub._remove).not.toHaveBeenCalled();
+    });
+
+    it('uses per-call _probeAvailability result across concurrent startups without shared mutable state', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'uid-concurrent');
+      a.stub._get.mockResolvedValue(user.toJSON());
+      a.stub._isAvailable.mockResolvedValue(false);
+      let resolveFirst!: (val: {
+        available: boolean;
+        timedOut: boolean;
+      }) => void;
+      const firstProbe = new Promise<{ available: boolean; timedOut: boolean }>(
+        res => {
+          resolveFirst = res;
+        }
+      );
+      a.stub._probeAvailability = vi
+        .fn()
+        .mockReturnValueOnce(firstProbe)
+        .mockResolvedValueOnce({ available: true, timedOut: false });
+      b.stub._isAvailable.mockResolvedValue(true);
+
+      const firstCreate = PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      const secondCreate = PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      const secondOut = await secondCreate;
+      resolveFirst({ available: false, timedOut: true });
+      const firstOut = await firstCreate;
+
+      expect(a.stub._probeAvailability).toHaveBeenCalledTimes(2);
+      expect(a.stub._isAvailable).not.toHaveBeenCalled();
+      expect(firstOut.persistence).toBe(a.persistence);
+      expect(secondOut.persistence).toBe(a.persistence);
+      expect(b.stub._set).not.toHaveBeenCalled();
+      expect(a.stub._remove).not.toHaveBeenCalled();
     });
 
     it('uses default user key if none provided', async () => {
@@ -242,6 +445,117 @@ describe('core/persistence/persistence_user_manager', () => {
       expect(a.stub._get).toHaveBeenCalledTimes(1);
       expect(b.stub._get).toHaveBeenCalledTimes(1);
       expect(c.stub._get).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to next available persistence, loads user, and skips _remove on primary when primary _get throws', async () => {
+      const brokenPrimary = makePersistence(PersistenceType.LOCAL, true);
+      const fallbackSecondary = makePersistence(PersistenceType.LOCAL, true);
+      const thirdPersistence = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'fallback-uid');
+
+      brokenPrimary.stub._isAvailable.mockRejectedValue(
+        new Error('IndexedDB open failed')
+      );
+      brokenPrimary.stub._get.mockRejectedValue(
+        new Error('IndexedDB read failed')
+      );
+      brokenPrimary.stub._remove.mockRejectedValue(
+        new Error('IndexedDB remove failed')
+      );
+
+      fallbackSecondary.stub._isAvailable.mockResolvedValue(true);
+      fallbackSecondary.stub._get.mockResolvedValue(user.toJSON());
+      thirdPersistence.stub._isAvailable.mockResolvedValue(true);
+
+      const out = await PersistenceUserManager.create(auth, [
+        brokenPrimary.persistence,
+        fallbackSecondary.persistence,
+        thirdPersistence.persistence
+      ]);
+
+      expect(out.persistence).toBe(fallbackSecondary.persistence);
+      expect((await out.getCurrentUser())?.uid).toBe('fallback-uid');
+      // Never delete from a persistence store whose _get threw
+      expect(brokenPrimary.stub._remove).not.toHaveBeenCalled();
+      expect(thirdPersistence.stub._remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips _remove on persistence whose _get threw even when _isAvailable succeeded and no user is found anywhere', async () => {
+      const brokenPrimary = makePersistence(PersistenceType.LOCAL, true);
+      const fallbackSecondary = makePersistence(PersistenceType.LOCAL, true);
+      const thirdPersistence = makePersistence(PersistenceType.LOCAL, true);
+
+      brokenPrimary.stub._isAvailable.mockResolvedValue(true);
+      brokenPrimary.stub._get.mockRejectedValue(new Error('DB_TIMEOUT'));
+
+      fallbackSecondary.stub._isAvailable.mockResolvedValue(true);
+      fallbackSecondary.stub._get.mockResolvedValue(null);
+      thirdPersistence.stub._isAvailable.mockResolvedValue(true);
+      thirdPersistence.stub._get.mockResolvedValue(null);
+
+      const out = await PersistenceUserManager.create(auth, [
+        fallbackSecondary.persistence,
+        brokenPrimary.persistence,
+        thirdPersistence.persistence
+      ]);
+
+      expect(out.persistence).toBe(fallbackSecondary.persistence);
+      expect(await out.getCurrentUser()).toBeNull();
+      // Never delete from a store we couldn't read, while still cleaning readable non-selected stores
+      expect(brokenPrimary.stub._remove).not.toHaveBeenCalled();
+      expect(thirdPersistence.stub._remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps persistence with user when _shouldAllowMigration is true but no other migration target is available', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'existing-local-uid');
+
+      // Simulate #10540 with single [indexedDBLocalPersistence] where readwrite (_isAvailable)
+      // fails due to a suspended background tab, while readonly (_get) still succeeds.
+      a.stub._isAvailable.mockResolvedValue(false);
+      a.stub._get.mockResolvedValue(user.toJSON());
+
+      const out = await PersistenceUserManager.create(auth, [a.persistence]);
+      // Should keep `a.persistence` rather than polluting the shared inMemoryPersistence singleton
+      expect(out.persistence).toBe(a.persistence);
+      expect((await out.getCurrentUser())?.uid).toBe('existing-local-uid');
+    });
+
+    it('reads user via _get before probing _isAvailable so a readwrite probe cannot block readonly user discovery (#10540)', async () => {
+      const a = makePersistence(PersistenceType.LOCAL, true);
+      const b = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'pre-probe-uid');
+
+      // Simulate real browser IndexedDB FIFO lock manager: once `_isAvailable()` queues a
+      // `readwrite` transaction behind a frozen tab's `readonly` transaction, subsequent
+      // `readonly` (`_get`) transactions on that store also block/fail.
+      let writeProbeQueued = false;
+      a.stub._isAvailable.mockImplementation(async () => {
+        writeProbeQueued = true;
+        return false;
+      });
+      a.stub._get.mockImplementation(async () => {
+        if (writeProbeQueued) {
+          throw new Error('DB_TIMEOUT');
+        }
+        return user.toJSON();
+      });
+      b.stub._isAvailable.mockResolvedValue(true);
+
+      let migratedUser: PersistenceValue | null = null;
+      b.stub._set.mockImplementation(
+        async (_: string, val: PersistenceValue) => {
+          migratedUser = val;
+        }
+      );
+      b.stub._get.mockImplementation(async () => migratedUser);
+
+      const out = await PersistenceUserManager.create(auth, [
+        a.persistence,
+        b.persistence
+      ]);
+      expect(out.persistence).toBe(b.persistence);
+      expect((await out.getCurrentUser())?.uid).toBe('pre-probe-uid');
     });
   });
 
@@ -337,6 +651,79 @@ describe('core/persistence/persistence_user_manager', () => {
           user.toJSON()
         );
       });
+    });
+
+    it('#_consumeInitialUser returns user once when availability probe timed out, and null otherwise', async () => {
+      const timedOut = makePersistence(PersistenceType.LOCAL);
+      const user = testUser(auth, 'initial-uid');
+      timedOut.stub._isAvailable.mockResolvedValue(false);
+      timedOut.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      timedOut.stub._get.mockResolvedValue(user.toJSON());
+
+      const createdTimedOut = await PersistenceUserManager.create(auth, [
+        timedOut.persistence
+      ]);
+      expect(timedOut.stub._get).toHaveBeenCalledTimes(1);
+      expect(createdTimedOut._consumeInitialUser()?.uid).toBe('initial-uid');
+      expect(timedOut.stub._get).toHaveBeenCalledTimes(1);
+      expect(createdTimedOut._consumeInitialUser()).toBeNull();
+
+      const healthy = makePersistence(PersistenceType.LOCAL);
+      healthy.stub._isAvailable.mockResolvedValue(true);
+      healthy.stub._get.mockResolvedValue(user.toJSON());
+      const createdHealthy = await PersistenceUserManager.create(auth, [
+        healthy.persistence
+      ]);
+      expect(createdHealthy._consumeInitialUser()).toBeNull();
+    });
+
+    it('#setCurrentUserIfSameUid delegates to _setIf and parses existingValue on mismatch', async () => {
+      const { persistence, stub } = makePersistence(PersistenceType.LOCAL);
+      const userA = testUser(auth, 'uid-a');
+      const userB = testUser(auth, 'uid-b');
+      stub._setIf = vi.fn(
+        async (
+          _key: string,
+          _value: PersistenceValue,
+          condition: (existing: PersistenceValue | null) => boolean
+        ) => {
+          expect(condition(userA.toJSON())).toBe(true);
+          expect(condition(userB.toJSON())).toBe(false);
+          expect(condition(null)).toBe(false);
+          return { persisted: false, existingValue: userB.toJSON() };
+        }
+      );
+
+      const created = await PersistenceUserManager.create(auth, [persistence]);
+      const result = await created.setCurrentUserIfSameUid(userA);
+
+      expect(stub._setIf).toHaveBeenCalledTimes(1);
+      expect(result.persisted).toBe(false);
+      expect(result.storedUser?.uid).toBe('uid-b');
+    });
+
+    it('#setCurrentUserIfSameUid treats non-object existingValue as null without calling fetch', async () => {
+      const { persistence, stub } = makePersistence(PersistenceType.LOCAL);
+      const userA = testUser(auth, 'uid-a');
+      const fetchSpy = vi.spyOn(FetchProvider, 'fetch');
+      try {
+        stub._setIf = vi.fn().mockResolvedValue({
+          persisted: false,
+          existingValue: 'unexpected-raw-string'
+        });
+
+        const created = await PersistenceUserManager.create(auth, [
+          persistence
+        ]);
+        const result = await created.setCurrentUserIfSameUid(userA);
+
+        expect(result).toEqual({ persisted: false, storedUser: null });
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
     });
   });
 });

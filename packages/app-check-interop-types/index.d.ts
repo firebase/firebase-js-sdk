@@ -15,28 +15,48 @@
  * limitations under the License.
  */
 
+/**
+ * The App Check surface other Firebase products use to attach tokens to their
+ * requests.
+ *
+ * How to use it:
+ * - `getToken()` never rejects. When the result has `error` set, `token` is a
+ *   placeholder, not a credential. Send it in the App Check header or omit the
+ *   header, whichever the backend expects. Either way an App Check-enforced
+ *   backend rejects the request.
+ * - Listeners added with `addTokenListener()` are only called with new valid
+ *   tokens, never with placeholders or errors.
+ */
 export interface FirebaseAppCheckInternal {
-  // Get the current AttestationToken. Attaches to the most recent in-flight request if one
-  // is present. Returns null if no token is present and no token requests are in-flight.
+  /**
+   * Gets the current App Check token, or a new one if it is missing or expired
+   * (or `forceRefresh` is set). Joins an exchange already in flight. Never
+   * rejects: on failure the result has `error` set and `token` is a
+   * placeholder.
+   */
   getToken(forceRefresh?: boolean): Promise<AppCheckTokenResult>;
 
-  // Always returns a fresh limited-use token suitable for Replay Protection.
-  // The returned token must be used and consumed as soon as possible.
+  /**
+   * Always returns a fresh limited-use token suitable for Replay Protection.
+   * The returned token must be used and consumed as soon as possible.
+   */
   getLimitedUseToken(): Promise<AppCheckTokenResult>;
 
-  // Registers a listener to changes in the token state. There can be more than one listener
-  // registered at the same time for one or more FirebaseAppAttestation instances. The
-  // listeners call back on the UI thread whenever the current token associated with this
-  // FirebaseAppAttestation changes.
+  /**
+   * Registers a listener that is called with each new valid token. Listeners
+   * added here are never called with a placeholder or an error.
+   */
   addTokenListener(listener: AppCheckTokenListener): void;
 
-  // Unregisters a listener to changes in the token state.
+  /** Unregisters a listener added with `addTokenListener()`. */
   removeTokenListener(listener: AppCheckTokenListener): void;
 }
 
 type AppCheckTokenListener = (token: AppCheckTokenResult) => void;
 
-// If the error field is defined, the token field will be populated with a dummy token
+/**
+ * If `error` is set, `token` is a placeholder, not a credential.
+ */
 interface AppCheckTokenResult {
   readonly token: string;
   readonly error?: Error;

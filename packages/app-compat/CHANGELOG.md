@@ -1,5 +1,28 @@
 # @firebase/app-compat
 
+## 0.5.24
+
+### Patch Changes
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/app@0.16.8
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
+## 0.5.23
+
+### Patch Changes
+
+- Updated dependencies [[`e101b00`](https://github.com/firebase/firebase-js-sdk/commit/e101b004a39fa9ad63212d69f8dc68e825cfcc6a)]:
+  - @firebase/app@0.16.7
+
+## 0.5.22
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @firebase/app@0.16.6
+
 ## 0.5.21
 
 ### Patch Changes

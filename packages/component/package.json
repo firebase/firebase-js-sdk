@@ -1,6 +1,6 @@
 {
   "name": "@firebase/component",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "description": "Firebase Component Platform",
   "author": "Firebase <firebase-support@google.com> (https://firebase.google.com/)",
   "main": "dist/index.cjs.js",
@@ -26,13 +26,14 @@
     "test": "run-p --npm-path npm lint test:all",
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "vitest run --project=browser",
     "test:browser:debug": "vitest --project=browser --browser.headless=false",
     "test:node": "vitest run --project=node",
     "trusted-type-check": "tsec -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@firebase/util": "1.15.3",
+    "@firebase/util": "1.15.4",
     "tslib": "^2.1.0"
   },
   "license": "Apache-2.0",
@@ -50,12 +51,6 @@
     "url": "https://github.com/firebase/firebase-js-sdk/issues"
   },
   "typings": "dist/index.d.ts",
-  "nyc": {
-    "extension": [
-      ".ts"
-    ],
-    "reportDir": "./coverage/node"
-  },
   "engines": {
     "node": ">=24.12.0"
   }

@@ -36,6 +36,7 @@ import {
   _assert,
   _serverAppCurrentUserOperationNotSupportedError
 } from '../util/assert';
+import { _logWarn } from '../util/log';
 import { getIdTokenResult } from './id_token_result';
 import { _logoutIfInvalidated } from './invalidation';
 import { ProactiveRefresh } from './proactive_refresh';
@@ -108,7 +109,11 @@ export class UserImpl implements UserInternal {
 
     if (this.accessToken !== accessToken) {
       this.accessToken = accessToken;
-      await this.auth._persistUserIfCurrent(this);
+      try {
+        await this.auth._persistUserIfCurrent(this);
+      } catch (e) {
+        _logWarn(`Failed to persist refreshed token: ${e}`);
+      }
       this.auth._notifyListenersIfCurrent(this);
     }
 
@@ -141,6 +146,7 @@ export class UserImpl implements UserInternal {
     this.providerData = user.providerData.map(userInfo => ({ ...userInfo }));
     this.metadata._copy(user.metadata);
     this.stsTokenManager._assign(user.stsTokenManager);
+    this.accessToken = this.stsTokenManager.accessToken;
   }
 
   _clone(auth: AuthInternal): UserInternal {

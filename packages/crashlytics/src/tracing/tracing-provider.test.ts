@@ -18,21 +18,22 @@
 import { createTracingProvider, OTLPTraceExporter } from './tracing-provider';
 import { FirebaseApp } from '@firebase/app';
 import { CrashlyticsOptions } from '../public-types';
-import { FetchInstrumentation } from '@opentelemetry/instrumentation-fetch';
-import { XMLHttpRequestInstrumentation } from '@opentelemetry/instrumentation-xml-http-request';
-import { DocumentLoadInstrumentation } from '@opentelemetry/instrumentation-document-load';
-import { context, trace } from '@opentelemetry/api';
+import { context, propagation, trace } from '@opentelemetry/api';
 import { AttributesStore } from '../attributes-store';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { WebTracerProvider } from '@opentelemetry/sdk-trace-web';
-import { CompositePropagator } from '@opentelemetry/core';
+import { StackContextManager } from '@opentelemetry/sdk-trace';
+import { CompositePropagator, ExportResultCode } from '@opentelemetry/core';
 import { TelemetryStore } from '../telemetry-store';
 import { FirebaseAttributesSpanProcessor } from './attributes-span-processor';
 import { OnErrorSpanProcessor } from './on-error-span-processor';
 import { AppCheckProvider } from '../logging/appcheck-provider';
 import { Provider } from '@firebase/component';
 import { AppCheckInternalComponentName } from '@firebase/app-check-interop-types';
+import { breadcrumbs } from '../breadcrumbs';
+import { CrashlyticsFeatureInternal } from '../types';
 import type { MockInstance } from 'vitest';
+import { ATTR_KEY_SESSION_SAMPLING_RATE } from '../constants';
+import { SamplingDecision, SessionSampler } from '../sampling/session-sampler';
 
 describe('createTracingProvider', () => {
   let mockApp: FirebaseApp;
@@ -92,12 +93,20 @@ describe('createTracingProvider', () => {
     expect(provider).toBe(trace.getTracerProvider());
   });
 
-  it('should register the WebTracerProvider globally with a W3CTraceContextPropagator', () => {
+  it('should register the TracerProvider globally with a W3CTraceContextPropagator', () => {
     if (typeof window === 'undefined') {
       return;
     }
 
-    const registerSpy = vi.spyOn(WebTracerProvider.prototype, 'register');
+    const setGlobalTracerProviderSpy = vi.spyOn(
+      trace,
+      'setGlobalTracerProvider'
+    );
+    const setGlobalPropagatorSpy = vi.spyOn(propagation, 'setGlobalPropagator');
+    const setGlobalContextManagerSpy = vi.spyOn(
+      context,
+      'setGlobalContextManager'
+    );
 
     const mockCrashlyticsOptions = {
       endpointUrl: 'http://localhost:4318'
@@ -110,13 +119,18 @@ describe('createTracingProvider', () => {
       mockTelemetryStore
     );
 
-    expect(registerSpy).toHaveBeenCalledTimes(1);
-    const registerArgs = registerSpy.mock.calls[0][0];
-    expect(registerArgs).toBeTruthy();
+    expect(setGlobalTracerProviderSpy).toHaveBeenCalledTimes(1);
+    expect(setGlobalTracerProviderSpy).toHaveBeenCalledWith(provider);
 
-    const propagator = registerArgs!.propagator;
+    expect(setGlobalPropagatorSpy).toHaveBeenCalledTimes(1);
+    const propagator = setGlobalPropagatorSpy.mock.calls[0][0];
     expect(propagator).toBeTruthy();
     expect(propagator).toBeInstanceOf(CompositePropagator);
+
+    expect(setGlobalContextManagerSpy).toHaveBeenCalledTimes(1);
+    expect(setGlobalContextManagerSpy.mock.calls[0][0]).toBeInstanceOf(
+      StackContextManager
+    );
 
     // Verify that the registered propagator is a W3C trace context propagator
     // by checking that it injects a W3C spec-compliant 'traceparent' header.
@@ -141,7 +155,7 @@ describe('createTracingProvider', () => {
     expect(provider).toBeTruthy();
   });
 
-  it('should initialize WebTracerProvider with FirebaseAttributesSpanProcessor and OnErrorSpanProcessor', () => {
+  it('should initialize TracerProvider with FirebaseAttributesSpanProcessor and OnErrorSpanProcessor', () => {
     if (typeof window === 'undefined') {
       return;
     }
@@ -176,105 +190,50 @@ describe('createTracingProvider', () => {
     );
   });
 
-  it('should register FetchInstrumentation with appropriate config', () => {
+  it('should initialize the breadcrumbs tracing instrumentations with a network config that ignores the telemetry and client config endpoints', () => {
     if (typeof window === 'undefined') {
       return;
     }
 
-    const fetchInstrumentationSpy = vi.spyOn(
-      FetchInstrumentation.prototype,
-      'setConfig'
-    );
-
-    const mockCrashlyticsOptions = {
-      endpointUrl: 'https://my-custom-endpoint.url'
-    } as CrashlyticsOptions;
+    const feature = breadcrumbs({ capture: [] }) as CrashlyticsFeatureInternal;
+    const initializeTracingInstrumentationsSpy = vi
+      .spyOn(feature, 'initializeTracingInstrumentations')
+      .mockImplementation(() => {});
 
     createTracingProvider(
       mockApp,
-      mockCrashlyticsOptions,
+      {
+        endpointUrl: 'https://my-custom-endpoint.url',
+        features: [feature]
+      },
       mockAttributesStore,
       mockTelemetryStore
     );
 
-    expect(fetchInstrumentationSpy).toHaveBeenCalled();
-    const fetchConfig = fetchInstrumentationSpy.mock.calls[
-      fetchInstrumentationSpy.mock.calls.length - 1
-    ][0] as any;
-    expect(Array.isArray(fetchConfig.ignoreUrls)).toBe(true);
-    expect(fetchConfig.ignoreUrls).toHaveLength(1);
+    expect(initializeTracingInstrumentationsSpy).toHaveBeenCalledTimes(1);
+    const { ignoreUrls } =
+      initializeTracingInstrumentationsSpy.mock.calls[0][0];
+    expect(ignoreUrls).toHaveLength(2);
 
-    const fetchPatterns = fetchConfig.ignoreUrls.map((r: RegExp) => r.source);
-    expect(fetchPatterns).toContain('^https:\\/\\/my-custom-endpoint\\.url');
+    // The regex ignores requests to the telemetry endpoint, but not other requests that only
+    // mention the endpoint somewhere in their URL.
+    expect(ignoreUrls[0].test('https://my-custom-endpoint.url/v1/traces')).toBe(
+      true
+    );
     expect(
-      fetchConfig.ignoreUrls[0].test('https://my-custom-endpoint.url/v1/traces')
+      ignoreUrls[0].test('https://other.com?url=https://my-custom-endpoint.url')
+    ).toBe(false);
+    // The SDK's own GetClientConfig request is ignored too, so the config fetch never produces a span.
+    expect(
+      ignoreUrls[1].test(
+        'https://firebasetelemetry.googleapis.com/v1alpha/projects/test-project/locations/global/apps/test-app-id/clientConfig'
+      )
     ).toBe(true);
     expect(
-      fetchConfig.ignoreUrls[0].test(
-        'https://other.com?url=https://my-custom-endpoint.url'
+      ignoreUrls[1].test(
+        'https://other.com?url=https://firebasetelemetry.googleapis.com'
       )
     ).toBe(false);
-    expect(fetchConfig.semconvStabilityOptIn).toBe('http');
-  });
-
-  it('should register XMLHttpRequestInstrumentation with appropriate config', () => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-
-    const xhrInstrumentationSpy = vi.spyOn(
-      XMLHttpRequestInstrumentation.prototype,
-      'setConfig'
-    );
-
-    const mockCrashlyticsOptions = {
-      endpointUrl: 'https://my-custom-endpoint.url'
-    } as CrashlyticsOptions;
-
-    createTracingProvider(
-      mockApp,
-      mockCrashlyticsOptions,
-      mockAttributesStore,
-      mockTelemetryStore
-    );
-
-    expect(xhrInstrumentationSpy).toHaveBeenCalled();
-    const xhrConfig = xhrInstrumentationSpy.mock.calls[
-      xhrInstrumentationSpy.mock.calls.length - 1
-    ][0] as any;
-    expect(Array.isArray(xhrConfig.ignoreUrls)).toBe(true);
-    expect(xhrConfig.ignoreUrls).toHaveLength(1);
-
-    const xhrPatterns = xhrConfig.ignoreUrls.map((r: RegExp) => r.source);
-    expect(xhrPatterns).toContain('^https:\\/\\/my-custom-endpoint\\.url');
-    expect(
-      xhrConfig.ignoreUrls[0].test('https://my-custom-endpoint.url/v1/traces')
-    ).toBe(true);
-    expect(
-      xhrConfig.ignoreUrls[0].test(
-        'https://other.com?url=https://my-custom-endpoint.url'
-      )
-    ).toBe(false);
-    expect(xhrConfig.semconvStabilityOptIn).toBe('http');
-  });
-
-  it('should register DocumentLoadInstrumentation with appropriate config', () => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-
-    const documentLoadInstrumentationSpy = vi.spyOn(
-      DocumentLoadInstrumentation.prototype,
-      'setConfig'
-    );
-
-    createTracingProvider(mockApp, {}, mockAttributesStore, mockTelemetryStore);
-
-    expect(documentLoadInstrumentationSpy).toHaveBeenCalled();
-    const documentLoadConfig = documentLoadInstrumentationSpy.mock.calls[
-      documentLoadInstrumentationSpy.mock.calls.length - 1
-    ][0] as any;
-    expect(documentLoadConfig.semconvStabilityOptIn).toBe('http');
   });
 
   it('should populate resource attributes with gcp.firebase.domain, gcp.project_id, and gcp.firebase.app_id', () => {
@@ -491,6 +450,186 @@ describe('createTracingProvider', () => {
       );
       expect(dynamicAttr).toBeTruthy();
       expect(dynamicAttr.value.stringValue).toBe('installation_id_value');
+    });
+
+    function createSampler(
+      decision: Partial<SamplingDecision>
+    ): SessionSampler {
+      const fullDecision: SamplingDecision = {
+        sessionId: 'session-1',
+        sampled: true,
+        samplingRate: 1,
+        ...decision
+      };
+      return {
+        getDecision: vi.fn().mockReturnValue(fullDecision),
+        // The real implementation, run against the fake decision above.
+        applySampling: SessionSampler.prototype.applySampling
+      } as unknown as SessionSampler;
+    }
+
+    function exportSpans(exporter: OTLPTraceExporter): Promise<void> {
+      return new Promise<void>((resolve, reject) => {
+        exporter
+          .export([mockSpan], res => {
+            if (res.code === 0) {
+              resolve();
+            } else {
+              reject(res.error || new Error('Export failed'));
+            }
+          })
+          .catch(reject);
+      });
+    }
+
+    it('should stamp session.sampling.rate on exported spans of a sampled session', async () => {
+      const sampler = createSampler({ sampled: true, samplingRate: 0.3 });
+      const exporter = new OTLPTraceExporter(
+        { url: 'http://localhost' },
+        [],
+        undefined,
+        sampler
+      );
+      await exportSpans(exporter);
+
+      expect(sampler.getDecision).toHaveBeenCalled();
+      expect(fetchStub).toHaveBeenCalledTimes(1);
+      const body = (fetchStub.mock.calls[0][1] as any).body;
+      const json = JSON.parse(new TextDecoder().decode(body));
+      const spanAttributes = json.resourceSpans[0].scopeSpans[0].spans[0]
+        .attributes as any[];
+      const attr = spanAttributes.find(
+        a => a.key === ATTR_KEY_SESSION_SAMPLING_RATE
+      );
+      expect(attr.value).toEqual({ doubleValue: 0.3 });
+    });
+
+    it('should drop spans of an unsampled session without a network request', async () => {
+      const sampler = createSampler({ sampled: false, samplingRate: 0.3 });
+      const exporter = new OTLPTraceExporter(
+        { url: 'http://localhost' },
+        [],
+        undefined,
+        sampler
+      );
+      await exportSpans(exporter);
+
+      expect(sampler.getDecision).toHaveBeenCalled();
+      expect(fetchStub).not.toHaveBeenCalled();
+    });
+
+    it('should fail the export without a network request when sampling throws', async () => {
+      const error = new Error('sampling failed');
+      const sampler = createSampler({});
+      vi.mocked(sampler.getDecision).mockImplementation(() => {
+        throw error;
+      });
+      const exporter = new OTLPTraceExporter(
+        { url: 'http://localhost' },
+        [],
+        undefined,
+        sampler
+      );
+      const resultCallback = vi.fn();
+
+      // The failure is reported through the callback; export() itself doesn't reject.
+      await expect(
+        exporter.export([mockSpan], resultCallback)
+      ).resolves.toBeUndefined();
+      expect(resultCallback).toHaveBeenCalledWith({
+        code: ExportResultCode.FAILED,
+        error
+      });
+      expect(fetchStub).not.toHaveBeenCalled();
+    });
+
+    it('should filter out clientConfig and OTLP export spans before exporting', async () => {
+      const clientConfigSpan = {
+        ...mockSpan,
+        name: 'resourceFetch',
+        attributes: {
+          'http.url':
+            'https://firebasetelemetry.googleapis.com/v1alpha/projects/test-project/locations/global/apps/test-app-id/clientConfig'
+        }
+      };
+      const otlpExportSpan = {
+        ...mockSpan,
+        name: 'resourceFetch',
+        attributes: {
+          'url.full': 'https://clienttelemetry.googleapis.com/v1/logs'
+        }
+      };
+      const appSpan = {
+        ...mockSpan,
+        name: 'resourceFetch',
+        attributes: {
+          'url.full': 'https://example.com/app.js'
+        }
+      };
+
+      const exporter = new OTLPTraceExporter({
+        url: 'https://clienttelemetry.googleapis.com/v1/traces'
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        exporter
+          .export([clientConfigSpan, otlpExportSpan, appSpan], res => {
+            if (res.code === ExportResultCode.SUCCESS) {
+              resolve();
+            } else {
+              reject(res.error || new Error('Export failed'));
+            }
+          })
+          .catch(reject);
+      });
+
+      expect(fetchStub).toHaveBeenCalledTimes(1);
+      const body = (fetchStub.mock.calls[0][1] as any).body;
+      const json = JSON.parse(new TextDecoder().decode(body));
+      const exportedSpans = json.resourceSpans[0].scopeSpans[0].spans as any[];
+      expect(exportedSpans).toHaveLength(1);
+      expect(exportedSpans[0].attributes).toEqual(
+        expect.arrayContaining([
+          {
+            key: 'url.full',
+            value: { stringValue: 'https://example.com/app.js' }
+          }
+        ])
+      );
+    });
+
+    it('should skip sampling and network export when all spans are self-referential', async () => {
+      const sampler = createSampler({ sampled: true, samplingRate: 0.5 });
+      const clientConfigSpan = {
+        ...mockSpan,
+        name: 'resourceFetch',
+        attributes: {
+          'url.full':
+            'https://firebasetelemetry.us-east5.rep.googleapis.com/v1alpha/projects/test-project/locations/us-east5/apps/test-app-id/clientConfig'
+        }
+      };
+      const exporter = new OTLPTraceExporter(
+        { url: 'https://custom-otlp.example.com/v1/traces' },
+        [],
+        undefined,
+        sampler
+      );
+      const customOtlpSpan = {
+        ...mockSpan,
+        name: 'resourceFetch',
+        attributes: {
+          'resource.url': 'https://custom-otlp.example.com/v1/traces'
+        }
+      };
+
+      const resultCallback = vi.fn();
+      await exporter.export([clientConfigSpan, customOtlpSpan], resultCallback);
+
+      expect(resultCallback).toHaveBeenCalledWith({
+        code: ExportResultCode.SUCCESS
+      });
+      expect(sampler.getDecision).not.toHaveBeenCalled();
+      expect(fetchStub).not.toHaveBeenCalled();
     });
   });
 });
