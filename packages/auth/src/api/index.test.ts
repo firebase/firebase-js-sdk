@@ -32,6 +32,7 @@ import { AuthErrorCode } from '../core/errors';
 import { ConfigInternal } from '../model/auth';
 import {
   _getFinalTarget,
+  _getHttpStatus,
   _performApiRequest,
   DEFAULT_API_TIMEOUT_MS,
   Endpoint,
@@ -590,6 +591,127 @@ describe('api/_performApiRequest', () => {
         foo: 'bar'
       });
       expect(result).not.toHaveProperty('tenantId');
+    });
+  });
+
+  describe('_getHttpStatus', () => {
+    beforeEach(mockFetch.setUp);
+    afterEach(mockFetch.tearDown);
+
+    it.each([400, 429, 500, 503])(
+      'records HTTP %i status on non-OK JSON errors without modifying customData',
+      async status => {
+        mockEndpoint(
+          Endpoint.SIGN_UP,
+          {
+            error: {
+              code: status,
+              message: 'The service is currently unavailable.'
+            }
+          },
+          status
+        );
+        let caught: unknown;
+        try {
+          await _performApiRequest(
+            auth,
+            HttpMethod.POST,
+            Endpoint.SIGN_UP,
+            request
+          );
+          expect.unreachable();
+        } catch (e) {
+          caught = e;
+        }
+        expect(caught).toBeInstanceOf(FirebaseError);
+        expect(_getHttpStatus(caught)).toBe(status);
+        expect((caught as FirebaseError).customData).toEqual({});
+      }
+    );
+
+    it('records HTTP status on errors with custom " : " server messages', async () => {
+      mockEndpoint(
+        Endpoint.SIGN_UP,
+        {
+          error: {
+            code: 500,
+            message: 'INTERNAL_ERROR : Backend overloaded'
+          }
+        },
+        500
+      );
+      let caught: unknown;
+      try {
+        await _performApiRequest(
+          auth,
+          HttpMethod.POST,
+          Endpoint.SIGN_UP,
+          request
+        );
+        expect.unreachable();
+      } catch (e) {
+        caught = e;
+      }
+      expect(_getHttpStatus(caught)).toBe(500);
+      expect((caught as FirebaseError).customData).toEqual({
+        appName: 'test-app'
+      });
+    });
+
+    it('records HTTP status on tagged non-OK errors without modifying customData', async () => {
+      const response = {
+        error: {
+          code: 400,
+          message: ServerError.USER_DISABLED
+        },
+        email: 'disabled@test.com'
+      };
+      mockEndpoint(Endpoint.SIGN_UP, response, 400);
+      let caught: unknown;
+      try {
+        await _performApiRequest(
+          auth,
+          HttpMethod.POST,
+          Endpoint.SIGN_UP,
+          request
+        );
+        expect.unreachable();
+      } catch (e) {
+        caught = e;
+      }
+      expect(_getHttpStatus(caught)).toBe(400);
+      expect((caught as FirebaseError).customData).toEqual({
+        appName: 'test-app',
+        email: 'disabled@test.com',
+        _tokenResponse: response
+      });
+    });
+
+    it('returns undefined for HTTP 200 logical errorMessage responses and non-HTTP errors', async () => {
+      mockEndpoint(
+        Endpoint.SIGN_IN_WITH_IDP,
+        {
+          errorMessage: ServerError.FEDERATED_USER_ID_ALREADY_LINKED,
+          idToken: 'foo-bar'
+        },
+        200
+      );
+      let caught: unknown;
+      try {
+        await _performApiRequest(
+          auth,
+          HttpMethod.POST,
+          Endpoint.SIGN_IN_WITH_IDP,
+          request
+        );
+        expect.unreachable();
+      } catch (e) {
+        caught = e;
+      }
+      expect(_getHttpStatus(caught)).toBeUndefined();
+      expect(_getHttpStatus(new Error('plain'))).toBeUndefined();
+      expect(_getHttpStatus(null)).toBeUndefined();
+      expect(_getHttpStatus(undefined)).toBeUndefined();
     });
   });
 });

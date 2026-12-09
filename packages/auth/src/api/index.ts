@@ -123,6 +123,18 @@ export const enum RecaptchaAuthProvider {
 
 export const DEFAULT_API_TIMEOUT_MS = new Delay(30_000, 60_000);
 
+const errorHttpStatusMap = new WeakMap<FirebaseError, number>();
+
+/**
+ * Returns the HTTP status code associated with an error thrown by
+ * `_performFetchWithErrorHandling`, if it originated from a non-OK response.
+ */
+export function _getHttpStatus(error: unknown): number | undefined {
+  return error instanceof FirebaseError
+    ? errorHttpStatusMap.get(error)
+    : undefined;
+}
+
 export function _addTidIfNecessary<T extends { tenantId?: string }>(
   auth: Auth,
   request: T
@@ -221,27 +233,31 @@ export async function _performFetchWithErrorHandling<V>(
     } else {
       const errorMessage = response.ok ? json.errorMessage : json.error.message;
       const [serverErrorCode, serverErrorMessage] = errorMessage.split(' : ');
+      let error: FirebaseError;
       if (serverErrorCode === ServerError.FEDERATED_USER_ID_ALREADY_LINKED) {
-        throw _makeTaggedError(
+        error = _makeTaggedError(
           auth,
           AuthErrorCode.CREDENTIAL_ALREADY_IN_USE,
           json
         );
       } else if (serverErrorCode === ServerError.EMAIL_EXISTS) {
-        throw _makeTaggedError(auth, AuthErrorCode.EMAIL_EXISTS, json);
+        error = _makeTaggedError(auth, AuthErrorCode.EMAIL_EXISTS, json);
       } else if (serverErrorCode === ServerError.USER_DISABLED) {
-        throw _makeTaggedError(auth, AuthErrorCode.USER_DISABLED, json);
-      }
-      const authError =
-        errorMap[serverErrorCode as ServerError] ||
-        (serverErrorCode
-          .toLowerCase()
-          .replace(/[_\s]+/g, '-') as unknown as AuthErrorCode);
-      if (serverErrorMessage) {
-        throw _errorWithCustomMessage(auth, authError, serverErrorMessage);
+        error = _makeTaggedError(auth, AuthErrorCode.USER_DISABLED, json);
       } else {
-        _fail(auth, authError);
+        const authError =
+          errorMap[serverErrorCode as ServerError] ||
+          (serverErrorCode
+            .toLowerCase()
+            .replace(/[_\s]+/g, '-') as unknown as AuthErrorCode);
+        error = serverErrorMessage
+          ? _errorWithCustomMessage(auth, authError, serverErrorMessage)
+          : _createError(auth, authError);
       }
+      if (!response.ok) {
+        errorHttpStatusMap.set(error, response.status);
+      }
+      throw error;
     }
   } catch (e) {
     if (e instanceof FirebaseError) {

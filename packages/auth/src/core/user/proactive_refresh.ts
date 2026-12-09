@@ -16,8 +16,10 @@
  */
 
 import { FirebaseError } from '@firebase/util';
+import { _getHttpStatus } from '../../api';
 import { UserInternal } from '../../model/user';
 import { AuthErrorCode } from '../errors';
+import { _isUserInvalidated } from './invalidation';
 
 // Refresh the token five minutes before expiration
 export const enum Duration {
@@ -35,6 +37,7 @@ export class ProactiveRefresh {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private timerId: any | null = null;
   private errorBackoff = Duration.RETRY_BACKOFF_MIN;
+  private runId = 0;
 
   constructor(private readonly user: UserInternal) {}
 
@@ -44,7 +47,8 @@ export class ProactiveRefresh {
     }
 
     this.isRunning = true;
-    this.schedule();
+    this.runId++;
+    this.schedule(this.runId);
   }
 
   _stop(): void {
@@ -53,8 +57,10 @@ export class ProactiveRefresh {
     }
 
     this.isRunning = false;
+    this.runId++;
     if (this.timerId !== null) {
       clearTimeout(this.timerId);
+      this.timerId = null;
     }
   }
 
@@ -76,32 +82,73 @@ export class ProactiveRefresh {
     }
   }
 
-  private schedule(wasError = false): void {
-    if (!this.isRunning) {
+  private schedule(runId: number, wasError = false): void {
+    if (!this.isRunning || runId !== this.runId) {
       // Just in case...
       return;
     }
 
+    if (this.timerId !== null) {
+      clearTimeout(this.timerId);
+      this.timerId = null;
+    }
+
     const interval = this.getInterval(wasError);
     this.timerId = setTimeout(async () => {
-      await this.iteration();
+      this.timerId = null;
+      await this.iteration(runId);
     }, interval);
   }
 
-  private async iteration(): Promise<void> {
+  private isRetryableError(error: unknown): boolean {
+    if (_isUserInvalidated(error)) {
+      return false;
+    }
+
+    const code = (error as FirebaseError)?.code;
+    if (
+      code === `auth/${AuthErrorCode.USER_DISABLED}` ||
+      code === `auth/${AuthErrorCode.TOKEN_EXPIRED}`
+    ) {
+      return false;
+    }
+
+    if (
+      code === `auth/${AuthErrorCode.NETWORK_REQUEST_FAILED}` ||
+      code === `auth/${AuthErrorCode.TOO_MANY_ATTEMPTS_TRY_LATER}` ||
+      code === `auth/${AuthErrorCode.QUOTA_EXCEEDED}`
+    ) {
+      return true;
+    }
+
+    const httpStatus = _getHttpStatus(error);
+    return (
+      httpStatus !== undefined &&
+      (httpStatus === 429 || (httpStatus >= 500 && httpStatus < 600))
+    );
+  }
+
+  private async iteration(runId: number): Promise<void> {
+    if (!this.isRunning || runId !== this.runId) {
+      return;
+    }
+
     try {
       await this.user.getIdToken(true);
     } catch (e) {
-      // Only retry on network errors
-      if (
-        (e as FirebaseError)?.code ===
-        `auth/${AuthErrorCode.NETWORK_REQUEST_FAILED}`
-      ) {
-        this.schedule(/* wasError */ true);
+      if (!this.isRunning || runId !== this.runId) {
+        return;
+      }
+
+      if (this.isRetryableError(e)) {
+        this.schedule(runId, /* wasError */ true);
+      } else {
+        this._stop();
       }
 
       return;
     }
-    this.schedule();
+
+    this.schedule(runId);
   }
 }
