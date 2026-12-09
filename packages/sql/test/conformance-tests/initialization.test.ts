@@ -76,4 +76,32 @@ describe('initialization', () => {
       })
     );
   });
+
+  it('pf5ywbt49k getSql(ServiceConfig) incorporates default host into restUrl when absent', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        delete serviceConfig.host;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.hostname, 'host').toBe(
+          'firebasedataconnect.googleapis.com'
+        );
+      })
+    );
+  });
+
+  it('hm89tnmmvq getSql(ServiceConfig) incorporates default host into restUrl when undefined', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.host = undefined;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.hostname, 'host').toBe(
+          'firebasedataconnect.googleapis.com'
+        );
+      })
+    );
+  });
 });
