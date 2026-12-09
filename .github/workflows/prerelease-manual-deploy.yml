@@ -17,6 +17,11 @@ name: Prerelease manual deploy
 on:
     workflow_dispatch:
         inputs:
+            branch:
+                description: 'Branch to publish from'
+                type: string
+                default: 'main'
+                required: true
             prereleaseName:
                 description: 'The prerelease name, as in 1.0.0-<prereleaseName>'
                 required: true
@@ -44,6 +49,7 @@ jobs:
           with:
             # Canary release script requires git history and tags.
             fetch-depth: 0
+            ref: ${{ github.event.inputs.branch }}
             persist-credentials: false
         - name: Set up Node (24)
           uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7

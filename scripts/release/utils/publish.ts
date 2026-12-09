@@ -45,6 +45,11 @@ export async function publishInCI(
 ) {
   const taskArray = [];
   const tags = [];
+  const packagesToPack: Array<{
+    name: string;
+    version: string;
+    pkgPath: string;
+  }> = [];
   for (const pkg of updatedPkgs) {
     const path = await mapPkgNameToPkgPath(pkg);
 
@@ -88,6 +93,7 @@ export async function publishInCI(
 
     const tag = `${pkg}@${version}`;
     tags.push(tag);
+    packagesToPack.push({ name: pkg, version, pkgPath: path });
     taskArray.push({
       title: `📦  ${tag}`,
       task: () => publishPackageInCI(pkg, npmTag, dryRun)
@@ -97,25 +103,24 @@ export async function publishInCI(
   const packDir = process.env.EXIT_GATE_PACK_DIR;
   if (packDir) {
     mkdirSync(packDir, { recursive: true });
-    const planPackages: Array<{ name: string; version: string; tarball: string }> = [];
-    for (const pkg of updatedPkgs) {
-      const pkgPath = await mapPkgNameToPkgPath(pkg);
-      const { version, private: isPrivate } = JSON.parse(
-        await readFile(`${pkgPath}/package.json`, 'utf8')
-      );
-      if (isPrivate || !tags.includes(`${pkg}@${version}`)) {
-        continue;
-      }
+    const planPackages: Array<{
+      name: string;
+      version: string;
+      tarball: string;
+    }> = [];
+    for (const { name, version, pkgPath } of packagesToPack) {
       const { stdout } = await exec(
         `npm pack --silent --pack-destination "${packDir}"`,
         { cwd: pkgPath }
       );
       const tgzName = stdout.trim().split(/\r?\n/).pop();
       if (!tgzName) {
-        throw new Error(`npm pack produced no tarball name for ${pkg}@${version}`);
+        throw new Error(
+          `npm pack produced no tarball name for ${name}@${version}`
+        );
       }
       planPackages.push({
-        name: pkg,
+        name,
         version,
         tarball: join(packDir, tgzName)
       });

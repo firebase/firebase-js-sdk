@@ -129,7 +129,8 @@ while IFS=$'\t' read -r pkg_name pkg_version tarball_path; do
     --registry="${REGISTRY_URL}"
 done < <(jq -r '.packages[] | [.name, .version, .tarball] | @tsv' "${PLAN_FILE}")
 
-# Build explicit publish_all: false manifest grouped by npm namespace (scoped vs unscoped).
+# Build explicit publish_all: false manifest grouped by npm namespace while
+# preserving topological package order from publish-plan.json (unscoped last).
 jq --arg tag "${NPM_TAG}" '
   def split_pkg:
     if (.name | startswith("@")) then
@@ -138,13 +139,14 @@ jq --arg tag "${NPM_TAG}" '
     else
       { ns: "", name: .name, version: .version }
     end;
-  ([.packages[] | split_pkg] | group_by(.ns) | map(
-    if .[0].ns != "" then
-      { namespace: .[0].ns, packages: map({ name: .name, version: .version }) }
-    else
-      { packages: map({ name: .name, version: .version }) }
-    end
-  )) as $groups |
+  [.packages[] | split_pkg] as $pkgs |
+  (
+    (reduce ($pkgs[] | select(.ns != "")) as $p ({}; .[$p.ns] += [{ name: $p.name, version: $p.version }])
+      | to_entries | map({ namespace: .key, packages: .value }))
+    +
+    ([$pkgs[] | select(.ns == "") | { name: .name, version: .version }]
+      | if length > 0 then [{ packages: . }] else [] end)
+  ) as $groups |
   {
     publish_all: false,
     publishing_groups: $groups,
