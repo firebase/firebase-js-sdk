@@ -20,9 +20,6 @@ integration/firestore  @firebase/firestore-js-team @firebase/jssdk-global-approv
 # Crashlytics Code
 packages/crashlytics  @firebase/jssdk-global-approvers @andrewbrook @tonybaroneee @MaesterChestnut
 
-# SQL Code
-packages/sql  @stephenarosaj @dconeybe @aashishpatil-g @firebase/jssdk-global-approvers
-
 # Documentation Changes
 packages/firebase/compat/index.d.ts @firebase/firebase-techwriters @firebase/jssdk-global-approvers
 scripts/docgen/content-sources/ @firebase/firebase-techwriters @firebase/jssdk-global-approvers
