@@ -1,6 +1,6 @@
 {
   "name": "@firebase/installations-compat",
-  "version": "0.2.24",
+  "version": "0.2.25",
   "author": "Firebase <firebase-support@google.com> (https://firebase.google.com/)",
   "main": "dist/index.cjs.js",
   "module": "dist/esm/index.esm.js",
@@ -46,7 +46,7 @@
     "url": "https://github.com/firebase/firebase-js-sdk/issues"
   },
   "devDependencies": {
-    "@firebase/app-compat": "0.5.23",
+    "@firebase/app-compat": "0.5.24",
     "rollup": "4.62.2",
     "@rollup/plugin-commonjs": "21.1.0",
     "@rollup/plugin-json": "6.1.0",
@@ -59,10 +59,10 @@
     "@firebase/app-compat": "0.x"
   },
   "dependencies": {
-    "@firebase/installations": "0.6.24",
+    "@firebase/installations": "0.6.25",
     "@firebase/installations-types": "0.5.5",
-    "@firebase/util": "1.15.3",
-    "@firebase/component": "0.7.5",
+    "@firebase/util": "1.15.4",
+    "@firebase/component": "0.7.6",
     "tslib": "^2.1.0"
   }
 }

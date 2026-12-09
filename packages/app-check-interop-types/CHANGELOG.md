@@ -1,5 +1,11 @@
 # @firebase/app-check-interop-types
 
+## 0.3.6
+
+### Patch Changes
+
+- [`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71) [#10727](https://github.com/firebase/firebase-js-sdk/pull/10727) - App Check now pauses proactive token refresh while the browser is offline and respects server throttle windows across reconnects. When the browser comes back online or the tab becomes visible, it refreshes right away if a refresh came due while offline or asleep, or if the last proactive refresh failed while offline or hidden, and re-arms drifted timers after partial sleep. It no longer overwrites expired tokens in IndexedDB, adopts newer valid tokens stored by other tabs, reschedules a sleeping refresher when an on-demand token arrives, and cleans up event listeners and in-flight exchanges on `deleteApp()`.
+
 ## 0.3.5
 
 ### Patch Changes
