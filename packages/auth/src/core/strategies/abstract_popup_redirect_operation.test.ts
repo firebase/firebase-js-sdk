@@ -25,7 +25,6 @@ import { makeMockPopupRedirectResolver } from '../../../test/helpers/mock_popup_
 import {
   AuthEvent,
   AuthEventType,
-  EventManager,
   PopupRedirectResolverInternal
 } from '../../model/popup_redirect';
 import { AuthEventManager } from '../auth/auth_event_manager';
@@ -48,12 +47,16 @@ class WrapperOperation extends AbstractPopupRedirectOperation {
   eventId = '100';
   onExecution = vi.fn().mockReturnValue(Promise.resolve());
   cleanUp = vi.fn();
+
+  triggerReject(error: Error): void {
+    this.reject(error);
+  }
 }
 
 describe('core/strategies/abstract_popup_redirect_operation', () => {
   let auth: TestAuth;
   let resolver: PopupRedirectResolverInternal;
-  let eventManager: EventManager;
+  let eventManager: AuthEventManager;
 
   beforeEach(async () => {
     auth = await testAuth();
@@ -262,6 +265,190 @@ describe('core/strategies/abstract_popup_redirect_operation', () => {
           ...expectedIdpTaskParams(),
           bypassAuthState: true
         });
+      });
+    });
+
+    describe('post-settlement no-ops', () => {
+      function waitForConsumerRegistration(): Promise<void> {
+        return new Promise<void>(resolve => {
+          const original = eventManager.registerConsumer.bind(eventManager);
+          vi.spyOn(eventManager, 'registerConsumer').mockImplementation(
+            consumer => {
+              original(consumer);
+              resolve();
+            }
+          );
+        });
+      }
+
+      it('no-ops if resolve() runs after settling while idp task is in flight', async () => {
+        (operation as unknown as Record<string, unknown>).filter = [
+          AuthEventType.SIGN_IN_VIA_POPUP
+        ];
+        let resolveIdp!: (cred: UserCredentialImpl) => void;
+        vi.spyOn(idp, '_signIn').mockReturnValue(
+          new Promise<UserCredentialImpl>(resolve => {
+            resolveIdp = resolve;
+          })
+        );
+
+        const registered = waitForConsumerRegistration();
+        const execPromise = operation.execute();
+        await registered;
+
+        const authEventPromise = operation.onAuthEvent(
+          authEvent({ type: AuthEventType.SIGN_IN_VIA_POPUP })
+        );
+
+        // Settle the operation (e.g., cancellation or origin validation) while _signIn is in flight.
+        operation.triggerReject(ERROR);
+        await expect(execPromise).rejects.toBe(ERROR);
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
+
+        // Late resolution of the in-flight IDP task must not throw debugAssert or re-run cleanUp.
+        resolveIdp(
+          new UserCredentialImpl({
+            user: testUser(auth, 'uid'),
+            providerId: ProviderId.GOOGLE,
+            _tokenResponse: { ...TEST_ID_TOKEN_RESPONSE },
+            operationType: OperationType.SIGN_IN
+          })
+        );
+        await expect(authEventPromise).resolves.toBeUndefined();
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
+      });
+
+      it('no-ops if reject() runs after settling while idp task is in flight', async () => {
+        (operation as unknown as Record<string, unknown>).filter = [
+          AuthEventType.SIGN_IN_VIA_POPUP
+        ];
+        let rejectIdp!: (err: Error) => void;
+        vi.spyOn(idp, '_signIn').mockReturnValue(
+          new Promise<UserCredentialImpl>((_resolve, reject) => {
+            rejectIdp = reject;
+          })
+        );
+
+        const registered = waitForConsumerRegistration();
+        const execPromise = operation.execute();
+        await registered;
+
+        const authEventPromise = operation.onAuthEvent(
+          authEvent({ type: AuthEventType.SIGN_IN_VIA_POPUP })
+        );
+
+        operation.triggerReject(ERROR);
+        await expect(execPromise).rejects.toBe(ERROR);
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
+
+        rejectIdp(
+          _createError(AuthErrorCode.NETWORK_REQUEST_FAILED, {
+            appName: 'test'
+          })
+        );
+        await expect(authEventPromise).resolves.toBeUndefined();
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
+      });
+
+      it('unregisters consumer and ignores subsequent events or errors while idp task is in flight', async () => {
+        (operation as unknown as Record<string, unknown>).filter = [
+          AuthEventType.SIGN_IN_VIA_POPUP
+        ];
+        const cred = new UserCredentialImpl({
+          user: testUser(auth, 'uid'),
+          providerId: ProviderId.GOOGLE,
+          _tokenResponse: { ...TEST_ID_TOKEN_RESPONSE },
+          operationType: OperationType.SIGN_IN
+        });
+        let resolveIdp!: (c: UserCredentialImpl) => void;
+        const signInSpy = vi.spyOn(idp, '_signIn').mockReturnValue(
+          new Promise<UserCredentialImpl>(resolve => {
+            resolveIdp = resolve;
+          })
+        );
+        signInSpy.mockClear();
+        const unregisterSpy = vi.spyOn(eventManager, 'unregisterConsumer');
+
+        const registered = waitForConsumerRegistration();
+        const execPromise = operation.execute();
+        await registered;
+
+        // First matching event starts _signIn and should immediately unregister the consumer.
+        const handledFirst = eventManager.onEvent(
+          authEvent({
+            type: AuthEventType.SIGN_IN_VIA_POPUP,
+            eventId: operation.eventId,
+            sessionId: 'session-1'
+          })
+        );
+        expect(handledFirst).toBe(true);
+        expect(unregisterSpy).toHaveBeenCalledTimes(1);
+        expect(signInSpy).toHaveBeenCalledTimes(1);
+
+        // Subsequent event with a different sessionId via EventManager is not dispatched to this consumer.
+        const handledSecond = eventManager.onEvent(
+          authEvent({
+            type: AuthEventType.SIGN_IN_VIA_POPUP,
+            eventId: operation.eventId,
+            sessionId: 'session-2'
+          })
+        );
+        expect(handledSecond).toBe(false);
+
+        // Subsequent error event via EventManager must not abort the in-flight IDP task.
+        const handledError = eventManager.onEvent(
+          authEvent({
+            type: AuthEventType.SIGN_IN_VIA_POPUP,
+            eventId: operation.eventId,
+            sessionId: 'session-3',
+            error: ERROR
+          })
+        );
+        expect(handledError).toBe(false);
+
+        // Even direct calls to onAuthEvent / onError while in flight must no-op.
+        await operation.onAuthEvent(
+          authEvent({
+            type: AuthEventType.SIGN_IN_VIA_POPUP,
+            eventId: operation.eventId,
+            sessionId: 'session-4'
+          })
+        );
+        operation.onError(ERROR);
+        expect(signInSpy).toHaveBeenCalledTimes(1);
+
+        resolveIdp(cred);
+        await expect(execPromise).resolves.toBe(cred);
+        expect(unregisterSpy).toHaveBeenCalledTimes(1);
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
+      });
+
+      it('no-ops on late onError() and onAuthEvent() calls after settlement', async () => {
+        (operation as unknown as Record<string, unknown>).filter = [
+          AuthEventType.SIGN_IN_VIA_POPUP
+        ];
+        const registered = waitForConsumerRegistration();
+        const execPromise = operation.execute();
+        await registered;
+
+        await operation.onAuthEvent(
+          authEvent({ type: AuthEventType.SIGN_IN_VIA_POPUP })
+        );
+        await execPromise;
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
+
+        expect(() => operation.onError(ERROR)).not.toThrow();
+        await expect(
+          operation.onAuthEvent(
+            authEvent({ type: AuthEventType.SIGN_IN_VIA_POPUP })
+          )
+        ).resolves.toBeUndefined();
+        await expect(
+          operation.onAuthEvent(
+            authEvent({ type: AuthEventType.SIGN_IN_VIA_POPUP, error: ERROR })
+          )
+        ).resolves.toBeUndefined();
+        expect(operation.cleanUp).toHaveBeenCalledTimes(1);
       });
     });
   });

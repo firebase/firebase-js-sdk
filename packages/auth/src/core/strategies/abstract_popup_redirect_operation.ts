@@ -26,7 +26,7 @@ import {
 } from '../../model/popup_redirect';
 import { UserInternal, UserCredentialInternal } from '../../model/user';
 import { AuthErrorCode } from '../errors';
-import { debugAssert, _fail } from '../util/assert';
+import { _fail } from '../util/assert';
 import {
   _link,
   _reauth,
@@ -48,6 +48,7 @@ interface PendingPromise {
 export abstract class AbstractPopupRedirectOperation implements AuthEventConsumer {
   private pendingPromise: PendingPromise | null = null;
   private eventManager: EventManager | null = null;
+  private isProcessingEvent = false;
   readonly filter: AuthEventType[];
 
   abstract eventId: string | null;
@@ -80,18 +81,19 @@ export abstract class AbstractPopupRedirectOperation implements AuthEventConsume
           }
           this.eventManager.registerConsumer(this);
         } catch (e) {
-          if (this.pendingPromise) {
-            this.reject(e as Error);
-          }
+          this.reject(e as Error);
         }
       }
     );
   }
 
   async onAuthEvent(event: AuthEvent): Promise<void> {
-    if (!this.pendingPromise) {
+    if (!this.pendingPromise || this.isProcessingEvent) {
       return;
     }
+    this.isProcessingEvent = true;
+    this.unregisterConsumer();
+
     const { urlResponse, sessionId, postBody, tenantId, error, type } = event;
     if (error) {
       this.reject(error);
@@ -116,6 +118,9 @@ export abstract class AbstractPopupRedirectOperation implements AuthEventConsume
   }
 
   onError(error: FirebaseError): void {
+    if (this.isProcessingEvent) {
+      return;
+    }
     this.reject(error);
   }
 
@@ -136,21 +141,34 @@ export abstract class AbstractPopupRedirectOperation implements AuthEventConsume
   }
 
   protected resolve(cred: UserCredentialInternal | null): void {
-    debugAssert(this.pendingPromise, 'Pending promise was never set');
-    this.pendingPromise.resolve(cred);
+    if (!this.pendingPromise) {
+      return;
+    }
+    const { resolve } = this.pendingPromise;
+    this.pendingPromise = null;
+    resolve(cred);
     this.unregisterAndCleanUp();
   }
 
   protected reject(error: Error): void {
-    debugAssert(this.pendingPromise, 'Pending promise was never set');
-    this.pendingPromise.reject(error);
+    if (!this.pendingPromise) {
+      return;
+    }
+    const { reject } = this.pendingPromise;
+    this.pendingPromise = null;
+    reject(error);
     this.unregisterAndCleanUp();
   }
 
-  private unregisterAndCleanUp(): void {
+  private unregisterConsumer(): void {
     if (this.eventManager) {
       this.eventManager.unregisterConsumer(this);
+      this.eventManager = null;
     }
+  }
+
+  private unregisterAndCleanUp(): void {
+    this.unregisterConsumer();
 
     this.pendingPromise = null;
     this.cleanUp();

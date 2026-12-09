@@ -35,6 +35,7 @@ import { Delay } from '../../core/util/delay';
 import { _generateEventId } from '../../core/util/event_id';
 import { AuthInternal } from '../../model/auth';
 import {
+  AuthEvent,
   AuthEventType,
   PopupRedirectResolverInternal
 } from '../../model/popup_redirect';
@@ -47,13 +48,12 @@ import { getModularInstance } from '@firebase/util';
 import { _isFirebaseServerApp } from '@firebase/app';
 
 /*
- * The event timeout is the same on mobile and desktop, no need for Delay. Set this to 8s since
- * blocking functions can take upto 7s to complete sign in, as documented in:
- * https://cloud.google.com/identity-platform/docs/blocking-functions#understanding_blocking_functions
- * https://firebase.google.com/docs/auth/extend-with-blocking-functions#understanding_blocking_functions
+ * The event timeout is the same on mobile and desktop, no need for Delay. Since
+ * the cancellation poll stops as soon as the matching AuthEvent arrives, this
+ * grace period only needs to cover event delivery after the popup closes.
  */
 export const enum _Timeout {
-  AUTH_EVENT = 8000
+  AUTH_EVENT = 2000
 }
 export const _POLL_WINDOW_CLOSE_TIMEOUT = new Delay(2000, 10000);
 
@@ -216,6 +216,7 @@ class PopupOperation extends AbstractPopupRedirectOperation {
   private static currentPopupAction: PopupOperation | null = null;
   private authWindow: AuthPopup | null = null;
   private pollId: number | null = null;
+  private pollStopped = false;
 
   constructor(
     auth: AuthInternal,
@@ -250,6 +251,11 @@ class PopupOperation extends AbstractPopupRedirectOperation {
       this.filter[0], // There's always one, see constructor
       eventId
     );
+    if (this.pollStopped) {
+      this.authWindow.close();
+      this.authWindow = null;
+      return;
+    }
     this.authWindow.associatedEvent = eventId;
 
     // Check for web storage support and origin validation _after_ the popup is
@@ -275,6 +281,11 @@ class PopupOperation extends AbstractPopupRedirectOperation {
     this.pollUserCancellation();
   }
 
+  onAuthEvent(event: AuthEvent): Promise<void> {
+    this.stopPolling();
+    return super.onAuthEvent(event);
+  }
+
   get eventId(): string | null {
     return this.authWindow?.associatedEvent || null;
   }
@@ -288,25 +299,37 @@ class PopupOperation extends AbstractPopupRedirectOperation {
       this.authWindow.close();
     }
 
-    if (this.pollId) {
-      window.clearTimeout(this.pollId);
-    }
-
+    this.stopPolling();
     this.authWindow = null;
-    this.pollId = null;
-    PopupOperation.currentPopupAction = null;
+    if (PopupOperation.currentPopupAction === this) {
+      PopupOperation.currentPopupAction = null;
+    }
+  }
+
+  private stopPolling(): void {
+    this.pollStopped = true;
+    if (this.pollId !== null) {
+      window.clearTimeout(this.pollId);
+      this.pollId = null;
+    }
   }
 
   private pollUserCancellation(): void {
     const poll = (): void => {
+      if (this.pollStopped) {
+        return;
+      }
+
       if (this.authWindow?.window?.closed) {
-        // Make sure that there is sufficient time for whatever action to
-        // complete. The window could have closed but the sign in network
-        // call could still be in flight. This is specifically true for
-        // Firefox or if the opener is in an iframe, in which case the oauth
-        // helper closes the popup.
+        // Allow a short grace period for an auth event that is already in
+        // transit when the popup closes. This is specifically true for Firefox
+        // or if the opener is in an iframe, in which case the OAuth helper
+        // closes the popup right after posting the event.
         this.pollId = window.setTimeout(() => {
           this.pollId = null;
+          if (this.pollStopped) {
+            return;
+          }
           this.reject(
             _createError(this.auth, AuthErrorCode.POPUP_CLOSED_BY_USER)
           );
