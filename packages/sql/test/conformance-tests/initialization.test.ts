@@ -34,8 +34,8 @@ describe('initialization', () => {
   beforeEach(() => deleteAllApps());
   afterEach(() => deleteAllApps());
 
-  it('j4x5skpqg3 getSql(ServiceConfig) incorporates projectId into restUrl', () =>
-    fc.assert(
+  it('j4x5skpqg3 getSql(ServiceConfig) incorporates projectId into restUrl', () => {
+    return fc.assert(
       fc.asyncProperty(
         projectIdArb(),
         serviceConfigArb(),
@@ -50,5 +50,18 @@ describe('initialization', () => {
           }
         }
       )
-    ));
+    );
+  });
+
+  it('k78wdetjp3 getSql(ServiceConfig) incorporates serviceId into restUrl', () => {
+    initializeApp({ projectId: 'test-project' });
+    return fc.assert(
+      fc.asyncProperty(serviceConfigArb(), serviceConfig => {
+        const serviceId = serviceConfig.serviceId;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.serviceId, 'serviceId').toBe(serviceId);
+      })
+    );
+  });
 });
