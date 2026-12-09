@@ -1,6 +1,6 @@
 {
   "name": "@firebase/storage-compat",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "The Firebase Firestore compatibility package",
   "author": "Firebase <firebase-support@google.com> (https://firebase.google.com/)",
   "main": "./dist/index.cjs.js",
@@ -40,15 +40,15 @@
     "@firebase/app-compat": "0.x"
   },
   "dependencies": {
-    "@firebase/storage": "0.14.6",
+    "@firebase/storage": "0.14.7",
     "@firebase/storage-types": "0.8.5",
-    "@firebase/util": "1.15.3",
-    "@firebase/component": "0.7.5",
+    "@firebase/util": "1.15.4",
+    "@firebase/component": "0.7.6",
     "tslib": "^2.1.0"
   },
   "devDependencies": {
-    "@firebase/app-compat": "0.5.23",
-    "@firebase/auth-compat": "0.6.16",
+    "@firebase/app-compat": "0.5.24",
+    "@firebase/auth-compat": "0.6.17",
     "rollup": "4.62.2",
     "@rollup/plugin-json": "6.1.0",
     "rollup-plugin-typescript2": "0.37.0",

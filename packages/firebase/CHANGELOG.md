@@ -1,5 +1,53 @@
 # firebase
 
+## 13.5.0
+
+### Minor Changes
+
+- [`a763b47`](https://github.com/firebase/firebase-js-sdk/commit/a763b47128a76c703bdfa4e2710ee2a8745cf951) [#10643](https://github.com/firebase/firebase-js-sdk/pull/10643) (fixes [#10635](https://github.com/firebase/firebase-js-sdk/issues/10635)) - Fixed `InferenceMode.ONLY_ON_DEVICE` sending requests to the cloud when the on-device model API isn't available (for example, in browsers without Chrome's `LanguageModel` API, or in Node). `generateContent()`, `generateContentStream()`, chat, and `initializeDeviceModel()` now throw an `AIError` with code `API_NOT_ENABLED`, and `countTokens()` throws its existing `UNSUPPORTED` error.
+
+  In `ONLY_ON_DEVICE` mode, inference methods also now throw an `AIError` with the new code `DEVICE_MODEL_NOT_INITIALIZED` if the on-device model needs to be downloaded and `initializeDeviceModel()` hasn't been called to start the download.
+
+- [`964465c`](https://github.com/firebase/firebase-js-sdk/commit/964465c5332f96ffdfcc20f4832fa88f209af813) [#10722](https://github.com/firebase/firebase-js-sdk/pull/10722) - Added an optional `getLimitedUseToken` method to `CustomProviderOptions` (and the compat `AppCheckProvider` interface) so custom App Check providers can supply tokens suitable for limited-use consumption. When `getLimitedUseToken` is not provided and a limited-use token is requested, `CustomProvider` logs a debug message and falls back to `getToken`.
+
+- [`6f79a31`](https://github.com/firebase/firebase-js-sdk/commit/6f79a318f0f71e1dfad2028ae5d255c06c70ba55) [#10624](https://github.com/firebase/firebase-js-sdk/pull/10624) (fixes [#10600](https://github.com/firebase/firebase-js-sdk/issues/10600)) - Preserve the underlying `fetch` / stream error as `cause` on `FunctionsError` when a callable request fails, and add `signal?: AbortSignal` support to `HttpsCallableOptions`.
+
+- [`c892af1`](https://github.com/firebase/firebase-js-sdk/commit/c892af1683ac9e57ab978af2ff7a3c608dcaf27b) [#10711](https://github.com/firebase/firebase-js-sdk/pull/10711) - Graduate Pipeline window functions from Public Preview to GA.
+
+### Patch Changes
+
+- [`059eb62`](https://github.com/firebase/firebase-js-sdk/commit/059eb62a113def2fb6bdc87750e63369d620c4e4) [#10706](https://github.com/firebase/firebase-js-sdk/pull/10706) - Upgrade `@rollup/plugin-terser` to `1.0.2` and replace `rollup-plugin-uglify` with `@rollup/plugin-terser` in Rollup builds.
+
+- Updated dependencies [[`8fec55e`](https://github.com/firebase/firebase-js-sdk/commit/8fec55e05abbd5bd807be274d8ea9e4c0639641c), [`a763b47`](https://github.com/firebase/firebase-js-sdk/commit/a763b47128a76c703bdfa4e2710ee2a8745cf951), [`964465c`](https://github.com/firebase/firebase-js-sdk/commit/964465c5332f96ffdfcc20f4832fa88f209af813), [`ebac1ae`](https://github.com/firebase/firebase-js-sdk/commit/ebac1ae8ed0df0c1620bcad0a0ec9c6f7773ee2e), [`3a72b22`](https://github.com/firebase/firebase-js-sdk/commit/3a72b22875a893038b1d084dd66765853b36711d), [`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71), [`cf27d0a`](https://github.com/firebase/firebase-js-sdk/commit/cf27d0a7a5e10c1db71c9c45fcdadfb64c6ceeac), [`f889cf1`](https://github.com/firebase/firebase-js-sdk/commit/f889cf1dfd6ada9759e183090596eb0f307e4045), [`8080b94`](https://github.com/firebase/firebase-js-sdk/commit/8080b94b674931ed5131d7471890a16817298f39), [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4), [`ef88796`](https://github.com/firebase/firebase-js-sdk/commit/ef887969e32a3ebc52d49f0be1d463748205db04), [`5b2e788`](https://github.com/firebase/firebase-js-sdk/commit/5b2e788c0207c20540bdd8a2295627d1845e9835), [`15799da`](https://github.com/firebase/firebase-js-sdk/commit/15799daaa1a95751c5dbbce6a33d6c61f5b53ee8), [`5774594`](https://github.com/firebase/firebase-js-sdk/commit/5774594e08db8277e61d4ed408e325692398945c), [`b614826`](https://github.com/firebase/firebase-js-sdk/commit/b61482639cc492cb69d7ddcab3a6e2e786361d1b), [`cb84bcb`](https://github.com/firebase/firebase-js-sdk/commit/cb84bcbe923fdeca8f52cfdc1086cb015f7e3eaf), [`6f79a31`](https://github.com/firebase/firebase-js-sdk/commit/6f79a318f0f71e1dfad2028ae5d255c06c70ba55), [`6ae441a`](https://github.com/firebase/firebase-js-sdk/commit/6ae441ab3b503e4173e628a518180229951f4fca), [`c892af1`](https://github.com/firebase/firebase-js-sdk/commit/c892af1683ac9e57ab978af2ff7a3c608dcaf27b), [`059eb62`](https://github.com/firebase/firebase-js-sdk/commit/059eb62a113def2fb6bdc87750e63369d620c4e4), [`6e8b0eb`](https://github.com/firebase/firebase-js-sdk/commit/6e8b0eb9e64365fb7c4b44359949a83f865c41c4)]:
+  - @firebase/ai@3.2.0
+  - @firebase/app-check@0.14.0
+  - @firebase/app-check-compat@0.5.0
+  - @firebase/auth@1.13.12
+  - @firebase/auth-compat@0.6.17
+  - @firebase/app@0.16.8
+  - @firebase/crashlytics@0.2.1
+  - @firebase/util@1.15.4
+  - @firebase/data-connect@0.7.5
+  - @firebase/firestore@4.21.0
+  - @firebase/functions@0.15.0
+  - @firebase/database@1.1.7
+  - @firebase/storage@0.14.7
+  - @firebase/storage-compat@0.4.7
+  - @firebase/analytics@0.10.27
+  - @firebase/app-compat@0.5.24
+  - @firebase/installations@0.6.25
+  - @firebase/messaging@0.13.4
+  - @firebase/performance@0.7.15
+  - @firebase/remote-config@0.10.1
+  - @firebase/analytics-compat@0.2.33
+  - @firebase/database-compat@2.1.9
+  - @firebase/firestore-compat@0.4.19
+  - @firebase/functions-compat@0.5.1
+  - @firebase/installations-compat@0.2.25
+  - @firebase/messaging-compat@0.2.31
+  - @firebase/performance-compat@0.2.28
+  - @firebase/remote-config-compat@0.2.32
+
 ## 13.4.0
 
 ### Minor Changes
