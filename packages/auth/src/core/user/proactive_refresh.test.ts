@@ -77,9 +77,12 @@ describe('core/user/proactive_refresh', () => {
   });
 
   afterEach(() => {
-    proactiveRefresh._stop();
-    vi.useRealTimers();
-    vi.restoreAllMocks();
+    try {
+      proactiveRefresh?._stop();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 
   it('calls getToken at regular intervals', async () => {
@@ -376,8 +379,11 @@ describe('core/user/proactive_refresh', () => {
     });
 
     afterEach(() => {
-      realProactiveRefresh._stop();
-      mockFetch.tearDown();
+      try {
+        realProactiveRefresh?._stop();
+      } finally {
+        mockFetch.tearDown();
+      }
     });
 
     it.each([
@@ -460,7 +466,8 @@ describe('core/user/proactive_refresh', () => {
 
     it.each([
       ServerError.TOO_MANY_ATTEMPTS_TRY_LATER,
-      ServerError.QUOTA_EXCEEDED
+      ServerError.QUOTA_EXCEEDED,
+      'TRY_AGAIN_LATER'
     ])(
       'retries HTTP 400 STS response with transient server error %s',
       async serverError => {

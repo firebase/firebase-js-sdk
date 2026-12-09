@@ -127,7 +127,9 @@ const errorHttpStatusMap = new WeakMap<FirebaseError, number>();
 
 /**
  * Returns the HTTP status code associated with an error thrown by
- * `_performFetchWithErrorHandling`, if it originated from a non-OK response.
+ * `_performFetchWithErrorHandling`, if it originated from a non-OK JSON error
+ * response (non-JSON or unparseable responses throw `auth/network-request-failed`
+ * without a recorded status).
  */
 export function _getHttpStatus(error: unknown): number | undefined {
   return error instanceof FirebaseError

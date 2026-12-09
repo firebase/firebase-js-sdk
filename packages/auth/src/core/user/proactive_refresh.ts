@@ -107,16 +107,10 @@ export class ProactiveRefresh {
 
     const code = (error as FirebaseError)?.code;
     if (
-      code === `auth/${AuthErrorCode.USER_DISABLED}` ||
-      code === `auth/${AuthErrorCode.TOKEN_EXPIRED}`
-    ) {
-      return false;
-    }
-
-    if (
       code === `auth/${AuthErrorCode.NETWORK_REQUEST_FAILED}` ||
       code === `auth/${AuthErrorCode.TOO_MANY_ATTEMPTS_TRY_LATER}` ||
-      code === `auth/${AuthErrorCode.QUOTA_EXCEEDED}`
+      code === `auth/${AuthErrorCode.QUOTA_EXCEEDED}` ||
+      code === 'auth/try-again-later'
     ) {
       return true;
     }

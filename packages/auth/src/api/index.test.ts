@@ -611,18 +611,15 @@ describe('api/_performApiRequest', () => {
           },
           status
         );
-        let caught: unknown;
-        try {
-          await _performApiRequest(
-            auth,
-            HttpMethod.POST,
-            Endpoint.SIGN_UP,
-            request
-          );
-          expect.unreachable();
-        } catch (e) {
-          caught = e;
-        }
+        const caught = await _performApiRequest(
+          auth,
+          HttpMethod.POST,
+          Endpoint.SIGN_UP,
+          request
+        ).then(
+          () => expect.unreachable(),
+          e => e
+        );
         expect(caught).toBeInstanceOf(FirebaseError);
         expect(_getHttpStatus(caught)).toBe(status);
         expect((caught as FirebaseError).customData).toEqual({});
@@ -640,18 +637,16 @@ describe('api/_performApiRequest', () => {
         },
         500
       );
-      let caught: unknown;
-      try {
-        await _performApiRequest(
-          auth,
-          HttpMethod.POST,
-          Endpoint.SIGN_UP,
-          request
-        );
-        expect.unreachable();
-      } catch (e) {
-        caught = e;
-      }
+      const caught = await _performApiRequest(
+        auth,
+        HttpMethod.POST,
+        Endpoint.SIGN_UP,
+        request
+      ).then(
+        () => expect.unreachable(),
+        e => e
+      );
+      expect(caught).toBeInstanceOf(FirebaseError);
       expect(_getHttpStatus(caught)).toBe(500);
       expect((caught as FirebaseError).customData).toEqual({
         appName: 'test-app'
@@ -667,18 +662,16 @@ describe('api/_performApiRequest', () => {
         email: 'disabled@test.com'
       };
       mockEndpoint(Endpoint.SIGN_UP, response, 400);
-      let caught: unknown;
-      try {
-        await _performApiRequest(
-          auth,
-          HttpMethod.POST,
-          Endpoint.SIGN_UP,
-          request
-        );
-        expect.unreachable();
-      } catch (e) {
-        caught = e;
-      }
+      const caught = await _performApiRequest(
+        auth,
+        HttpMethod.POST,
+        Endpoint.SIGN_UP,
+        request
+      ).then(
+        () => expect.unreachable(),
+        e => e
+      );
+      expect(caught).toBeInstanceOf(FirebaseError);
       expect(_getHttpStatus(caught)).toBe(400);
       expect((caught as FirebaseError).customData).toEqual({
         appName: 'test-app',
@@ -696,18 +689,19 @@ describe('api/_performApiRequest', () => {
         },
         200
       );
-      let caught: unknown;
-      try {
-        await _performApiRequest(
-          auth,
-          HttpMethod.POST,
-          Endpoint.SIGN_IN_WITH_IDP,
-          request
-        );
-        expect.unreachable();
-      } catch (e) {
-        caught = e;
-      }
+      const caught = await _performApiRequest(
+        auth,
+        HttpMethod.POST,
+        Endpoint.SIGN_IN_WITH_IDP,
+        request
+      ).then(
+        () => expect.unreachable(),
+        e => e
+      );
+      expect(caught).toBeInstanceOf(FirebaseError);
+      expect((caught as FirebaseError).code).toBe(
+        `auth/${AuthErrorCode.CREDENTIAL_ALREADY_IN_USE}`
+      );
       expect(_getHttpStatus(caught)).toBeUndefined();
       expect(_getHttpStatus(new Error('plain'))).toBeUndefined();
       expect(_getHttpStatus(null)).toBeUndefined();
