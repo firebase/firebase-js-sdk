@@ -64,4 +64,16 @@ describe('initialization', () => {
       })
     );
   });
+
+  it('s74qmp2sv6 getSql(ServiceConfig) incorporates location into restUrl', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        const location = serviceConfig.location;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.location, 'location').toBe(location);
+      })
+    );
+  });
 });
