@@ -25,7 +25,13 @@ import { beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { getSql } from '../../src/api/FirebaseSql';
 import { registerSql } from '../../src/register';
 
-import { projectIdArb, serviceConfigArb } from './testing/arbs';
+import {
+  hostArb,
+  locationArb,
+  projectIdArb,
+  serviceConfigArb,
+  serviceIdArb
+} from './testing/arbs';
 import { deleteAllApps } from './testing/firebase_app_management';
 import { componentsFromRestUrl } from './testing/rest_url';
 
@@ -56,23 +62,43 @@ describe('initialization', () => {
   it('k78wdetjp3 getSql(ServiceConfig) incorporates serviceId into restUrl', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
-      fc.property(serviceConfigArb(), serviceConfig => {
-        const serviceId = serviceConfig.serviceId;
-        const sql = getSql(serviceConfig);
-        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
-        expect(restUrlComponents.serviceId, 'serviceId').toBe(serviceId);
-      })
+      fc.property(
+        serviceIdArb(),
+        serviceConfigArb(),
+        (serviceId, serviceConfig) => {
+          serviceConfig.serviceId = serviceId;
+          const sql = getSql(serviceConfig);
+          const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+          expect(restUrlComponents.serviceId, 'serviceId').toBe(serviceId);
+        }
+      )
     );
   });
 
   it('s74qmp2sv6 getSql(ServiceConfig) incorporates location into restUrl', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
-      fc.property(serviceConfigArb(), serviceConfig => {
-        const location = serviceConfig.location;
+      fc.property(
+        locationArb(),
+        serviceConfigArb(),
+        (location, serviceConfig) => {
+          serviceConfig.location = location;
+          const sql = getSql(serviceConfig);
+          const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+          expect(restUrlComponents.location, 'location').toBe(location);
+        }
+      )
+    );
+  });
+
+  it('wg43dgpy46 getSql(ServiceConfig) incorporates host into restUrl', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(hostArb(), serviceConfigArb(), (host, serviceConfig) => {
+        serviceConfig.host = host.value;
         const sql = getSql(serviceConfig);
         const restUrlComponents = componentsFromRestUrl(sql.restUrl);
-        expect(restUrlComponents.location, 'location').toBe(location);
+        expect(restUrlComponents.hostname, 'host').toBe(host.canonicalValue);
       })
     );
   });

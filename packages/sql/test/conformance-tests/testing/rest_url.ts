@@ -16,11 +16,47 @@
  */
 
 export function componentsFromRestUrl(url: string): RestUrlComponents {
-  const parsedUrl = new URL(url);
-  const protocol = parsedUrl.protocol.slice(0, -1); // remove trailing ":"
-  const hostname = parsedUrl.hostname;
-  const port = numberFromPortString(parsedUrl.port);
-  const pathComponents = parsedUrl.pathname.split('/');
+  let protocol: string;
+  let afterScheme: string;
+  if (url.startsWith('https://')) {
+    protocol = 'https';
+    afterScheme = url.slice('https://'.length);
+  } else if (url.startsWith('http://')) {
+    protocol = 'http';
+    afterScheme = url.slice('http://'.length);
+  } else {
+    throw new Error(`invalid restUrl protocol: ${url}`);
+  }
+
+  if (afterScheme.includes('?') || afterScheme.includes('#')) {
+    throw new Error(`unexpected query or fragment in restUrl: ${url}`);
+  }
+
+  const slashIdx = afterScheme.indexOf('/');
+  if (slashIdx < 0) {
+    throw new Error(`missing path in restUrl: ${url}`);
+  }
+
+  const authority = afterScheme.slice(0, slashIdx);
+  const pathname = afterScheme.slice(slashIdx);
+  const { hostname, port } = parseAuthority(authority, url);
+
+  const pathComponents = pathname.split('/');
+  if (
+    pathComponents.length !== 9 ||
+    pathComponents[0] !== '' ||
+    pathComponents[1] !== 'v1' ||
+    pathComponents[2] !== 'projects' ||
+    pathComponents[3].length === 0 ||
+    pathComponents[4] !== 'locations' ||
+    pathComponents[5].length === 0 ||
+    pathComponents[6] !== 'services' ||
+    pathComponents[7].length === 0 ||
+    pathComponents[8] !== 'postgrest'
+  ) {
+    throw new Error(`invalid restUrl path: ${url}`);
+  }
+
   const projectId = decodeURIComponent(pathComponents[3]);
   const location = decodeURIComponent(pathComponents[5]);
   const serviceId = decodeURIComponent(pathComponents[7]);
@@ -36,12 +72,52 @@ export interface RestUrlComponents {
   location: string;
 }
 
-function numberFromPortString(s: string): number | undefined {
-  if (s.length === 0) {
-    return undefined;
+function parseAuthority(
+  authority: string,
+  fullUrl: string
+): { hostname: string; port: number | undefined } {
+  if (authority.length === 0 || authority.includes('@')) {
+    throw new Error(`invalid restUrl authority: ${fullUrl}`);
   }
-  if (!/^\d+$/.test(s)) {
-    throw new Error(`invalid port string: ${s} [ec3a7rjazb]`);
+
+  if (authority.startsWith('[')) {
+    const closeBracket = authority.indexOf(']');
+    if (closeBracket < 2) {
+      throw new Error(`invalid IPv6 host in restUrl: ${fullUrl}`);
+    }
+    const hostname = authority.slice(0, closeBracket + 1);
+    const rest = authority.slice(closeBracket + 1);
+    if (rest.length === 0) {
+      return { hostname, port: undefined };
+    }
+    if (!rest.startsWith(':')) {
+      throw new Error(
+        `unexpected characters after IPv6 host in restUrl: ${fullUrl}`
+      );
+    }
+    return { hostname, port: parsePort(rest.slice(1), fullUrl) };
   }
-  return Number(s);
+
+  if (authority.includes('[') || authority.includes(']')) {
+    throw new Error(`unexpected brackets in restUrl authority: ${fullUrl}`);
+  }
+
+  const colonIdx = authority.indexOf(':');
+  if (colonIdx < 0) {
+    return { hostname: authority, port: undefined };
+  }
+  if (colonIdx === 0 || authority.indexOf(':', colonIdx + 1) >= 0) {
+    throw new Error(`invalid restUrl authority: ${fullUrl}`);
+  }
+
+  const hostname = authority.slice(0, colonIdx);
+  const port = parsePort(authority.slice(colonIdx + 1), fullUrl);
+  return { hostname, port };
+}
+
+function parsePort(portStr: string, fullUrl: string): number {
+  if (!/^\d+$/.test(portStr)) {
+    throw new Error(`invalid port string '${portStr}' in restUrl: ${fullUrl}`);
+  }
+  return Number(portStr);
 }

@@ -46,12 +46,37 @@ export function locationArb(): Arbitrary<string> {
   return pathSegmentArb();
 }
 
-export function hostArb(): Arbitrary<string> {
+export interface Host {
+  value: string;
+  canonicalValue: string;
+}
+
+export function hostArb(): Arbitrary<Host> {
   return fc.oneof(
-    { weight: 5, arbitrary: fc.domain() },
-    { weight: 3, arbitrary: fc.ipV4() },
-    { weight: 2, arbitrary: fc.ipV6().map(ip => `[${ip}]`) },
-    { weight: 1, arbitrary: fc.constant('localhost') }
+    {
+      weight: 5,
+      arbitrary: fc
+        .domain()
+        .map(value => ({ value, canonicalValue: value.toLowerCase() }))
+    },
+    {
+      weight: 3,
+      arbitrary: fc.ipV4().map(value => ({ value, canonicalValue: value }))
+    },
+    {
+      weight: 2,
+      arbitrary: fc.ipV6().map(ip => {
+        const value = `[${ip}]`;
+        return { value, canonicalValue: new URL(`https://${value}`).hostname };
+      })
+    },
+    {
+      weight: 1,
+      arbitrary: fc.constant({
+        value: 'localhost',
+        canonicalValue: 'localhost'
+      })
+    }
   );
 }
 
@@ -72,7 +97,12 @@ export function serviceConfigArb(
     schemaName:
       arbs?.schemaName ??
       fc.option(schemaNameArb(), { nil: undefined, freq: 10 }),
-    host: arbs?.host ?? fc.option(hostArb(), { nil: undefined, freq: 10 }),
+    host:
+      arbs?.host ??
+      fc.option(
+        hostArb().map(h => h.value),
+        { nil: undefined, freq: 10 }
+      ),
     port: arbs?.port ?? fc.option(portArb(), { nil: undefined, freq: 10 }),
     sslEnabled:
       arbs?.sslEnabled ?? fc.option(fc.boolean(), { nil: undefined, freq: 10 })
