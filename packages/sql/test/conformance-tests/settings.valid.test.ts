@@ -30,6 +30,7 @@ import {
   locationArb,
   portArb,
   projectIdArb,
+  schemaNameArb,
   serviceConfigArb,
   serviceIdArb
 } from './testing/arbs';
@@ -286,6 +287,54 @@ describe('settings.valid', () => {
         const sql = getSql(serviceConfig);
         const restUrlComponents = componentsFromRestUrl(sql.restUrl);
         expect(restUrlComponents.protocol, 'protocol').toBe('https');
+      })
+    );
+  });
+
+  it('y8h9evqzz8 getSql(ServiceConfig) sets schemaName', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(
+        schemaNameArb(),
+        serviceConfigArb(),
+        (schemaName, serviceConfig) => {
+          serviceConfig.schemaName = schemaName;
+          const sql = getSql(serviceConfig);
+          expect(sql.schemaName, 'schemaName').toBe(schemaName);
+        }
+      )
+    );
+  });
+
+  it('zenzg85gfx getSql(ServiceConfig) sets schemaName to undefined when absent', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        delete serviceConfig.schemaName;
+        const sql = getSql(serviceConfig);
+        expect(sql.schemaName, 'schemaName').toBeUndefined();
+      })
+    );
+  });
+
+  it('s88q6d69ex getSql(ServiceConfig) sets schemaName to undefined when undefined', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.schemaName = undefined;
+        const sql = getSql(serviceConfig);
+        expect(sql.schemaName, 'schemaName').toBeUndefined();
+      })
+    );
+  });
+
+  it('nsms3bhere getSql(ServiceConfig) preserves explicit public schemaName', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.schemaName = 'public';
+        const sql = getSql(serviceConfig);
+        expect(sql.schemaName, 'schemaName').toBe('public');
       })
     );
   });

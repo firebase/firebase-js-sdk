@@ -33,9 +33,15 @@ export function projectIdArb(): Arbitrary<string> {
 }
 
 export function schemaNameArb(): Arbitrary<string> {
-  return fc
-    .string({ minLength: 1 })
-    .filter(s => s.length > 0 && s.trim() === s);
+  return fc.oneof(
+    {
+      weight: 10,
+      arbitrary: fc
+        .string({ minLength: 1 })
+        .filter(s => s.length > 0 && s.trim() === s)
+    },
+    { weight: 1, arbitrary: fc.constant('public') }
+  );
 }
 
 export function serviceIdArb(): Arbitrary<string> {

@@ -21,7 +21,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { hostArb, portArb } from './testing/arbs';
+import { hostArb, portArb, schemaNameArb } from './testing/arbs';
 
 describe('arbs', () => {
   it('c9eqzhmekq host property values include special hosts', () => {
@@ -67,5 +67,15 @@ describe('arbs', () => {
       })
     );
     expect(ports).not.toContain(443);
+  });
+
+  it('xp26by3wyj schemaName property values include special schema names', () => {
+    const schemaNames: string[] = [];
+    fc.assert(
+      fc.property(schemaNameArb(), schemaName => {
+        schemaNames.push(schemaName);
+      })
+    );
+    expect(schemaNames).toEqual(expect.arrayContaining(['public']));
   });
 });
