@@ -76,12 +76,35 @@ export function hostArb(): Arbitrary<Host> {
         value: 'localhost',
         canonicalValue: 'localhost'
       })
+    },
+    {
+      weight: 1,
+      arbitrary: fc.constant({
+        value: 'firebasedataconnect.googleapis.com',
+        canonicalValue: 'firebasedataconnect.googleapis.com'
+      })
     }
   );
 }
 
-export function portArb(): Arbitrary<number> {
-  return fc.integer({ min: 1, max: 65535 });
+export interface PortArbParameters {
+  exclude: number | undefined;
+}
+
+export function portArb(
+  parameters?: Readonly<Partial<PortArbParameters>>
+): Arbitrary<number> {
+  const exclude = parameters?.exclude;
+  const weightedArbs: Array<{ weight: number; arbitrary: Arbitrary<number> }> =
+    [{ weight: 10, arbitrary: fc.integer({ min: 1, max: 65535 }) }];
+  if (exclude !== 80) {
+    weightedArbs.push({ weight: 1, arbitrary: fc.constant(80) });
+  }
+  if (exclude !== 443) {
+    weightedArbs.push({ weight: 1, arbitrary: fc.constant(443) });
+  }
+  const arb = fc.oneof(...weightedArbs);
+  return exclude !== undefined ? arb.filter(port => port !== exclude) : arb;
 }
 
 export type ServiceConfigArbs = {

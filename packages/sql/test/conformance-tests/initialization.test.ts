@@ -28,6 +28,7 @@ import { registerSql } from '../../src/register';
 import {
   hostArb,
   locationArb,
+  portArb,
   projectIdArb,
   serviceConfigArb,
   serviceIdArb
@@ -127,6 +128,164 @@ describe('initialization', () => {
         expect(restUrlComponents.hostname, 'host').toBe(
           'firebasedataconnect.googleapis.com'
         );
+      })
+    );
+  });
+
+  it('kf7aftwry8 getSql(ServiceConfig) incorporates port into restUrl when sslEnabled=false', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(
+        portArb({ exclude: 80 }),
+        serviceConfigArb(),
+        (port, serviceConfig) => {
+          serviceConfig.port = port;
+          serviceConfig.sslEnabled = false;
+          const sql = getSql(serviceConfig);
+          const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+          expect(restUrlComponents.port, 'port').toBe(port);
+        }
+      )
+    );
+  });
+
+  it('hmeewvg4h2 getSql(ServiceConfig) incorporates port into restUrl when sslEnabled=true', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(
+        portArb({ exclude: 443 }),
+        serviceConfigArb(),
+        (port, serviceConfig) => {
+          serviceConfig.port = port;
+          serviceConfig.sslEnabled = true;
+          const sql = getSql(serviceConfig);
+          const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+          expect(restUrlComponents.port, 'port').toBe(port);
+        }
+      )
+    );
+  });
+
+  it('xt35fyf7w9 getSql(ServiceConfig) omits port from restUrl when absent', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        delete serviceConfig.port;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.port, 'port').toBeUndefined();
+      })
+    );
+  });
+
+  it('rda43aahnf getSql(ServiceConfig) omits port from restUrl when undefined', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.port = undefined;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.port, 'port').toBeUndefined();
+      })
+    );
+  });
+
+  it('jagz5kzt8v getSql(ServiceConfig) omits port 443 from restUrl when sslEnabled=true', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.port = 443;
+        serviceConfig.sslEnabled = true;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.port, 'port').toBeUndefined();
+      })
+    );
+  });
+
+  it('cth62t8b53 getSql(ServiceConfig) incorporates port 443 into restUrl when sslEnabled=false', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.port = 443;
+        serviceConfig.sslEnabled = false;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.port, 'port').toBe(443);
+      })
+    );
+  });
+
+  it('yj2czxmabm getSql(ServiceConfig) omits port 80 from restUrl when sslEnabled=false', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.port = 80;
+        serviceConfig.sslEnabled = false;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.port, 'port').toBeUndefined();
+      })
+    );
+  });
+
+  it('hahy8s2bas getSql(ServiceConfig) incorporates port 80 into restUrl when sslEnabled=true', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.port = 80;
+        serviceConfig.sslEnabled = true;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.port, 'port').toBe(80);
+      })
+    );
+  });
+
+  it('kajcwdjanm getSql(ServiceConfig) uses https protocol in restUrl when sslEnabled=true', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.sslEnabled = true;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.protocol, 'protocol').toBe('https');
+      })
+    );
+  });
+
+  it('mbgjnbpcbz getSql(ServiceConfig) uses http protocol in restUrl when sslEnabled=false', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.sslEnabled = false;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.protocol, 'protocol').toBe('http');
+      })
+    );
+  });
+
+  it('vhht79q8y6 getSql(ServiceConfig) uses default https protocol in restUrl when sslEnabled is absent', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        delete serviceConfig.sslEnabled;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.protocol, 'protocol').toBe('https');
+      })
+    );
+  });
+
+  it('cdgkp56ds4 getSql(ServiceConfig) uses default https protocol in restUrl when sslEnabled is undefined', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.sslEnabled = undefined;
+        const sql = getSql(serviceConfig);
+        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
+        expect(restUrlComponents.protocol, 'protocol').toBe('https');
       })
     );
   });
