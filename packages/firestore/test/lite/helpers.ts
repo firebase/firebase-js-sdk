@@ -16,7 +16,13 @@
  */
 
 // eslint-disable-next-line import/no-extraneous-dependencies
-import { initializeApp } from '@firebase/app';
+import {
+  initializeApp,
+  _addOrOverwriteComponent,
+  _getProvider
+} from '@firebase/app';
+import { FirebaseAuthInternal } from '@firebase/auth-interop-types';
+import { Component, ComponentType } from '@firebase/component';
 
 import { initializeFirestore, Firestore } from '../../src/lite-api/database';
 import {
@@ -49,6 +55,26 @@ export async function withTestDbSettings(
     { apiKey: 'fake-api-key', projectId },
     'test-app-' + appCount++
   );
+  const accessToken = process.env.FIRESTORE_ACCESS_TOKEN;
+  if (accessToken) {
+    const testAuth: FirebaseAuthInternal = {
+      getUid: () => 'nightly-ci',
+      getToken: () => Promise.resolve({ accessToken }),
+      addAuthTokenListener: fn => {
+        void Promise.resolve().then(() => fn(accessToken));
+      },
+      removeAuthTokenListener: () => {}
+    };
+    _addOrOverwriteComponent(
+      app,
+      new Component(
+        'auth-internal',
+        () => testAuth,
+        'PRIVATE' as ComponentType.PRIVATE
+      ) as unknown as Component
+    );
+    _getProvider(app, 'auth-internal').getImmediate();
+  }
 
   const firestore = initializeFirestore(app, settings, TARGET_DB_ID);
   return fn(firestore);

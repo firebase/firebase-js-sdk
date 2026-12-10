@@ -189,6 +189,10 @@ jobs:
       matrix:
         test-name: ["test:browser:nightly"]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     needs: build
     if: ${{ github.event_name != 'pull_request' && github.server_url == 'https://github.com' }}
     steps:
@@ -211,10 +215,30 @@ jobs:
           INTEG_TESTS_GOOGLE_SERVICES: ${{ secrets.FIRESTORE_SDK_NIGHTLY_PROJECT_JSON }}
         run: |
           echo $INTEG_TESTS_GOOGLE_SERVICES > config/project.json
+      - name: Mint Firestore Nightly OAuth2 Token
+        id: nightly-auth
+        # TODO(b/577081204): Configure repo variable FIRESTORE_NIGHTLY_WIF_PROVIDER once
+        # the firestore-sdk-ci WIF exemption is approved.
+        if: vars.FIRESTORE_NIGHTLY_WIF_PROVIDER != ''
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # ratchet:google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.FIRESTORE_NIGHTLY_WIF_PROVIDER }}
+          service_account: firestore-nightly-ci@firestore-sdk-ci.iam.gserviceaccount.com
+          token_format: 'access_token'
+          access_token_scopes: 'https://www.googleapis.com/auth/datastore'
+          access_token_lifetime: '3600s'
+          export_environment_variables: false
       - name: Run tests
         run: cd packages/firestore && yarn run ${{ matrix.test-name }}
         env:
           EXPERIMENTAL_MODE: true
+          FIRESTORE_ACCESS_TOKEN: ${{ steps.nightly-auth.outputs.access_token }}
+      - name: Revoke Firestore Nightly OAuth2 Token
+        if: always() && steps.nightly-auth.outputs.access_token != ''
+        env:
+          FIRESTORE_ACCESS_TOKEN: ${{ steps.nightly-auth.outputs.access_token }}
+        run: |
+          curl -s -X POST "https://oauth2.googleapis.com/revoke" -d "token=${FIRESTORE_ACCESS_TOKEN}" >/dev/null || true
 
 
   compat-test-firefox:

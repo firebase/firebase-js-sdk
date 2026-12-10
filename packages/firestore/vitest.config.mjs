@@ -169,6 +169,7 @@ config.test.projects = config.test.projects.map(project => {
               FIRESTORE_TARGET_DB_ID: process.env.FIRESTORE_TARGET_DB_ID,
               RUN_ENTERPRISE_TESTS: process.env.RUN_ENTERPRISE_TESTS,
               FIRESTORE_TARGET_BACKEND: process.env.FIRESTORE_TARGET_BACKEND,
+              FIRESTORE_ACCESS_TOKEN: process.env.FIRESTORE_ACCESS_TOKEN,
               FIRESTORE_EMULATOR_PORT: process.env.FIRESTORE_EMULATOR_PORT,
               FIRESTORE_EMULATOR_PROJECT_ID:
                 process.env.FIRESTORE_EMULATOR_PROJECT_ID,
