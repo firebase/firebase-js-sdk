@@ -48,4 +48,24 @@ describe('arbs', () => {
     );
     expect(ports).toEqual(expect.arrayContaining([80, 443]));
   });
+
+  it('qngk6rrwe7 port(exclude=80) property values excludes 80', () => {
+    const ports: number[] = [];
+    fc.assert(
+      fc.property(portArb({ exclude: 80 }), port => {
+        ports.push(port);
+      })
+    );
+    expect(ports).not.toContain(80);
+  });
+
+  it('hn8rgs26fy port(exclude=443) property values excludes 443', () => {
+    const ports: number[] = [];
+    fc.assert(
+      fc.property(portArb({ exclude: 443 }), port => {
+        ports.push(port);
+      })
+    );
+    expect(ports).not.toContain(443);
+  });
 });
