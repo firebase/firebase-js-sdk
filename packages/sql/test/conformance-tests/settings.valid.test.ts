@@ -16,7 +16,7 @@
  */
 
 // GENERATED CODE - DO NOT MODIFY BY HAND.
-// Source: initialization.ts
+// Source: settings.valid.ts
 
 import { deleteApp, initializeApp } from '@firebase/app';
 import fc from 'fast-check';
@@ -36,7 +36,7 @@ import {
 import { deleteAllApps } from './testing/firebase_app_management';
 import { componentsFromRestUrl } from './testing/rest_url';
 
-describe('initialization', () => {
+describe('settings.valid', () => {
   beforeAll(() => registerSql());
   beforeEach(() => deleteAllApps());
   afterEach(() => deleteAllApps());
