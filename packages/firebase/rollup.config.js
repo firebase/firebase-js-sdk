@@ -201,6 +201,10 @@ const cdnThirdPartyNotices = {
   // @opentelemetry/instrumentation vendors shimmer (src/shimmer.ts).
   crashlytics: fileURLToPath(
     new URL('./cdn-licenses/shimmer.txt', import.meta.url)
+  ),
+  // @firebase/sql depends on @supabase/postgrest-js.
+  sql: fileURLToPath(
+    new URL('./cdn-licenses/postgrest-js.txt', import.meta.url)
   )
 };
 
