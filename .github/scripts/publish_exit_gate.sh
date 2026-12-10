@@ -161,5 +161,33 @@ jq --arg tag "${NPM_TAG}" '
 readonly MANIFEST_DEST="${MANIFEST_BUCKET}/manifest-${RUN_ID}-${RUN_ATTEMPT}.json"
 gcloud storage cp --if-generation-match=0 "${MANIFEST_PATH}" "${MANIFEST_DEST}"
 
+# Remove temporary AR credentials and manifest immediately before polling public npm.
+rm -f "${NPMRC_PATH}" "${MANIFEST_PATH}"
+
 echo "Release manifest uploaded (${PKG_COUNT} package(s), tag '${NPM_TAG}') to ${MANIFEST_DEST}."
-echo "npm publication will complete asynchronously via OSS Exit Gate."
+echo "Waiting for OSS Exit Gate to publish ${PKG_COUNT} package(s) to npm..."
+
+mapfile -t pending_pkgs < <(jq -r '.packages[] | "\(.name)\t\(.version)"' "${PLAN_FILE}")
+for attempt in $(seq 1 15); do
+  remaining=()
+  for entry in "${pending_pkgs[@]}"; do
+    IFS=$'\t' read -r pkg_name pkg_version <<< "${entry}"
+    published="$(NPM_CONFIG_USERCONFIG=/dev/null npm view "${pkg_name}@${pkg_version}" version --registry=https://registry.npmjs.org 2>/dev/null || true)"
+    if [ "${published}" != "${pkg_version}" ]; then
+      remaining+=("${entry}")
+    fi
+  done
+  if [ "${#remaining[@]}" -eq 0 ]; then
+    echo "Verified all ${PKG_COUNT} package(s) on npm."
+    exit 0
+  fi
+  pending_pkgs=("${remaining[@]}")
+  echo "Waiting on ${#pending_pkgs[@]} package(s) on npm (attempt ${attempt}/15)..."
+  if [ "${attempt}" -lt 15 ]; then
+    sleep 60
+  fi
+done
+
+echo "Error: timed out waiting for npm publication of:" >&2
+printf '  %s\n' "${pending_pkgs[@]//$'\t'/@}" >&2
+exit 1
