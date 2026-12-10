@@ -52,7 +52,10 @@ describe('settings.valid', () => {
           try {
             const sql = getSql(serviceConfig);
             const restUrlComponents = componentsFromRestUrl(sql.restUrl);
-            expect(restUrlComponents.projectId, 'projectId').toBe(projectId);
+            const encodedProjectId = encodeURIComponent(projectId);
+            expect(restUrlComponents.projectId, 'projectId').toBe(
+              encodedProjectId
+            );
           } finally {
             await deleteApp(app);
           }
@@ -71,7 +74,10 @@ describe('settings.valid', () => {
           serviceConfig.serviceId = serviceId;
           const sql = getSql(serviceConfig);
           const restUrlComponents = componentsFromRestUrl(sql.restUrl);
-          expect(restUrlComponents.serviceId, 'serviceId').toBe(serviceId);
+          const encodedServiceId = encodeURIComponent(serviceId);
+          expect(restUrlComponents.serviceId, 'serviceId').toBe(
+            encodedServiceId
+          );
         }
       )
     );
@@ -87,7 +93,8 @@ describe('settings.valid', () => {
           serviceConfig.location = location;
           const sql = getSql(serviceConfig);
           const restUrlComponents = componentsFromRestUrl(sql.restUrl);
-          expect(restUrlComponents.location, 'location').toBe(location);
+          const encodedLocation = encodeURIComponent(location);
+          expect(restUrlComponents.location, 'location').toBe(encodedLocation);
         }
       )
     );

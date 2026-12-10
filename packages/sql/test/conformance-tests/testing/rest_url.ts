@@ -57,9 +57,9 @@ export function componentsFromRestUrl(url: string): RestUrlComponents {
     throw new Error(`invalid restUrl path: ${url}`);
   }
 
-  const projectId = decodeURIComponent(pathComponents[3]);
-  const location = decodeURIComponent(pathComponents[5]);
-  const serviceId = decodeURIComponent(pathComponents[7]);
+  const projectId = pathComponents[3];
+  const location = pathComponents[5];
+  const serviceId = pathComponents[7];
   return { protocol, hostname, port, projectId, serviceId, location };
 }
 
