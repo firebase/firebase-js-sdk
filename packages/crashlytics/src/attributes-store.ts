@@ -16,13 +16,12 @@
  */
 
 import { Provider } from '@firebase/component';
-import { Attributes, AttributeValue } from '@opentelemetry/api';
-import { AnyValueMap } from '@opentelemetry/api-logs';
+import { AnyValue, Attributes, diag } from '@opentelemetry/api';
 import { _FirebaseInstallationsInternal } from '@firebase/installations';
 import { CrashlyticsOptions } from './public-types';
 import { AUTO_CONSTANTS } from './auto-constants';
 import { FirebaseOptions } from '@firebase/app-types';
-import { DEFAULT_TELEMETRY_REGION } from './constants';
+import { DEFAULT_REGION } from './constants';
 
 export const ATTR_KEY_INSTALLATION_ID = 'app.installation.id';
 export const SESSION_STORAGE_SESSION_ID_KEY = 'firebasecrashlytics.sessionid';
@@ -43,7 +42,35 @@ export const SPAN_ATTR_KEY = {
   APP_SCREEN_ID: 'app.screen.id'
 };
 
-type Attribute = Record<string, AttributeValue>;
+type Attribute = Record<string, AnyValue>;
+
+/**
+ * Reads an app version injected at build time (e.g. via Next.js `env`,
+ * Webpack `DefinePlugin`, Vite `define`, or Rollup replace) or from the
+ * Node.js runtime environment. Uses direct static property accesses in separate
+ * `try/catch` blocks so bundlers inline each key independently without throwing
+ * in pure browser environments where `process` is undefined or only one key is
+ * defined.
+ */
+function getEnvAppVersion(): string | undefined {
+  try {
+    const appVersion = process.env.NEXT_PUBLIC_CRASHLYTICS_APP_VERSION;
+    if (appVersion) {
+      return appVersion;
+    }
+  } catch {
+    // Ignore environments where process.env is unavailable.
+  }
+  try {
+    const appVersion = process.env.CRASHLYTICS_APP_VERSION;
+    if (appVersion) {
+      return appVersion;
+    }
+  } catch {
+    // Ignore environments where process.env is unavailable.
+  }
+  return undefined;
+}
 
 /**
  * A store for Crashlytics specific attributes for telemetry data.
@@ -64,7 +91,7 @@ export class AttributesStore {
     installationsProvider?: Provider<'installations-internal'>
   ) {
     this._projectId = firebaseOptions.projectId;
-    this._region = crashlyticsOptions?.region || DEFAULT_TELEMETRY_REGION;
+    this._region = crashlyticsOptions?.region || DEFAULT_REGION;
     this.updateOptions(crashlyticsOptions);
 
     // Get session id from storage, if available
@@ -90,11 +117,11 @@ export class AttributesStore {
    * Update the options inside the store based on new Crashlytics options.
    */
   updateOptions(options?: CrashlyticsOptions): void {
-    const appVersion = options?.appVersion
-      ? options.appVersion
-      : AUTO_CONSTANTS?.appVersion
-        ? AUTO_CONSTANTS.appVersion
-        : 'unset';
+    const appVersion =
+      options?.appVersion ||
+      getEnvAppVersion() ||
+      AUTO_CONSTANTS?.appVersion ||
+      'unset';
     this._appVersion = appVersion;
     this._customAttributes = options?.customAttributes
       ? { ...options.customAttributes }
@@ -134,8 +161,8 @@ export class AttributesStore {
    * Get the log attributes.
    * @returns The log attributes.
    */
-  getLogAttributes(customAttributes?: Attributes): AnyValueMap {
-    const attributes: AnyValueMap = {};
+  getLogAttributes(customAttributes?: Attributes): Attributes {
+    const attributes: Attributes = {};
     if (this._customAttributes) {
       Object.assign(attributes, this._customAttributes);
     }
@@ -202,7 +229,13 @@ export class AttributesStore {
       };
     }
 
-    const iid = await this._installations.getId();
+    let iid: string;
+    try {
+      iid = await this._installations.getId();
+    } catch (e) {
+      diag.debug('Failed to retrieve installation id', e);
+      return null;
+    }
     if (!iid) {
       return null;
     }

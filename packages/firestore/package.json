@@ -1,6 +1,6 @@
 {
   "name": "@firebase/firestore",
-  "version": "4.19.1",
+  "version": "4.21.0",
   "engines": {
     "node": ">=24.12.0"
   },
@@ -32,6 +32,7 @@
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all:ci",
     "test:all:ci": "run-s --npm-path npm assertion-id:check test:browser test:node:emulator test:lite:browser test:browser:prod:enterprise test:lite:browser:enterprise",
     "test:all": "run-p --npm-path npm test:browser test:lite:browser test:node:emulator test:minified test:browser:prod:enterprise test:lite:browser:enterprise",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "FIRESTORE_TARGET_BACKEND=prod vitest run --project=browser",
     "test:browser:emulator:debug": "FIRESTORE_TARGET_BACKEND=emulator vitest --project=browser --browser.headless=false",
     "test:browser:emulator": "FIRESTORE_TARGET_BACKEND=emulator vitest run --project=browser",
@@ -135,12 +136,12 @@
     "lite/pipelines/pipelines.d.ts"
   ],
   "dependencies": {
-    "@firebase/component": "0.7.5",
+    "@firebase/component": "0.7.6",
     "@firebase/logger": "0.5.2",
-    "@firebase/util": "1.15.3",
+    "@firebase/util": "1.15.4",
     "@firebase/webchannel-wrapper": "1.0.7",
-    "@grpc/grpc-js": "~1.9.0",
-    "@grpc/proto-loader": "^0.7.8",
+    "@grpc/grpc-js": "~1.14.7",
+    "@grpc/proto-loader": "^0.8.0",
     "re2js": "^2.8.3",
     "tslib": "^2.1.0"
   },
@@ -148,13 +149,12 @@
     "@firebase/app": "0.x"
   },
   "devDependencies": {
-    "@firebase/app": "0.16.5",
-    "@firebase/app-compat": "0.5.21",
-    "@firebase/auth": "1.13.9",
+    "@firebase/app": "0.16.8",
+    "@firebase/app-compat": "0.5.24",
+    "@firebase/auth": "1.13.12",
     "@js-temporal/polyfill": "0.5.1",
     "@rollup/plugin-alias": "5.1.1",
     "@rollup/plugin-json": "6.1.0",
-    "chai-exclude": "2.1.1",
     "json-stable-stringify": "1.2.1",
     "protobufjs": "7.6.6",
     "rollup": "4.62.2",

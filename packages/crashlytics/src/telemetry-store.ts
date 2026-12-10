@@ -15,10 +15,18 @@
  * limitations under the License.
  */
 
-import { ReadableSpan } from '@opentelemetry/sdk-trace-base';
-import { SdkLogRecord } from '@opentelemetry/sdk-logs';
-import { SeverityNumber } from '@opentelemetry/api-logs';
+import { ReadableSpan } from '@opentelemetry/sdk-trace';
+import { ReadWriteLogRecord } from '@opentelemetry/sdk-logs';
+import { Attributes, SeverityNumber } from '@opentelemetry/api';
+import { hrTime } from '@opentelemetry/core';
+import { emptyResource } from '@opentelemetry/resources';
+import { LOG_ATTR_KEY } from './attributes-store';
+import { CRASHLYTICS_TYPE } from './constants';
 import { generateUuid } from './helpers';
+
+/** Body of the log record exported in place of the events dropped when the buffer is full. */
+export const LIMIT_LOG_BODY =
+  'Telemetry buffer limit reached. Some telemetry events were dropped.';
 
 /**
  * Represents the type of a telemetry event.
@@ -37,9 +45,9 @@ type EventId = string;
 
 /**
  * Represents the type of telemetry data buffered in memory.
- * Can be a TraceEvents collection containing spans and logs for a trace, or a standalone SdkLogRecord.
+ * Can be a TraceEvents collection containing spans and logs for a trace, or a standalone ReadWriteLogRecord.
  */
-type EventData = TraceEvents | SdkLogRecord;
+type EventData = TraceEvents | ReadWriteLogRecord;
 
 /**
  * Represents the unique identifier for a span, typically a 16-character hexadecimal string.
@@ -51,7 +59,9 @@ type SpanId = string;
  *
  * @param event - The telemetry event to check.
  */
-function isSpan(event: ReadableSpan | SdkLogRecord): event is ReadableSpan {
+function isSpan(
+  event: ReadableSpan | ReadWriteLogRecord
+): event is ReadableSpan {
   return typeof event.spanContext === 'function';
 }
 
@@ -69,7 +79,7 @@ function getSpanId(span: ReadableSpan): SpanId {
  *
  * @param event - The telemetry event to check.
  */
-function isRootEvent(event: ReadableSpan | SdkLogRecord): boolean {
+function isRootEvent(event: ReadableSpan | ReadWriteLogRecord): boolean {
   if (isSpan(event)) {
     return event.parentSpanContext === undefined;
   } else {
@@ -82,7 +92,7 @@ function isRootEvent(event: ReadableSpan | SdkLogRecord): boolean {
  *
  * @param event - The telemetry event.
  */
-function getEventType(event: ReadableSpan | SdkLogRecord): EventType {
+function getEventType(event: ReadableSpan | ReadWriteLogRecord): EventType {
   if (isSpan(event)) {
     return isRootEvent(event) ? EventType.RootSpan : EventType.ChildSpan;
   } else {
@@ -95,7 +105,7 @@ function getEventType(event: ReadableSpan | SdkLogRecord): EventType {
  */
 class TraceEvents {
   // TODO: add unique id mappings to handle idempotency issue with duplicated events of different references
-  logs = new Set<SdkLogRecord>();
+  logs = new Set<ReadWriteLogRecord>();
   spans = new Map<SpanId, ReadableSpan>();
   isTraceQueuedForExport = false;
 
@@ -104,7 +114,7 @@ class TraceEvents {
    *
    * @param event - The telemetry event to add.
    */
-  add(event: ReadableSpan | SdkLogRecord): void {
+  add(event: ReadableSpan | ReadWriteLogRecord): void {
     if (isSpan(event)) {
       this.spans.set(getSpanId(event), event);
     } else {
@@ -117,7 +127,7 @@ class TraceEvents {
    *
    * @param event - The telemetry event to check.
    */
-  has(event: ReadableSpan | SdkLogRecord): boolean {
+  has(event: ReadableSpan | ReadWriteLogRecord): boolean {
     return isSpan(event)
       ? this.spans.has(getSpanId(event))
       : this.logs.has(event);
@@ -138,6 +148,10 @@ export class TelemetryStore {
   private readonly _telemetryBufferMap = new Map<EventId, EventData>();
   private _totalTelemetryCount = 0;
   private _shouldAddLimitLog = false; // Flag indicating whether a limit log entry should be added when buffer limits are exceeded.
+  // The first event dropped because the buffer was full. The limit log borrows its resource,
+  // instrumentation scope and session ID so that it can be processed and exported like any other
+  // log record.
+  private _firstDroppedEvent?: ReadableSpan | ReadWriteLogRecord;
 
   /**
    * Creates a new instance of TelemetryStore.
@@ -164,7 +178,7 @@ export class TelemetryStore {
    *
    * @param event - The telemetry event to add.
    */
-  add(event: ReadableSpan | SdkLogRecord): void {
+  add(event: ReadableSpan | ReadWriteLogRecord): void {
     const eventId = this._getEventId(event);
 
     // We have a root event that already exists in the buffer, exit
@@ -180,6 +194,7 @@ export class TelemetryStore {
     if (!this._bufferHasCapacity()) {
       if (this._isQueueEmpty()) {
         this._shouldAddLimitLog = true;
+        this._firstDroppedEvent ??= event;
         return;
       }
       this._evictOldest();
@@ -195,7 +210,7 @@ export class TelemetryStore {
         return;
       }
       case EventType.RootLog: {
-        this._telemetryBufferMap.set(eventId, event as SdkLogRecord);
+        this._telemetryBufferMap.set(eventId, event as ReadWriteLogRecord);
         if (this._rootTelemetryQueue.isFull()) {
           this._evictOldest();
         }
@@ -263,16 +278,11 @@ export class TelemetryStore {
   /**
    * Gets all buffered log records from completed root traces and standalone root logs currently in the queue.
    */
-  getLogsToExport(): SdkLogRecord[] {
-    const logs: SdkLogRecord[] = [];
+  getLogsToExport(): ReadWriteLogRecord[] {
+    const logs: ReadWriteLogRecord[] = [];
 
     if (this._shouldAddLimitLog) {
-      const limitLog = {
-        severityNumber: SeverityNumber.INFO,
-        body: 'Telemetry buffer limit reached. Some telemetry events were dropped.'
-      } as SdkLogRecord;
-
-      logs.push(limitLog);
+      logs.push(this._createLimitLog());
     }
 
     for (const key of this._rootTelemetryQueue.getValues()) {
@@ -292,6 +302,38 @@ export class TelemetryStore {
     this._telemetryBufferMap.clear();
     this._totalTelemetryCount = 0;
     this._shouldAddLimitLog = false;
+    this._firstDroppedEvent = undefined;
+  }
+
+  /**
+   * Creates the log record reporting that the buffer was full and events were dropped.
+   *
+   * It is not emitted through a logger, so it carries every field the log record processor, the
+   * session sampler and the OTLP serializer read (`resource`, `instrumentationScope`, `hrTime`,
+   * `attributes`), borrowed from the first dropped event (falling back to empty defaults if
+   * missing), and that event's session ID so that the backend can attribute it to the session.
+   */
+  private _createLimitLog(): ReadWriteLogRecord {
+    const droppedEvent = this._firstDroppedEvent;
+    const attributes: Attributes = {};
+    const sessionId = droppedEvent?.attributes?.[LOG_ATTR_KEY.SESSION_ID];
+    if (sessionId !== undefined) {
+      attributes[LOG_ATTR_KEY.SESSION_ID] = sessionId;
+    }
+    const now = hrTime();
+    return {
+      hrTime: now,
+      hrTimeObserved: now,
+      severityNumber: SeverityNumber.INFO,
+      severityText: 'INFO',
+      body: LIMIT_LOG_BODY,
+      attributes,
+      droppedAttributesCount: 0,
+      resource: droppedEvent?.resource ?? emptyResource(),
+      instrumentationScope: droppedEvent?.instrumentationScope ?? {
+        name: CRASHLYTICS_TYPE
+      }
+    } as unknown as ReadWriteLogRecord;
   }
 
   /**
@@ -300,7 +342,7 @@ export class TelemetryStore {
    *
    * @param event - The telemetry event.
    */
-  private _getEventId(event: ReadableSpan | SdkLogRecord): EventId {
+  private _getEventId(event: ReadableSpan | ReadWriteLogRecord): EventId {
     if (isSpan(event)) {
       return event.spanContext().traceId;
     } else {

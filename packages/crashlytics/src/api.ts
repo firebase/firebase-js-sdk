@@ -17,15 +17,18 @@
 
 import { _getProvider, FirebaseApp, getApp } from '@firebase/app';
 import { CrashlyticsInternal, ErrorWithSymbol } from './types';
-import { ALREADY_LOGGED_FLAG, CRASHLYTICS_TYPE } from './constants';
+import {
+  ALREADY_LOGGED_FLAG,
+  CRASHLYTICS_TYPE,
+  ERROR_LOGGER_NAME
+} from './constants';
 import { Crashlytics, CrashlyticsOptions } from './public-types';
 import { Provider } from '@firebase/component';
-import { Attributes } from '@opentelemetry/api';
-import { AnyValueMap, SeverityNumber } from '@opentelemetry/api-logs';
+import { Attributes, SeverityNumber } from '@opentelemetry/api';
 import { CrashlyticsService } from './service';
 import { deepEqual } from '@firebase/util';
 import { LOG_ATTR_KEY } from './attributes-store';
-import { flush, getBreadcrumbsFeature } from './helpers';
+import { flush, hasBreadcrumbInstrumentation } from './helpers';
 
 declare module '@firebase/component' {
   interface NameServiceMapping {
@@ -90,7 +93,7 @@ export function getCrashlytics(
 export function recordError(
   crashlytics: Crashlytics,
   error: unknown,
-  attributes?: AnyValueMap
+  attributes?: Attributes
 ): void {
   if (!crashlytics) {
     return;
@@ -111,8 +114,8 @@ export function recordError(
     onErrorLogRecordProcessor
   } = crashlytics as CrashlyticsInternal;
 
-  const logger = loggerProvider.getLogger('error-logger');
-  const customAttributes: AnyValueMap = attributes ? { ...attributes } : {};
+  const logger = loggerProvider.getLogger(ERROR_LOGGER_NAME);
+  const customAttributes: Attributes = attributes ? { ...attributes } : {};
 
   if (error instanceof Error) {
     logger.emit({
@@ -164,7 +167,7 @@ export function recordError(
 export function log(
   crashlytics: Crashlytics,
   message: string,
-  attributes?: AnyValueMap
+  attributes?: Attributes
 ): void {
   if (!crashlytics) {
     return;
@@ -172,7 +175,7 @@ export function log(
   // Cast to CrashlyticsInternal to access internal loggerProvider
   const { loggerProvider } = crashlytics as CrashlyticsInternal;
   const logger = loggerProvider.getLogger('custom-logger');
-  const customAttributes: AnyValueMap = attributes ? { ...attributes } : {};
+  const customAttributes: Attributes = attributes ? { ...attributes } : {};
 
   logger.emit({
     severityNumber: SeverityNumber.INFO,
@@ -182,7 +185,8 @@ export function log(
 }
 
 /**
- * Creates a log for view boundary on navigation event
+ * Creates a log for view boundary on navigation event. Does nothing unless the breadcrumbs feature
+ * captures `routeChanges()`.
  *
  * @internal
  *
@@ -197,7 +201,7 @@ export function logViewBoundary(
 ): void {
   const { loggerProvider, attributesStore, options } =
     crashlytics as CrashlyticsInternal;
-  if (!getBreadcrumbsFeature(options)) {
+  if (!hasBreadcrumbInstrumentation(options, 'routeChanges')) {
     return;
   }
   const logger = loggerProvider.getLogger('view-boundary-logger');

@@ -18,18 +18,15 @@
 import { FirebaseApp } from '@firebase/app-compat';
 import * as exp from '@firebase/auth/internal';
 import { Provider } from '@firebase/component';
-import { expect, use } from 'chai';
-import * as sinon from 'sinon';
-import sinonChai from 'sinon-chai';
 import { Auth } from './auth';
 import { CompatPopupRedirectResolver } from './popup_redirect';
 import * as platform from './platform';
 import {
   FAKE_APP_CHECK_CONTROLLER_PROVIDER,
   FAKE_HEARTBEAT_CONTROLLER_PROVIDER
-} from '../test/helpers/helpers';
+} from '../test/helpers/fake_providers';
 
-use(sinonChai);
+vi.mock('./platform', { spy: true });
 
 function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -38,10 +35,10 @@ function delay(ms: number): Promise<void> {
 // For the most part, the auth methods just call straight through. Some parts
 // of the auth compat layer are more complicated: these tests cover those
 describe('auth compat', () => {
-  context('redirect persistence key storage', () => {
+  describe('redirect persistence key storage', () => {
     let underlyingAuth: exp.AuthImpl;
     let app: FirebaseApp;
-    let providerStub: sinon.SinonStubbedInstance<Provider<'auth'>>;
+    let providerStub: Provider<'auth'>;
 
     beforeEach(() => {
       app = { options: { apiKey: 'api-key' } } as FirebaseApp;
@@ -53,128 +50,232 @@ describe('auth compat', () => {
           apiKey: 'api-key'
         } as exp.ConfigInternal
       );
-      sinon.stub(underlyingAuth, '_initializeWithPersistence');
+      vi.spyOn(
+        underlyingAuth,
+        '_initializeWithPersistence'
+      ).mockResolvedValue();
 
-      providerStub = sinon.createStubInstance(Provider);
+      providerStub = {
+        isInitialized: vi.fn(),
+        initialize: vi.fn(),
+        getImmediate: vi.fn(),
+        get: vi.fn()
+      } as unknown as Provider<'auth'>;
     });
 
     afterEach(() => {
-      sinon.restore();
+      sessionStorage.clear();
     });
 
     it('saves the persistence into session storage if available', async () => {
-      if (typeof self !== 'undefined') {
-        underlyingAuth._initializationPromise = Promise.resolve();
-        sinon.stub(underlyingAuth, '_getPersistenceType').returns('TEST');
-        sinon
-          .stub(underlyingAuth, '_initializationPromise')
-          .value(Promise.resolve());
-        sinon.stub(
-          exp._getInstance<exp.PopupRedirectResolverInternal>(
-            CompatPopupRedirectResolver
-          ),
-          '_openRedirect'
-        );
-        providerStub.isInitialized.returns(true);
-        providerStub.getImmediate.returns(underlyingAuth);
-        const authCompat = new Auth(
-          app,
-          providerStub as unknown as Provider<'auth'>
-        );
-        // eslint-disable-next-line @typescript-eslint/no-floating-promises
-        await authCompat.signInWithRedirect(new exp.GoogleAuthProvider());
-        expect(
-          sessionStorage.getItem('firebase:persistence:api-key:undefined')
-        ).to.eq('TEST');
-      }
+      vi.spyOn(underlyingAuth, '_getPersistenceType').mockReturnValue('TEST');
+      Object.defineProperty(underlyingAuth, '_initializationPromise', {
+        value: Promise.resolve(),
+        configurable: true
+      });
+      vi.spyOn(
+        exp._getInstance<exp.PopupRedirectResolverInternal>(
+          CompatPopupRedirectResolver
+        ),
+        '_openRedirect'
+      ).mockResolvedValue();
+      vi.mocked(providerStub.isInitialized).mockReturnValue(true);
+      vi.mocked(providerStub.getImmediate).mockReturnValue(underlyingAuth);
+      const authCompat = new Auth(app, providerStub);
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises
+      await authCompat.signInWithRedirect(new exp.GoogleAuthProvider());
+      expect(
+        sessionStorage.getItem('firebase:persistence:api-key:undefined')
+      ).toBe('TEST');
     });
 
     it('does not save persistence if property throws DOMException', async () => {
-      if (typeof self !== 'undefined') {
-        sinon.stub(platform, '_getSelfWindow').returns({
-          get sessionStorage(): Storage {
-            throw new DOMException('Nope!');
-          }
-        } as unknown as Window);
-        const setItemSpy = sinon.spy(sessionStorage, 'setItem');
-        sinon.stub(underlyingAuth, '_getPersistenceType').returns('TEST');
-        sinon
-          .stub(underlyingAuth, '_initializationPromise')
-          .value(Promise.resolve());
-        sinon.stub(
-          exp._getInstance<exp.PopupRedirectResolverInternal>(
-            CompatPopupRedirectResolver
-          ),
-          '_openRedirect'
-        );
-        providerStub.isInitialized.returns(true);
-        providerStub.getImmediate.returns(underlyingAuth);
-        const authCompat = new Auth(
-          app,
-          providerStub as unknown as Provider<'auth'>
-        );
-        // eslint-disable-next-line @typescript-eslint/no-floating-promises
-        await authCompat.signInWithRedirect(new exp.GoogleAuthProvider());
-        await delay(50);
-        expect(setItemSpy).not.to.have.been.calledWith(
-          'firebase:persistence:api-key:undefined',
-          'TEST'
-        );
-      }
+      vi.mocked(platform._getSelfWindow).mockReturnValue({
+        get sessionStorage(): Storage {
+          throw new DOMException('Nope!');
+        }
+      } as unknown as Window);
+      const setItemSpy = vi.spyOn(sessionStorage, 'setItem');
+      vi.spyOn(underlyingAuth, '_getPersistenceType').mockReturnValue('TEST');
+      Object.defineProperty(underlyingAuth, '_initializationPromise', {
+        value: Promise.resolve(),
+        configurable: true
+      });
+      vi.spyOn(
+        exp._getInstance<exp.PopupRedirectResolverInternal>(
+          CompatPopupRedirectResolver
+        ),
+        '_openRedirect'
+      ).mockResolvedValue();
+      vi.mocked(providerStub.isInitialized).mockReturnValue(true);
+      vi.mocked(providerStub.getImmediate).mockReturnValue(underlyingAuth);
+      const authCompat = new Auth(app, providerStub);
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises
+      await authCompat.signInWithRedirect(new exp.GoogleAuthProvider());
+      await delay(50);
+      expect(setItemSpy).not.toHaveBeenCalledWith(
+        'firebase:persistence:api-key:undefined',
+        'TEST'
+      );
     });
 
     it('pulls the persistence and sets as the main persistence if set', () => {
-      if (typeof self !== 'undefined') {
-        sessionStorage.setItem(
-          'firebase:persistence:api-key:undefined',
-          'none'
-        );
-        providerStub.isInitialized.returns(false);
-        providerStub.initialize.returns(underlyingAuth);
-        new Auth(app, providerStub as unknown as Provider<'auth'>);
-        // eslint-disable-next-line @typescript-eslint/no-floating-promises
-        expect(providerStub.initialize).to.have.been.calledWith({
-          options: {
-            popupRedirectResolver: CompatPopupRedirectResolver,
-            persistence: [
-              exp.inMemoryPersistence,
-              exp.indexedDBLocalPersistence,
-              exp.browserLocalPersistence,
-              exp.browserSessionPersistence
-            ]
-          }
-        });
-      }
+      sessionStorage.setItem('firebase:persistence:api-key:undefined', 'none');
+      vi.mocked(providerStub.isInitialized).mockReturnValue(false);
+      vi.mocked(providerStub.initialize).mockReturnValue(underlyingAuth);
+      new Auth(app, providerStub);
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises
+      expect(providerStub.initialize).toHaveBeenCalledWith({
+        options: {
+          popupRedirectResolver: CompatPopupRedirectResolver,
+          persistence: [
+            exp.inMemoryPersistence,
+            exp.indexedDBLocalPersistence,
+            exp.browserLocalPersistence,
+            exp.browserSessionPersistence
+          ]
+        }
+      });
     });
 
     it('does not die if sessionStorage errors', async () => {
-      if (typeof self !== 'undefined') {
-        sinon.stub(platform, '_getSelfWindow').returns({
-          get sessionStorage(): Storage {
-            throw new DOMException('Nope!');
-          }
-        } as unknown as Window);
-        sessionStorage.setItem(
-          'firebase:persistence:api-key:undefined',
-          'none'
-        );
-        providerStub.isInitialized.returns(false);
-        providerStub.initialize.returns(underlyingAuth);
-        new Auth(app, providerStub as unknown as Provider<'auth'>);
-        // eslint-disable-next-line @typescript-eslint/no-floating-promises
-        await delay(50);
-        expect(providerStub.initialize).to.have.been.calledWith({
-          options: {
-            popupRedirectResolver: CompatPopupRedirectResolver,
-            persistence: [
-              exp.indexedDBLocalPersistence,
-              exp.browserLocalPersistence,
-              exp.browserSessionPersistence,
-              exp.inMemoryPersistence
-            ]
-          }
+      vi.mocked(platform._getSelfWindow).mockReturnValue({
+        get sessionStorage(): Storage {
+          throw new DOMException('Nope!');
+        }
+      } as unknown as Window);
+      sessionStorage.setItem('firebase:persistence:api-key:undefined', 'none');
+      vi.mocked(providerStub.isInitialized).mockReturnValue(false);
+      vi.mocked(providerStub.initialize).mockReturnValue(underlyingAuth);
+      new Auth(app, providerStub);
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises
+      await delay(50);
+      expect(providerStub.initialize).toHaveBeenCalledWith({
+        options: {
+          popupRedirectResolver: CompatPopupRedirectResolver,
+          persistence: [
+            exp.indexedDBLocalPersistence,
+            exp.browserLocalPersistence,
+            exp.browserSessionPersistence,
+            exp.inMemoryPersistence
+          ]
+        }
+      });
+    });
+  });
+
+  describe('setPersistence(LOCAL) with IndexedDB probe timeout', () => {
+    let underlyingAuth: exp.AuthImpl;
+    let app: FirebaseApp;
+    let providerStub: Provider<'auth'>;
+
+    beforeEach(() => {
+      app = {
+        name: 'compat-test-app',
+        options: { apiKey: 'api-key' }
+      } as FirebaseApp;
+      underlyingAuth = new exp.AuthImpl(
+        app,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: 'api-key'
+        } as exp.ConfigInternal
+      );
+      providerStub = {
+        isInitialized: vi.fn().mockReturnValue(true),
+        initialize: vi.fn(),
+        getImmediate: vi.fn().mockReturnValue(underlyingAuth),
+        get: vi.fn()
+      } as unknown as Provider<'auth'>;
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('keeps indexedDBLocalPersistence without switching to browserLocalPersistence when already on IndexedDB and probe times out', async () => {
+      const idb = exp._getInstance<exp.PersistenceInternal>(
+        exp.indexedDBLocalPersistence
+      );
+      vi.spyOn(idb, '_isAvailable').mockResolvedValue(false);
+      if (idb._probeAvailability) {
+        vi.spyOn(idb, '_probeAvailability').mockResolvedValue({
+          available: false,
+          timedOut: true
         });
       }
+      // Simulate Auth already initialized on indexedDBLocalPersistence
+      Object.defineProperty(underlyingAuth, '_initializationPromise', {
+        value: Promise.resolve(),
+        configurable: true
+      });
+      underlyingAuth._resolvePersistenceManagerAvailable?.();
+      vi.spyOn(underlyingAuth, '_getPersistence').mockReturnValue(idb);
+      const setPersistenceSpy = vi
+        .spyOn(underlyingAuth, 'setPersistence')
+        .mockResolvedValue();
+
+      const authCompat = new Auth(app, providerStub);
+      await authCompat.setPersistence(Auth.Persistence.LOCAL);
+
+      expect(setPersistenceSpy).toHaveBeenCalledWith(
+        exp.indexedDBLocalPersistence
+      );
+    });
+
+    it('falls back to browserLocalPersistence when switching from SESSION to LOCAL while IndexedDB probe times out', async () => {
+      const idb = exp._getInstance<exp.PersistenceInternal>(
+        exp.indexedDBLocalPersistence
+      );
+      const session = exp._getInstance<exp.PersistenceInternal>(
+        exp.browserSessionPersistence
+      );
+      vi.spyOn(idb, '_isAvailable').mockResolvedValue(false);
+      if (idb._probeAvailability) {
+        vi.spyOn(idb, '_probeAvailability').mockResolvedValue({
+          available: false,
+          timedOut: true
+        });
+      }
+      Object.defineProperty(underlyingAuth, '_initializationPromise', {
+        value: Promise.resolve(),
+        configurable: true
+      });
+      underlyingAuth._resolvePersistenceManagerAvailable?.();
+      vi.spyOn(underlyingAuth, '_getPersistence').mockReturnValue(session);
+      const setPersistenceSpy = vi
+        .spyOn(underlyingAuth, 'setPersistence')
+        .mockResolvedValue();
+
+      const authCompat = new Auth(app, providerStub);
+      await authCompat.setPersistence(Auth.Persistence.LOCAL);
+
+      expect(setPersistenceSpy).toHaveBeenCalledWith(
+        exp.browserLocalPersistence
+      );
+    });
+
+    it('does not hang when underlying auth is deleted before persistenceManager resolves', async () => {
+      const idb = exp._getInstance<exp.PersistenceInternal>(
+        exp.indexedDBLocalPersistence
+      );
+      vi.spyOn(idb, '_isAvailable').mockResolvedValue(false);
+      Object.defineProperty(underlyingAuth, '_initializationPromise', {
+        value: Promise.resolve(),
+        configurable: true
+      });
+      await underlyingAuth._delete();
+      const setPersistenceSpy = vi
+        .spyOn(underlyingAuth, 'setPersistence')
+        .mockResolvedValue();
+
+      const authCompat = new Auth(app, providerStub);
+      await authCompat.setPersistence(Auth.Persistence.LOCAL);
+
+      expect(setPersistenceSpy).toHaveBeenCalledWith(
+        exp.browserLocalPersistence
+      );
     });
   });
 });

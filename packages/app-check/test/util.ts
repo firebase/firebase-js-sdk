@@ -65,8 +65,8 @@ export function getFakeAppCheck(app: FirebaseApp): AppCheck {
   } as AppCheck;
 }
 
-export function getFullApp(): FirebaseApp {
-  const app = initializeApp(fakeConfig);
+export function getFullApp(name?: string): FirebaseApp {
+  const app = initializeApp(fakeConfig, name);
   _addOrOverwriteComponent(
     app,
     //@ts-ignore
@@ -74,7 +74,8 @@ export function getFullApp(): FirebaseApp {
       'heartbeat',
       () => {
         return {
-          triggerHeartbeat: () => {}
+          triggerHeartbeat: () => {},
+          getHeartbeatsHeader: () => Promise.resolve('a/1.2.3')
         } as any;
       },
       ComponentType.PUBLIC
@@ -123,10 +124,17 @@ export function getFakeHeartbeatServiceProvider(
 export function getFakeGreCAPTCHA(
   isTopLevel: boolean = true
 ): GreCAPTCHATopLevel | GreCAPTCHA {
+  let verifyCallback: (() => void) | undefined;
   const greCaptchaTopLevel: GreCAPTCHA = {
     ready: callback => callback(),
-    render: (_container, _parameters) => 'fake_widget_1',
-    execute: (_siteKey, _options) => Promise.resolve('fake_recaptcha_token')
+    render: (_container, parameters) => {
+      verifyCallback = parameters?.callback;
+      return 'fake_widget_1';
+    },
+    execute: (_siteKey, _options) => {
+      verifyCallback?.();
+      return Promise.resolve('fake_recaptcha_token');
+    }
   };
   if (isTopLevel) {
     (greCaptchaTopLevel as GreCAPTCHATopLevel).enterprise =

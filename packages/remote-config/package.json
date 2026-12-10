@@ -1,6 +1,6 @@
 {
   "name": "@firebase/remote-config",
-  "version": "0.9.3",
+  "version": "0.10.1",
   "description": "The Remote Config package of the Firebase JS SDK",
   "author": "Firebase <firebase-support@google.com> (https://firebase.google.com/)",
   "main": "dist/index.cjs.js",
@@ -35,21 +35,22 @@
     "typings:public": "node ../../scripts/build/use_typings.js ./dist/remote-config-public.d.ts",
     "typings:internal": "node ../../scripts/build/use_typings.js ./dist/src/index.d.ts",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser:debug": "vitest --browser.headless=false"
   },
   "peerDependencies": {
     "@firebase/app": "0.x"
   },
   "dependencies": {
-    "@firebase/installations": "0.6.24",
+    "@firebase/installations": "0.6.25",
     "@firebase/logger": "0.5.2",
-    "@firebase/util": "1.15.3",
-    "@firebase/component": "0.7.5",
+    "@firebase/util": "1.15.4",
+    "@firebase/component": "0.7.6",
     "tslib": "^2.1.0"
   },
   "license": "Apache-2.0",
   "devDependencies": {
-    "@firebase/app": "0.16.5",
+    "@firebase/app": "0.16.8",
     "rollup": "4.62.2",
     "rollup-plugin-dts": "5.3.1",
     "rollup-plugin-typescript2": "0.37.0",
