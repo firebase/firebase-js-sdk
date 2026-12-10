@@ -19,18 +19,20 @@ import { FirebaseSqlErrorCategory, Code, FirebaseSqlError } from './error';
 
 /**
  * Connection and routing configuration for a {@link FirebaseSql} service client instance
- * initialized via {@link (getSql:1) | getSql()}.
+ * initialized via {@link (initializeSql:1) | initializeSql()} or {@link (getSql:1) | getSql()}.
  *
  * @remarks
- * Passed to {@link (getSql:1) | getSql()}, which validates `serviceId`, `location`, and `port`,
- * creates a shallow frozen copy, and resolves the PostgREST endpoint URL as
+ * Passed to {@link (initializeSql:1) | initializeSql()} or {@link (getSql:1) | getSql()}, which
+ * validates `serviceId`, `location`, and `port`, creates a shallow frozen copy, and resolves the
+ * PostgREST endpoint URL as
  * `{http|https}://{host}[:{port}]/v1/projects/{projectId}/locations/{location}/services/{serviceId}/postgrest`.
  *
- * Instance caching and HTTP headers: {@link (getSql:1) | getSql()} deduplicates instances by
- * `(app, restUrl, schemaName)`. Use {@link FirebaseSql.setHeaders} to configure
- * client-wide static headers while {@link FirebaseSql.isMutable} is `true`, and use
- * {@link Builder.setHeader} for per-request header overrides. See {@link (getSql:1) | getSql()} for
- * client initialization and error rules.
+ * Instance caching and HTTP headers: {@link (initializeSql:1) | initializeSql()} and
+ * {@link (getSql:1) | getSql()} deduplicate instances by `(app, restUrl, schemaName)`. Use
+ * {@link FirebaseSqlSettings.headers} with {@link (initializeSql:1) | initializeSql()} to
+ * configure client-wide static headers, and use {@link Builder.setHeader} for per-request header
+ * overrides. See {@link (initializeSql:1) | initializeSql()} and {@link (getSql:1) | getSql()}
+ * for client initialization and error rules.
  *
  * @example
  * Configure a `ServiceConfig` using the default schema:
@@ -133,7 +135,9 @@ export interface ServiceConfig {
  * Creates a mutable shallow copy of a `ServiceConfig` object (`Object.assign({}, serviceConfig)`).
  * @internal
  */
-export function copyServiceConfig(serviceConfig: ServiceConfig): ServiceConfig {
+export function copyServiceConfig(
+  serviceConfig: Readonly<ServiceConfig>
+): ServiceConfig {
   return Object.assign({}, serviceConfig);
 }
 
@@ -178,7 +182,7 @@ function validatePort(port: unknown): void {
  * @internal
  */
 export function validateServiceConfig(
-  serviceConfig: ServiceConfig
+  serviceConfig: Readonly<ServiceConfig>
 ): ServiceConfig {
   if (!serviceConfig) {
     throw new FirebaseSqlError(

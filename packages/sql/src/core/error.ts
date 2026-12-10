@@ -79,16 +79,16 @@ export type Code = FirebaseSqlErrorCode;
  * Compare against `error.code` when handling `'sql-client'` and `'sql-platform'` errors.
  *
  * `Code.INVALID_ARGUMENT` (`'invalid-argument'`): missing `projectId`, `serviceId`, or `location`
- * (in {@link (getSql:1) | getSql()}), invalid `port`, blank or dot-segment resource name (`''`,
- * `'.'`, or `'..'`, in {@link FirebaseSql.from} or {@link FirebaseSql.rpc}), or HTTP 400
- * non-PostgREST gateway rejection.
+ * (in {@link (initializeSql:1) | initializeSql()} or {@link (getSql:1) | getSql()}), invalid
+ * `port`, blank or dot-segment resource name (`''`, `'.'`, or `'..'`, in {@link FirebaseSql.from}
+ * or {@link FirebaseSql.rpc}), or HTTP 400 non-PostgREST gateway rejection.
  *
  * `Code.RESERVED_HEADER` (`'reserved-header'`): disallowed/protected HTTP header passed to
- * {@link FirebaseSql.setHeaders} or {@link Builder.setHeader}.
+ * {@link (initializeSql:1) | initializeSql()} or {@link Builder.setHeader}.
  *
- * `Code.TERMINATED` (`'terminated'`): client method ({@link FirebaseSql.setHeaders},
- * {@link FirebaseSql.from}, {@link FirebaseSql.rpc}) or builder operation called or settled after
- * {@link terminate} or `deleteApp()`.
+ * `Code.TERMINATED` (`'terminated'`): client method ({@link FirebaseSql.from},
+ * {@link FirebaseSql.rpc}) or builder operation called or settled after {@link terminate} or
+ * `deleteApp()`.
  *
  * `Code.NOT_SUPPORTED` (`'not-supported'`): global `fetch` unavailable in runtime (`'sql-client'`).
  *
@@ -125,9 +125,9 @@ export type Code = FirebaseSqlErrorCode;
  * `'sql-platform'` response (such as HTTP 502 or unparseable 2xx body).
  *
  * `Code.ALREADY_INITIALIZED` (`'already-initialized'`): thrown synchronously by
- * {@link FirebaseSql.setHeaders} (`category: 'sql-client'`) when called after the client has
- * transitioned to {@link FirebaseSql.isMutable} === false (i.e., after the first
- * {@link FirebaseSql.from} or {@link FirebaseSql.rpc} call).
+ * {@link (initializeSql:1) | initializeSql()} (`category: 'sql-client'`) when an instance for the
+ * same `(app, restUrl, schemaName)` has already been initialized with different
+ * {@link FirebaseSqlSettings} (as determined by {@link sqlSettingsEqual}).
  *
  * @example
  * Branch on client and platform error codes:
@@ -174,11 +174,12 @@ export const Code = Object.freeze({
  * {@link FirebaseSqlError.category} is typed as `string` at compile time, while SDK-generated
  * errors emit one of three values.
  *
- * `'sql-client'`: local SDK validation or client-state errors (in {@link (getSql:1) | getSql()},
- * {@link FirebaseSql.setHeaders}, {@link FirebaseSql.from}, {@link FirebaseSql.rpc}, or
- * {@link Builder.setHeader}), missing `fetch`, network drop, `AbortSignal` cancellation,
- * circular JSON body, Auth `getToken()` rejection, or terminated client (`error.status` is
- * `undefined`, while {@link OperationResultBase.status | OperationFailure.status} is `0`).
+ * `'sql-client'`: local SDK validation or client-state errors (in
+ * {@link (initializeSql:1) | initializeSql()}, {@link (getSql:1) | getSql()},
+ * {@link FirebaseSql.from}, {@link FirebaseSql.rpc}, or {@link Builder.setHeader}), missing
+ * `fetch`, network drop, `AbortSignal` cancellation, circular JSON body, Auth `getToken()`
+ * rejection, or terminated client (`error.status` is `undefined`, while
+ * {@link OperationResultBase.status | OperationFailure.status} is `0`).
  *
  * `'sql-platform'`: any HTTP failure response whose body is not a PostgREST error envelope—typically
  * a Google Cloud gateway, IAM, or App Check rejection, but also proxy or gateway errors (such as

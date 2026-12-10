@@ -24,9 +24,12 @@ import { Component, ComponentType } from '@firebase/component';
 
 import { name, version } from '../package.json';
 
-import { FirebaseSql, getInstanceIdentifier } from './api/FirebaseSql';
+import {
+  FirebaseSql,
+  type FirebaseSqlInstanceOptions,
+  getInstanceIdentifier
+} from './api/FirebaseSql';
 import { FirebaseSqlErrorCategory, Code, FirebaseSqlError } from './core/error';
-import { ServiceConfig } from './core/serviceConfig';
 import { setSDKVersion } from './core/version';
 import { FIREBASE_SQL_COMPONENT_NAME } from './util/constants';
 
@@ -42,7 +45,8 @@ export function registerSql(variant?: string): void {
     new Component(
       FIREBASE_SQL_COMPONENT_NAME,
       (container, { instanceIdentifier, options }) => {
-        const serviceConfig = options as ServiceConfig;
+        const { serviceConfig, headers } =
+          options as FirebaseSqlInstanceOptions;
         const app = container.getProvider('app').getImmediate()!;
         const authProvider = container.getProvider('auth-internal');
         const appCheckProvider = container.getProvider('app-check-internal');
@@ -63,6 +67,7 @@ export function registerSql(variant?: string): void {
           app,
           serviceConfig,
           instanceIdentifier: id,
+          headers,
           authProvider,
           appCheckProvider
         });

@@ -891,6 +891,8 @@ toc:
     path: /docs/reference/js/sql.firebasesqlerror.md
   - title: FirebaseSqlRpcOptions
     path: /docs/reference/js/sql.firebasesqlrpcoptions.md
+  - title: FirebaseSqlSettings
+    path: /docs/reference/js/sql.firebasesqlsettings.md
   - title: InvalidMethodError
     path: /docs/reference/js/sql.invalidmethoderror.md
   - title: OperationFailure
