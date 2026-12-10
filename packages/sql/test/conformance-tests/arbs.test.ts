@@ -1,0 +1,51 @@
+/**
+ * @license
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// GENERATED CODE - DO NOT MODIFY BY HAND.
+// Source: arbs.ts
+
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { hostArb, portArb } from './testing/arbs';
+
+describe('arbs', () => {
+  it('c9eqzhmekq host property values include special hosts', () => {
+    const hosts: string[] = [];
+    fc.assert(
+      fc.property(hostArb(), host => {
+        hosts.push(host.value);
+      })
+    );
+    expect(hosts).toEqual(
+      expect.arrayContaining([
+        'firebasedataconnect.googleapis.com',
+        'localhost'
+      ])
+    );
+  });
+
+  it('gbjmhvfehb port property values include special ports', () => {
+    const ports: number[] = [];
+    fc.assert(
+      fc.property(portArb(), port => {
+        ports.push(port);
+      })
+    );
+    expect(ports).toEqual(expect.arrayContaining([80, 443]));
+  });
+});
