@@ -19,7 +19,9 @@ import {
   CredentialChangeListener,
   CredentialsProvider,
   EmptyAppCheckTokenProvider,
-  EmptyAuthCredentialsProvider
+  EmptyAuthCredentialsProvider,
+  OAuthToken,
+  Token
 } from '../../../src/api/credentials';
 import { cloneLongPollingOptions } from '../../../src/api/long_polling_options';
 import { User } from '../../../src/auth/user';
@@ -67,9 +69,48 @@ export function getDefaultDatabaseInfo(): DatabaseInfo {
   );
 }
 
+/**
+ * Test-only CredentialsProvider that attaches an OAuth2 Bearer token from
+ * `process.env.FIRESTORE_ACCESS_TOKEN` when configured (e.g., nightly CI
+ * against protected sandbox endpoints), falling back to unauthenticated
+ * requests when unset.
+ */
+export class TestAuthCredentialsProvider extends EmptyAuthCredentialsProvider {
+  protected readonly accessToken: string | undefined;
+  protected currentUser: User;
+
+  constructor(
+    accessToken: string | undefined = process.env.FIRESTORE_ACCESS_TOKEN
+  ) {
+    super();
+    this.accessToken = accessToken || undefined;
+    this.currentUser = this.accessToken
+      ? new User('nightly-ci')
+      : User.UNAUTHENTICATED;
+  }
+
+  getToken(): Promise<Token | null> {
+    if (this.accessToken) {
+      const user = this.currentUser.isAuthenticated()
+        ? this.currentUser
+        : new User('nightly-ci');
+      return Promise.resolve(new OAuthToken(this.accessToken, user));
+    }
+    return super.getToken();
+  }
+
+  start(
+    asyncQueue: AsyncQueue,
+    changeListener: CredentialChangeListener<User>
+  ): void {
+    const initialUser = this.currentUser;
+    asyncQueue.enqueueRetryable(() => changeListener(initialUser));
+  }
+}
+
 export function withTestDatastore(
   fn: (datastore: Datastore) => Promise<void>,
-  authCredentialsProvider: CredentialsProvider<User> = new EmptyAuthCredentialsProvider(),
+  authCredentialsProvider: CredentialsProvider<User> = new TestAuthCredentialsProvider(),
   appCheckTokenProvider: CredentialsProvider<string> = new EmptyAppCheckTokenProvider()
 ): Promise<void> {
   const databaseInfo = getDefaultDatabaseInfo();
@@ -84,11 +125,12 @@ export function withTestDatastore(
   return fn(datastore);
 }
 
-export class MockAuthCredentialsProvider extends EmptyAuthCredentialsProvider {
+export class MockAuthCredentialsProvider extends TestAuthCredentialsProvider {
   private listener: CredentialChangeListener<User> | null = null;
   private asyncQueue: AsyncQueue | null = null;
 
   triggerUserChange(newUser: User): void {
+    this.currentUser = newUser;
     this.asyncQueue!.enqueueRetryable(async () => this.listener!(newUser));
   }
 

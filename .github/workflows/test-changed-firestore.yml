@@ -189,6 +189,7 @@ jobs:
       matrix:
         test-name: ["test:browser:nightly"]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     needs: build
     if: ${{ github.event_name != 'pull_request' && github.server_url == 'https://github.com' }}
     steps:
@@ -210,11 +211,97 @@ jobs:
         env:
           INTEG_TESTS_GOOGLE_SERVICES: ${{ secrets.FIRESTORE_SDK_NIGHTLY_PROJECT_JSON }}
         run: |
-          echo $INTEG_TESTS_GOOGLE_SERVICES > config/project.json
+          python3 - << 'PYEOF'
+          import json, os, re
+          raw = os.environ["INTEG_TESTS_GOOGLE_SERVICES"].strip()
+          try:
+              obj = json.loads(raw)
+          except json.JSONDecodeError:
+              fixed = re.sub(r"([{\[,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:", r'\1"\2":', raw)
+              fixed = re.sub(r"'([^'\\]*(?:\\.[^'\\]*)*)'", r'"\1"', fixed)
+              fixed = re.sub(r",\s*([}\]])", r"\1", fixed)
+              obj = json.loads(fixed)
+          with open("config/project.json", "w", encoding="utf-8") as f:
+              json.dump(obj, f, indent=2)
+          PYEOF
+      - name: Mint Firestore Nightly OAuth2 Token
+        id: nightly-auth
+        env:
+          FIRESTORE_NIGHTLY_CI_SA_KEY: ${{ secrets.FIRESTORE_NIGHTLY_CI_SA_KEY }}
+        run: |
+          python3 - << 'PYEOF'
+          import base64, json, os, subprocess, sys, time, urllib.parse
+
+          raw_key = os.environ.get("FIRESTORE_NIGHTLY_CI_SA_KEY", "").strip()
+          if not raw_key:
+              sys.stderr.write("ERROR: FIRESTORE_NIGHTLY_CI_SA_KEY secret is not configured.\n")
+              sys.exit(1)
+
+          key = json.loads(raw_key)
+          client_email = key["client_email"]
+          private_key = key["private_key"].encode("utf-8")
+          token_uri = key.get("token_uri", "https://oauth2.googleapis.com/token")
+
+          def b64url(data: bytes) -> str:
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+          now = int(time.time())
+          header_obj = {"alg": "RS256", "typ": "JWT"}
+          if key.get("private_key_id"):
+              header_obj["kid"] = key["private_key_id"]
+          header = b64url(json.dumps(header_obj, separators=(",", ":")).encode())
+          claims = b64url(json.dumps({
+              "iss": client_email,
+              "sub": client_email,
+              "scope": "https://www.googleapis.com/auth/datastore",
+              "aud": token_uri,
+              "iat": now,
+              "exp": now + 3600,
+          }, separators=(",", ":")).encode())
+          signing_input = f"{header}.{claims}".encode("ascii")
+
+          r_fd, w_fd = os.pipe()
+          os.write(w_fd, private_key)
+          os.close(w_fd)
+          try:
+              sig = subprocess.check_output(
+                  ["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{r_fd}"],
+                  input=signing_input,
+                  pass_fds=(r_fd,),
+              )
+          finally:
+              os.close(r_fd)
+
+          assertion = f"{header}.{claims}.{b64url(sig)}"
+          form_body = urllib.parse.urlencode({
+              "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+              "assertion": assertion,
+          }).encode("ascii")
+          resp_raw = subprocess.check_output(
+              ["curl", "-fsS", "-X", "POST", token_uri,
+               "-H", "Content-Type: application/x-www-form-urlencoded",
+               "--data-binary", "@-"],
+              input=form_body,
+          )
+          token = json.loads(resp_raw)["access_token"]
+          if "\n" in token or "\r" in token:
+              sys.stderr.write("ERROR: Unexpected newline in OAuth2 access token.\n")
+              sys.exit(1)
+          print(f"::add-mask::{token}", flush=True)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"access_token={token}\n")
+          PYEOF
       - name: Run tests
         run: cd packages/firestore && yarn run ${{ matrix.test-name }}
         env:
           EXPERIMENTAL_MODE: true
+          FIRESTORE_ACCESS_TOKEN: ${{ steps.nightly-auth.outputs.access_token }}
+      - name: Revoke Firestore Nightly OAuth2 Token
+        if: always() && steps.nightly-auth.outputs.access_token != ''
+        env:
+          FIRESTORE_ACCESS_TOKEN: ${{ steps.nightly-auth.outputs.access_token }}
+        run: |
+          curl -s -X POST "https://oauth2.googleapis.com/revoke" -d "token=${FIRESTORE_ACCESS_TOKEN}" >/dev/null || true
 
 
   compat-test-firefox:
