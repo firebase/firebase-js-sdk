@@ -26,6 +26,8 @@ export interface TestConfig {
   onlyIncludePackages?: string[];
   // Always test these packages even if they didn't change
   alwaysIncludePackages?: string[];
+  // Changes to these files trigger all packages in this test config
+  triggerFiles?: string[];
 }
 
 export const testConfig: {
@@ -41,15 +43,22 @@ export const testConfig: {
       '@firebase/auth',
       '@firebase/auth-compat',
       'firebase'
-    ]
+    ],
+    'triggerFiles': ['.github/workflows/test-changed.yml']
   },
   'firestore': {
-    'onlyIncludePackages': ['@firebase/firestore', '@firebase/firestore-compat']
+    'onlyIncludePackages': [
+      '@firebase/firestore',
+      '@firebase/firestore-compat'
+    ],
+    'triggerFiles': ['.github/workflows/test-changed-firestore.yml']
   },
   'misc': {
-    'onlyIncludePackages': ['@firebase/rules-unit-testing']
+    'onlyIncludePackages': ['@firebase/rules-unit-testing'],
+    'triggerFiles': ['.github/workflows/test-changed-misc.yml']
   },
   'auth': {
-    'onlyIncludePackages': ['@firebase/auth', '@firebase/auth-compat']
+    'onlyIncludePackages': ['@firebase/auth', '@firebase/auth-compat'],
+    'triggerFiles': ['.github/workflows/test-changed-auth.yml']
   }
 };
