@@ -17,7 +17,9 @@
 
 import path from 'path';
 import { fileURLToPath } from 'url';
-import createBaseConfig from '../../config/vitest.base.mjs';
+import createBaseConfig, {
+  applyProjectDefaults
+} from '../../config/vitest.base.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -74,31 +76,17 @@ config.test.projects = config.test.projects.map(project => {
           isBrowser ? 'test/setup.browser.ts' : 'test/setup.node.ts'
         )
       ],
-      fileParallelism: false,
-      testTimeout: 20000,
-      hookTimeout: 20000,
-      retry: process.env.CI ? 3 : 0,
-      ...(isBrowser
-        ? {
-            browser: {
-              ...project.test.browser,
-              instances: [
-                {
-                  browser:
-                    process.env.BROWSERS === 'WebkitHeadless'
-                      ? 'webkit'
-                      : process.env.BROWSERS === 'Firefox'
-                        ? 'firefox'
-                        : 'chromium'
-                }
-              ],
-              screenshotFailures: false
-            },
-            isolate: false
-          }
-        : {})
+      ...(isBrowser ? { isolate: false } : {})
     }
   };
+});
+
+applyProjectDefaults(config, {
+  testTimeout: 20000,
+  hookTimeout: 20000,
+  retry: process.env.CI ? 3 : 0,
+  fileParallelism: false,
+  screenshotFailures: false
 });
 
 export default config;

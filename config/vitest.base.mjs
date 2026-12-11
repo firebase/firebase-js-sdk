@@ -29,11 +29,39 @@ function getConcurrency() {
   }
   const totalMemGB = os.totalmem() / (1024 * 1024 * 1024);
   const memoryCap = Math.floor(totalMemGB / 1.5);
-  const cpuCap = process.env.CI ? 2 : Math.max(2, Math.floor(os.cpus().length / 2));
+  const cpuCap = process.env.CI
+    ? 2
+    : Math.max(2, Math.floor(os.cpus().length / 2));
   return Math.max(1, Math.min(12, Math.min(cpuCap, memoryCap)));
 }
 
 const maxForks = getConcurrency();
+
+const SUPPORTED_BROWSERS = new Set(['chromium', 'firefox', 'webkit']);
+
+function getBrowsers() {
+  if (!process.env.BROWSERS) {
+    return ['chromium'];
+  }
+  const browsers = process.env.BROWSERS.split(',')
+    .map(b => b.trim())
+    .filter(Boolean);
+  if (browsers.length === 0) {
+    return ['chromium'];
+  }
+  const unsupported = browsers.filter(b => !SUPPORTED_BROWSERS.has(b));
+  if (unsupported.length > 0) {
+    throw new Error(
+      `Unsupported BROWSERS value(s): ${unsupported.join(', ')}. ` +
+        `Supported values are: ${[...SUPPORTED_BROWSERS].join(', ')}.`
+    );
+  }
+  return [...new Set(browsers)];
+}
+
+function getBrowserInstances() {
+  return getBrowsers().map(browser => ({ browser }));
+}
 
 /**
  * Wraps the Playwright browser provider so that when a session uses `vi.mock()`,
@@ -49,7 +77,18 @@ function createPlaywrightProvider(options) {
   return {
     ...baseProvider,
     providerFactory(project) {
-      const provider = baseProvider.providerFactory(project);
+      const browserName = project.config.browser.name;
+      const browserOptions =
+        browserName === 'chromium'
+          ? options
+          : {
+              ...options,
+              launchOptions: {
+                ...options?.launchOptions,
+                args: undefined
+              }
+            };
+      const provider = playwright(browserOptions).providerFactory(project);
       if (provider.mocker) {
         const routedSessions = new Set();
         const register = provider.mocker.register.bind(provider.mocker);
@@ -69,10 +108,126 @@ function createPlaywrightProvider(options) {
   };
 }
 
-export function createBaseConfig(importMetaUrl, customConfig = {}) {
-  const packageDir = typeof importMetaUrl === 'string'
-    ? (importMetaUrl.startsWith('file:') ? path.dirname(fileURLToPath(importMetaUrl)) : importMetaUrl)
-    : process.cwd();
+const PROJECT_DEFAULT_KEYS = new Set([
+  'testTimeout',
+  'hookTimeout',
+  'retry',
+  'fileParallelism',
+  'screenshotFailures'
+]);
+
+/**
+ * Applies common per-project Vitest overrides (`testTimeout`, `hookTimeout`,
+ * `retry`, `fileParallelism`, and browser `screenshotFailures`) across
+ * `config.test.projects` (or a named subset). Vitest's `mergeConfig`
+ * concatenates `test.projects` arrays rather than merging entries by name, so
+ * per-project overrides must update existing project entries directly.
+ */
+export function applyProjectDefaults(config, defaults = {}, projectNames) {
+  if (!defaults || Object.keys(defaults).length === 0) {
+    return config;
+  }
+
+  for (const key of Object.keys(defaults)) {
+    if (!PROJECT_DEFAULT_KEYS.has(key)) {
+      throw new Error(`Unsupported Vitest project default key: "${key}".`);
+    }
+  }
+
+  const projects = config?.test?.projects;
+  if (!Array.isArray(projects) || projects.length === 0) {
+    throw new Error('Expected Vitest config to define non-empty test.projects.');
+  }
+
+  const targetNames = projectNames
+    ? new Set(typeof projectNames === 'string' ? [projectNames] : projectNames)
+    : null;
+  if (targetNames) {
+    const availableNames = new Set(projects.map(project => project?.test?.name));
+    for (const name of targetNames) {
+      if (!availableNames.has(name)) {
+        throw new Error(
+          `Unknown Vitest project "${name}". Available projects: ${[
+            ...availableNames
+          ].join(', ')}`
+        );
+      }
+    }
+  }
+
+  for (const project of projects) {
+    if (!project?.test) {
+      throw new Error('Expected every Vitest project to define a test block.');
+    }
+    if (targetNames && !targetNames.has(project.test.name)) {
+      continue;
+    }
+
+    if (defaults.testTimeout !== undefined) {
+      project.test.testTimeout = defaults.testTimeout;
+    }
+    if (defaults.hookTimeout !== undefined) {
+      project.test.hookTimeout = defaults.hookTimeout;
+    }
+    if (defaults.retry !== undefined) {
+      project.test.retry = defaults.retry;
+    }
+    if (defaults.fileParallelism !== undefined) {
+      project.test.fileParallelism = defaults.fileParallelism;
+    }
+    if (
+      defaults.screenshotFailures !== undefined &&
+      project.test.name === 'browser'
+    ) {
+      if (!project.test.browser) {
+        throw new Error(
+          'Expected browser Vitest project to define test.browser.'
+        );
+      }
+      project.test.browser.screenshotFailures = defaults.screenshotFailures;
+    }
+  }
+
+  return config;
+}
+
+export function isCoverageEnabled() {
+  const isChromiumOnly = getBrowsers().every(b => b === 'chromium');
+  const hasCoverageFlag = process.argv.some(
+    arg =>
+      arg === '--coverage' ||
+      arg === '--coverage=true' ||
+      arg === '--coverage.enabled' ||
+      arg === '--coverage.enabled=true'
+  );
+  return isChromiumOnly && (process.env.COVERAGE === 'true' || hasCoverageFlag);
+}
+
+function getCoverageReportsDirectory(packageDir) {
+  const lifecycle = process.env.npm_lifecycle_event;
+  if (lifecycle && lifecycle !== 'npx') {
+    const subdir = lifecycle.replace(/[^a-zA-Z0-9_-]/g, '-');
+    return path.resolve(packageDir, 'coverage', subdir);
+  }
+  const projectArg = process.argv.find(arg => arg.startsWith('--project='));
+  if (projectArg) {
+    const project = projectArg.slice(10).replace(/[^a-zA-Z0-9_-]/g, '-');
+    return path.resolve(packageDir, 'coverage', project);
+  }
+  return path.resolve(packageDir, 'coverage', 'default');
+}
+
+export function createBaseConfig(
+  importMetaUrl,
+  customConfig = {},
+  projectDefaults
+) {
+  const packageDir =
+    typeof importMetaUrl === 'string'
+      ? importMetaUrl.startsWith('file:')
+        ? path.dirname(fileURLToPath(importMetaUrl))
+        : importMetaUrl
+      : process.cwd();
 
   const setupFile = path.resolve(packageDir, 'test/setup.ts');
   const setupFiles = fs.existsSync(setupFile) ? [setupFile] : [];
@@ -80,7 +235,17 @@ export function createBaseConfig(importMetaUrl, customConfig = {}) {
   const base = defineConfig({
     test: {
       globals: true,
-      reporters: process.env.GITHUB_ACTIONS ? ['default', 'github-actions'] : ['default'],
+      reporters: process.env.GITHUB_ACTIONS
+        ? ['default', 'github-actions']
+        : ['default'],
+      coverage: {
+        enabled: isCoverageEnabled(),
+        provider: 'v8',
+        reporter: ['html', 'lcovonly'],
+        reportsDirectory: getCoverageReportsDirectory(packageDir),
+        include: ['src/**/*.ts'],
+        exclude: ['**/*.test.ts', '**/test/**', '**/*.d.ts']
+      },
       projects: [
         {
           test: {
@@ -125,9 +290,7 @@ export function createBaseConfig(importMetaUrl, customConfig = {}) {
                   args: ['--disk-cache-size=1', '--media-cache-size=1']
                 }
               }),
-              instances: [
-                { browser: 'chromium' }
-              ],
+              instances: getBrowserInstances(),
               headless: true
             },
             isolate: true,
@@ -141,9 +304,14 @@ export function createBaseConfig(importMetaUrl, customConfig = {}) {
     }
   });
 
-  return customConfig && Object.keys(customConfig).length > 0
-    ? mergeConfig(base, customConfig)
-    : base;
+  const merged =
+    customConfig && Object.keys(customConfig).length > 0
+      ? mergeConfig(base, customConfig)
+      : base;
+
+  return projectDefaults
+    ? applyProjectDefaults(merged, projectDefaults)
+    : merged;
 }
 
 export default createBaseConfig;

@@ -1,6 +1,6 @@
 {
   "name": "@firebase/data-connect",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "",
   "author": "Firebase <firebase-support@google.com> (https://firebase.google.com/)",
   "main": "dist/index.node.cjs.js",
@@ -34,6 +34,7 @@
     "test": "run-p --npm-path npm lint test:emulator",
     "test:ci": "node ../../scripts/run_tests_in_ci.js -s test:all",
     "test:all": "vitest run",
+    "test:coverage": "COVERAGE=true vitest run",
     "test:browser": "vitest run --project=browser",
     "test:browser:debug": "vitest --project=browser --browser.headless=false",
     "test:node": "vitest run --project=node",
@@ -50,13 +51,13 @@
   },
   "dependencies": {
     "@firebase/auth-interop-types": "0.2.6",
-    "@firebase/component": "0.7.5",
+    "@firebase/component": "0.7.6",
     "@firebase/logger": "0.5.2",
-    "@firebase/util": "1.15.3",
+    "@firebase/util": "1.15.4",
     "tslib": "^2.1.0"
   },
   "devDependencies": {
-    "@firebase/app": "0.16.5",
+    "@firebase/app": "0.16.8",
     "rollup": "4.62.2",
     "rollup-plugin-typescript2": "0.37.0",
     "typescript": "5.5.4"

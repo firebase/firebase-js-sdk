@@ -1,5 +1,27 @@
 # @firebase/app
 
+## 0.16.8
+
+### Patch Changes
+
+- Update SDK_VERSION.
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
+## 0.16.7
+
+### Patch Changes
+
+- [`e101b00`](https://github.com/firebase/firebase-js-sdk/commit/e101b004a39fa9ad63212d69f8dc68e825cfcc6a) [#10609](https://github.com/firebase/firebase-js-sdk/pull/10609) - Load external scripts through a single shared Trusted Types policy named `firebase-js-sdk-policy`, so that Auth (gapi and reCAPTCHA scripts), Analytics (gtag), and App Check (reCAPTCHA scripts) work on pages that enforce Trusted Types with `require-trusted-types-for 'script'`. If the page's CSP restricts policy names with the `trusted-types` directive, it must allow `firebase-js-sdk-policy`; if it doesn't, an error explaining this is logged when a script fails to load.
+
+## 0.16.6
+
+### Patch Changes
+
+- Update SDK_VERSION.
+
 ## 0.16.5
 
 ### Patch Changes

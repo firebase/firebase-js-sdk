@@ -15,8 +15,6 @@
  * limitations under the License.
  */
 
-import { Deferred } from '@firebase/util';
-
 /**
  * Port from auth proactiverefresh.js
  *
@@ -24,12 +22,17 @@ import { Deferred } from '@firebase/util';
 // TODO: move it to @firebase/util?
 // TODO: allow to config whether refresh should happen in the background
 export class Refresher {
-  private pending: Deferred<unknown> | null = null;
   private nextErrorWaitInterval: number;
+  private generation = 0;
+  private running = false;
+  private timeoutId: ReturnType<typeof setTimeout> | null = null;
+  // Wall-clock time the pending timer should fire. Timers don't count time
+  // the device slept, so after wake this can be in the past or drifted.
+  private dueAt: number | null = null;
   constructor(
-    private readonly operation: () => Promise<unknown>,
+    private readonly operation: (isCurrent: () => boolean) => Promise<unknown>,
     private readonly retryPolicy: (error: unknown) => boolean,
-    private readonly getWaitDuration: () => number,
+    private readonly getWaitDuration: (nextErrorWait?: number) => number,
     private readonly lowerBound: number,
     private readonly upperBound: number
   ) {
@@ -43,57 +46,106 @@ export class Refresher {
   }
 
   start(): void {
+    this.stop();
     this.nextErrorWaitInterval = this.lowerBound;
-    this.process(true).catch(() => {
-      /* we don't care about the result */
-    });
+    this.running = true;
+    this.schedule(true, this.generation);
   }
 
   stop(): void {
-    if (this.pending) {
-      this.pending.reject('cancelled');
-      this.pending = null;
+    this.running = false;
+    this.generation++;
+    if (this.timeoutId !== null) {
+      clearTimeout(this.timeoutId);
+      this.timeoutId = null;
     }
+    this.dueAt = null;
   }
 
   isRunning(): boolean {
-    return !!this.pending;
+    return this.running;
   }
 
-  private async process(hasSucceeded: boolean): Promise<void> {
-    this.stop();
+  /**
+   * If a timer is currently pending (not while an operation is in flight),
+   * cancels it and reschedules from `getWaitDuration()`, resetting error
+   * backoff. Used when a new valid token arrives while the refresher is
+   * sleeping on a stale schedule or retry timer.
+   */
+  reschedule(): void {
+    if (!this.running || this.timeoutId === null) {
+      return;
+    }
+    clearTimeout(this.timeoutId);
+    this.timeoutId = null;
+    this.dueAt = null;
+    this.schedule(true, this.generation);
+  }
+
+  /**
+   * Reconciles a pending timer against wall-clock time (fixing timer drift
+   * after full or partial OS sleep) and an optional minimum due time (for
+   * example a server throttle window). Unlike start(), keeps the error
+   * backoff, so if an overdue run fails the next wait still doubles. No-op
+   * while stopped or while an operation is actively running.
+   */
+  syncTimer(minDueAt?: number): void {
+    if (!this.running || this.timeoutId === null || this.dueAt === null) {
+      return;
+    }
+    if (minDueAt !== undefined && minDueAt > this.dueAt) {
+      this.dueAt = minDueAt;
+    }
+    clearTimeout(this.timeoutId);
+    const remaining = this.dueAt - Date.now();
+    if (remaining <= 0) {
+      this.timeoutId = null;
+      this.dueAt = null;
+      void this.run(this.generation);
+      return;
+    }
+    const runGeneration = this.generation;
+    this.timeoutId = setTimeout(() => {
+      this.timeoutId = null;
+      this.dueAt = null;
+      void this.run(runGeneration);
+    }, remaining);
+  }
+
+  private isCurrentRun(runGeneration: number): boolean {
+    return this.running && runGeneration === this.generation;
+  }
+
+  private schedule(hasSucceeded: boolean, runGeneration: number): void {
+    if (!this.isCurrentRun(runGeneration)) {
+      return;
+    }
+    const waitDuration = this.getNextRun(hasSucceeded);
+    if (!this.isCurrentRun(runGeneration)) {
+      return;
+    }
+    this.dueAt = Date.now() + waitDuration;
+    this.timeoutId = setTimeout(() => {
+      this.timeoutId = null;
+      this.dueAt = null;
+      void this.run(runGeneration);
+    }, waitDuration);
+  }
+
+  private async run(runGeneration: number): Promise<void> {
+    if (!this.isCurrentRun(runGeneration)) {
+      return;
+    }
     try {
-      this.pending = new Deferred();
-      this.pending.promise.catch(_e => {
-        /* ignore */
-      });
-      await sleep(this.getNextRun(hasSucceeded));
-
-      // Why do we resolve a promise, then immediate wait for it?
-      // We do it to make the promise chain cancellable.
-      // We can call stop() which rejects the promise before the following line execute, which makes
-      // the code jump to the catch block.
-      // TODO: unit test this
-      this.pending.resolve();
-      await this.pending.promise;
-      this.pending = new Deferred();
-      this.pending.promise.catch(_e => {
-        /* ignore */
-      });
-      await this.operation();
-
-      this.pending.resolve();
-      await this.pending.promise;
-
-      this.process(true).catch(() => {
-        /* we don't care about the result */
-      });
+      await this.operation(() => this.isCurrentRun(runGeneration));
+      this.schedule(true, runGeneration);
     } catch (error) {
+      if (!this.isCurrentRun(runGeneration)) {
+        return;
+      }
       if (this.retryPolicy(error)) {
-        this.process(false).catch(() => {
-          /* we don't care about the result */
-        });
-      } else {
+        this.schedule(false, runGeneration);
+      } else if (runGeneration === this.generation) {
         this.stop();
       }
     }
@@ -115,13 +167,10 @@ export class Refresher {
       if (this.nextErrorWaitInterval > this.upperBound) {
         this.nextErrorWaitInterval = this.upperBound;
       }
-      return currentErrorWaitInterval;
+      return Math.max(
+        currentErrorWaitInterval,
+        this.getWaitDuration(currentErrorWaitInterval)
+      );
     }
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise<void>(resolve => {
-    setTimeout(resolve, ms);
-  });
 }

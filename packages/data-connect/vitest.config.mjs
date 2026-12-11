@@ -18,7 +18,9 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import ts from 'typescript';
-import createBaseConfig from '../../config/vitest.base.mjs';
+import createBaseConfig, {
+  isCoverageEnabled
+} from '../../config/vitest.base.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const srcIndex = path.resolve(__dirname, 'src/index.ts');
@@ -43,10 +45,7 @@ function resolveNodeEntryPlugin() {
 
 function stripTypeExportsPlugin() {
   let program;
-  const enableSourceMap =
-    Boolean(process.env.FIREBASE_CI_TEST_START_TIME) ||
-    process.env.COVERAGE === 'true' ||
-    process.argv.some(arg => arg.startsWith('--coverage'));
+  const enableSourceMap = isCoverageEnabled();
   return {
     name: 'strip-type-exports',
     enforce: 'pre',
@@ -89,31 +88,40 @@ function stripTypeExportsPlugin() {
         }
       });
       if (emittedCode !== null) {
-        return { code: emittedCode, map: emittedMap };
+        let map = null;
+        if (emittedMap) {
+          map = JSON.parse(emittedMap);
+          // tsc writes `sources` relative to the outDir output path; point them
+          // at the module itself so Vite and coverage resolve the right file.
+          map.sources = [cleanId];
+          delete map.sourceRoot;
+        }
+        return { code: emittedCode, map };
       }
       return null;
     }
   };
 }
 
-const config = createBaseConfig(import.meta.url);
+const config = createBaseConfig(
+  import.meta.url,
+  {},
+  {
+    screenshotFailures: false
+  }
+);
 
-if (config.test?.projects) {
-  for (const project of config.test.projects) {
-    if (project.test.name === 'node') {
-      project.plugins = [...(project.plugins || []), resolveNodeEntryPlugin()];
-    } else if (project.test.name === 'browser') {
-      if (project.test.browser) {
-        project.test.browser.screenshotFailures = false;
-      }
-      project.plugins = [...(project.plugins || []), stripTypeExportsPlugin()];
-      project.define = {
-        ...(project.define || {}),
-        'process.env.DC_EMULATOR_PORT': JSON.stringify(
-          process.env.DC_EMULATOR_PORT ?? ''
-        )
-      };
-    }
+for (const project of config.test.projects) {
+  if (project.test.name === 'node') {
+    project.plugins = [...(project.plugins || []), resolveNodeEntryPlugin()];
+  } else if (project.test.name === 'browser') {
+    project.plugins = [...(project.plugins || []), stripTypeExportsPlugin()];
+    project.define = {
+      ...(project.define || {}),
+      'process.env.DC_EMULATOR_PORT': JSON.stringify(
+        process.env.DC_EMULATOR_PORT ?? ''
+      )
+    };
   }
 }
 

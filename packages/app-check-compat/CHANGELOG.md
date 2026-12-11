@@ -1,5 +1,26 @@
 # @firebase/app-check-compat
 
+## 0.5.0
+
+### Minor Changes
+
+- [`964465c`](https://github.com/firebase/firebase-js-sdk/commit/964465c5332f96ffdfcc20f4832fa88f209af813) [#10722](https://github.com/firebase/firebase-js-sdk/pull/10722) - Added an optional `getLimitedUseToken` method to `CustomProviderOptions` (and the compat `AppCheckProvider` interface) so custom App Check providers can supply tokens suitable for limited-use consumption. When `getLimitedUseToken` is not provided and a limited-use token is requested, `CustomProvider` logs a debug message and falls back to `getToken`.
+
+### Patch Changes
+
+- Updated dependencies [[`964465c`](https://github.com/firebase/firebase-js-sdk/commit/964465c5332f96ffdfcc20f4832fa88f209af813), [`ebac1ae`](https://github.com/firebase/firebase-js-sdk/commit/ebac1ae8ed0df0c1620bcad0a0ec9c6f7773ee2e), [`3a72b22`](https://github.com/firebase/firebase-js-sdk/commit/3a72b22875a893038b1d084dd66765853b36711d), [`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71), [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/app-check@0.14.0
+  - @firebase/app-check-types@0.6.0
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
+## 0.4.8
+
+### Patch Changes
+
+- Updated dependencies [[`e101b00`](https://github.com/firebase/firebase-js-sdk/commit/e101b004a39fa9ad63212d69f8dc68e825cfcc6a)]:
+  - @firebase/app-check@0.13.2
+
 ## 0.4.7
 
 ### Patch Changes

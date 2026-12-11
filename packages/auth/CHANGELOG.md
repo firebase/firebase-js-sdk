@@ -1,5 +1,29 @@
 # @firebase/auth
 
+## 1.13.12
+
+### Patch Changes
+
+- [`cf27d0a`](https://github.com/firebase/firebase-js-sdk/commit/cf27d0a7a5e10c1db71c9c45fcdadfb64c6ceeac) [#10743](https://github.com/firebase/firebase-js-sdk/pull/10743) (fixes [#10691](https://github.com/firebase/firebase-js-sdk/issues/10691)) - Fixed an issue where a signed-out user could be signed back in on the next page load if IndexedDB was busy when the page started (#10691). Auth now syncs sign-in state across tabs with `BroadcastChannel` instead of polling IndexedDB every 800 ms, so background tabs no longer hold IndexedDB locks that block other tabs (#10540). While IndexedDB stays blocked, `signOut()` now rejects with `auth/internal-error` instead of appearing to succeed.
+
+- [`f889cf1`](https://github.com/firebase/firebase-js-sdk/commit/f889cf1dfd6ada9759e183090596eb0f307e4045) [#10765](https://github.com/firebase/firebase-js-sdk/pull/10765) (fixes [#10764](https://github.com/firebase/firebase-js-sdk/issues/10764)) - Fix `@firebase/auth/web-extension` (and `firebase/auth/web-extension`) TypeScript type definitions and runtime exports: fix `"types:"` typos in `package.json` `exports`, re-export `./index.shared` from `index.web-extension.ts` so public types and enum maps (`FactorId`, `ProviderId`, `SignInMethod`, `OperationType`, `ActionCodeOperation`) are exported, and emit the web-extension `.d.ts` rollup under `dist/web-extension-cjs/` for CommonJS compatibility under `moduleResolution: node16`/`nodenext`.
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
+## 1.13.11
+
+### Patch Changes
+
+- [`e101b00`](https://github.com/firebase/firebase-js-sdk/commit/e101b004a39fa9ad63212d69f8dc68e825cfcc6a) [#10609](https://github.com/firebase/firebase-js-sdk/pull/10609) - Load external scripts through a single shared Trusted Types policy named `firebase-js-sdk-policy`, so that Auth (gapi and reCAPTCHA scripts), Analytics (gtag), and App Check (reCAPTCHA scripts) work on pages that enforce Trusted Types with `require-trusted-types-for 'script'`. If the page's CSP restricts policy names with the `trusted-types` directive, it must allow `firebase-js-sdk-policy`; if it doesn't, an error explaining this is logged when a script fails to load.
+
+## 1.13.10
+
+### Patch Changes
+
+- [`adfab71`](https://github.com/firebase/firebase-js-sdk/commit/adfab71e85b11ec4ed01d1a59a0acef50beb67dd) [#10553](https://github.com/firebase/firebase-js-sdk/pull/10553) (fixes [#10540](https://github.com/firebase/firebase-js-sdk/issues/10540)) - Prevent a suspended background tab holding an IndexedDB `readonly` poll transaction from blocking Auth startup (`onAuthStateChanged` / `authStateReady()`) or clearing `currentUser` in other tabs (#10540).
+
 ## 1.13.9
 
 ### Patch Changes

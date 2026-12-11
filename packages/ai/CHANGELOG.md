@@ -1,5 +1,36 @@
 # @firebase/ai
 
+## 3.2.0
+
+### Minor Changes
+
+- [`a763b47`](https://github.com/firebase/firebase-js-sdk/commit/a763b47128a76c703bdfa4e2710ee2a8745cf951) [#10643](https://github.com/firebase/firebase-js-sdk/pull/10643) (fixes [#10635](https://github.com/firebase/firebase-js-sdk/issues/10635)) - Fixed `InferenceMode.ONLY_ON_DEVICE` sending requests to the cloud when the on-device model API isn't available (for example, in browsers without Chrome's `LanguageModel` API, or in Node). `generateContent()`, `generateContentStream()`, chat, and `initializeDeviceModel()` now throw an `AIError` with code `API_NOT_ENABLED`, and `countTokens()` throws its existing `UNSUPPORTED` error.
+
+  In `ONLY_ON_DEVICE` mode, inference methods also now throw an `AIError` with the new code `DEVICE_MODEL_NOT_INITIALIZED` if the on-device model needs to be downloaded and `initializeDeviceModel()` hasn't been called to start the download.
+
+### Patch Changes
+
+- [`8fec55e`](https://github.com/firebase/firebase-js-sdk/commit/8fec55e05abbd5bd807be274d8ea9e4c0639641c) [#10723](https://github.com/firebase/firebase-js-sdk/pull/10723) - Fixed an issue where App Check and Auth tokens were never attached to AI requests if `getAI()` was called before `initializeAppCheck()` or `getAuth()`. These tokens are now sent as soon as App Check or Auth is initialized, even if that happens after `getAI()` or `getGenerativeModel()`.
+
+- [`6ae441a`](https://github.com/firebase/firebase-js-sdk/commit/6ae441ab3b503e4173e628a518180229951f4fca) [#10399](https://github.com/firebase/firebase-js-sdk/pull/10399) - Preserve `usageMetadata` (token counts) on the aggregated response in streaming content generation.
+
+- Updated dependencies [[`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71), [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/app-check-interop-types@0.3.6
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
+## 3.1.0
+
+### Minor Changes
+
+- [`36a8dda`](https://github.com/firebase/firebase-js-sdk/commit/36a8ddaa8b13f3f81b026c44c6ab701b53103666) [#10504](https://github.com/firebase/firebase-js-sdk/pull/10504) - Added `SpeechMetadata` and `TextPart.speechMetadata` (in Public Preview) to specify the speaker and vocal style for a piece of text when generating speech with Gemini TTS models.
+
+### Patch Changes
+
+- [`c0a4c7b`](https://github.com/firebase/firebase-js-sdk/commit/c0a4c7ba42ce3110b61ef2e8986a77995141bb2b) [#10554](https://github.com/firebase/firebase-js-sdk/pull/10554) - Fixed an issue where calling `getAI()` for an app and backend that already had an `AI` instance silently replaced that instance's options, so an instance created with `useLimitedUseAppCheckTokens: true` would start sending standard App Check tokens after a later `getAI()` call. `getAI()` now returns the existing instance unchanged when `useLimitedUseAppCheckTokens` is omitted or matches, and throws an `AIError` with code `already-initialized` when a different value is requested.
+
+- [`cd161bf`](https://github.com/firebase/firebase-js-sdk/commit/cd161bf5be6a4ec7bb6b27073ca7af764bc7e933) [#10591](https://github.com/firebase/firebase-js-sdk/pull/10591) - Fixed an issue where `response.promptFeedback` was always `undefined` for `GoogleAIBackend` responses because the mapped prompt feedback was assigned to the wrong property.
+
 ## 3.0.0
 
 ### Major Changes

@@ -30,10 +30,15 @@ const deps = [
   './breadcrumbs',
   './breadcrumbs.mjs',
   './breadcrumbs.js',
-  '../breadcrumbs.mjs'
+  '../breadcrumbs.mjs',
+  './tracing.mjs',
+  './tracing.js'
 ];
 
-function replaceSource(autoConstantsPath, breadcrumbsPath) {
+function replaceSource(
+  autoConstantsPath,
+  { breadcrumbsPath, tracingPath } = {}
+) {
   const autoConstantsPlugin = replacePlugin({
     './src/auto-constants': `'${autoConstantsPath}'`,
     '../auto-constants': `'${autoConstantsPath}'`,
@@ -41,18 +46,26 @@ function replaceSource(autoConstantsPath, breadcrumbsPath) {
     delimiters: ["'", "'"],
     preventAssignment: true
   });
-  const breadcrumbsPlugin = breadcrumbsPath
-    ? replacePlugin({
-        './src/breadcrumbs': `'${breadcrumbsPath}'`,
-        '../breadcrumbs': `'${breadcrumbsPath}'`,
-        delimiters: ["'", "'"],
-        preventAssignment: true
-      })
-    : null;
+  const transformReplacements = {};
+  if (breadcrumbsPath) {
+    transformReplacements['./src/breadcrumbs'] = `'${breadcrumbsPath}'`;
+    transformReplacements['../breadcrumbs'] = `'${breadcrumbsPath}'`;
+  }
+  if (tracingPath) {
+    transformReplacements['./tracing/tracing-provider'] = `'${tracingPath}'`;
+  }
+  const transformPlugin =
+    Object.keys(transformReplacements).length > 0
+      ? replacePlugin({
+          ...transformReplacements,
+          delimiters: ["'", "'"],
+          preventAssignment: true
+        })
+      : null;
 
   return {
     name: 'replace-source',
-    transform: breadcrumbsPlugin ? breadcrumbsPlugin.transform : undefined,
+    transform: transformPlugin ? transformPlugin.transform : undefined,
     renderChunk: autoConstantsPlugin.renderChunk
   };
 }
@@ -75,7 +88,9 @@ const browserBuilds = [
     },
     plugins: [
       ...buildPlugins,
-      replaceSource('./auto-constants.mjs', './breadcrumbs.mjs'),
+      replaceSource('./auto-constants.mjs', {
+        breadcrumbsPath: './breadcrumbs.mjs'
+      }),
       replaceBuildTarget('esm')
     ],
     external: id => deps.some(dep => id === dep || id.startsWith(`${dep}/`))
@@ -89,7 +104,9 @@ const browserBuilds = [
     },
     plugins: [
       ...buildPlugins,
-      replaceSource('./auto-constants.js', './breadcrumbs.js'),
+      replaceSource('./auto-constants.js', {
+        breadcrumbsPath: './breadcrumbs.js'
+      }),
       replaceBuildTarget('cjs')
     ],
     external: id => deps.some(dep => id === dep || id.startsWith(`${dep}/`))
@@ -106,7 +123,9 @@ const nodeBuilds = [
     },
     plugins: [
       ...buildPlugins,
-      replaceSource('./auto-constants.js', './breadcrumbs.js'),
+      replaceSource('./auto-constants.js', {
+        breadcrumbsPath: './breadcrumbs.js'
+      }),
       replaceBuildTarget('cjs')
     ],
     external: id => deps.some(dep => id === dep || id.startsWith(`${dep}/`))
@@ -121,7 +140,9 @@ const nodeBuilds = [
     plugins: [
       ...buildPlugins,
       emitModulePackageFile(),
-      replaceSource('../auto-constants.mjs', '../breadcrumbs.mjs'),
+      replaceSource('../auto-constants.mjs', {
+        breadcrumbsPath: '../breadcrumbs.mjs'
+      }),
       replaceBuildTarget('esm')
     ],
     external: id => deps.some(dep => id === dep || id.startsWith(`${dep}/`))
@@ -346,13 +367,42 @@ const breadcrumbsBuild = [
       format: 'cjs',
       sourcemap: true
     },
-    plugins: [...buildPlugins, replaceSource('./auto-constants.js')],
+    plugins: [
+      ...buildPlugins,
+      replaceSource('./auto-constants.js', { tracingPath: './tracing.js' })
+    ],
     external: id => deps.some(dep => id === dep || id.startsWith(`${dep}/`))
   },
   {
     input: './src/breadcrumbs.ts',
     output: {
       file: './dist/breadcrumbs.mjs',
+      format: 'es',
+      sourcemap: true
+    },
+    plugins: [
+      ...buildPlugins,
+      replaceSource('./auto-constants.mjs', { tracingPath: './tracing.mjs' })
+    ],
+    external: id => deps.some(dep => id === dep || id.startsWith(`${dep}/`))
+  }
+];
+
+const tracingBuild = [
+  {
+    input: './src/tracing/tracing-provider.ts',
+    output: {
+      file: './dist/tracing.js',
+      format: 'cjs',
+      sourcemap: true
+    },
+    plugins: [...buildPlugins, replaceSource('./auto-constants.js')],
+    external: id => deps.some(dep => id === dep || id.startsWith(`${dep}/`))
+  },
+  {
+    input: './src/tracing/tracing-provider.ts',
+    output: {
+      file: './dist/tracing.mjs',
       format: 'es',
       sourcemap: true
     },
@@ -388,5 +438,6 @@ export default [
   ...angularBuilds,
   ...nextNavigationBuilds,
   ...breadcrumbsBuild,
+  ...tracingBuild,
   ...autoinitBuild
 ];

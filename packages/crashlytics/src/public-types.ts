@@ -16,7 +16,7 @@
  */
 
 import { FirebaseApp } from '@firebase/app';
-import { AnyValueMap } from '@opentelemetry/api-logs';
+import { Attributes } from '@opentelemetry/api';
 
 /**
  * An instance of the Firebase Crashlytics SDK.
@@ -39,6 +39,15 @@ export interface Crashlytics {
  * @public
  */
 export interface CrashlyticsFeature {}
+
+/**
+ * <b>(EXPERIMENTAL)</b> An opaque breadcrumb instrumentation object returned by instrumentation
+ * factory functions such as {@link webVitals} or {@link fetchRequests}. Pass these to
+ * {@link breadcrumbs} to choose what Crashlytics captures automatically.
+ *
+ * @public
+ */
+export interface BreadcrumbInstrumentation {}
 
 /**
  * Options for initializing the Crashlytics service using {@link getCrashlytics | getCrashlytics()}.
@@ -74,7 +83,7 @@ export interface CrashlyticsOptions {
    * If custom attributes are also specified in `recordError()` or `log()`, those values will
    * take precedence over the base set defined here.
    */
-  customAttributes?: AnyValueMap;
+  customAttributes?: Attributes;
 
   /**
    * Whether to register the underlying OpenTelemetry LoggerProvider globally with the OpenTelemetry API
@@ -98,17 +107,21 @@ export interface CrashlyticsOptions {
   /**
    * <b>(EXPERIMENTAL)</b> Optional list of Crashlytics features (such as {@link breadcrumbs}) to enable.
    *
-   * When {@link breadcrumbs} is included, Crashlytics collects OpenTelemetry spans (such as Fetch,
-   * XMLHttpRequest, and Document Load) and breadcrumb logs (such as navigation events, Web Vitals,
-   * user actions, and visibility lifecycle events), buffering them in memory and exporting them
-   * when an error occurs.
+   * When {@link breadcrumbs} is included, Crashlytics collects the telemetry selected by its
+   * `capture` option, which can include OpenTelemetry spans (such as Fetch, XMLHttpRequest, and
+   * Document Load) and breadcrumb logs (such as navigation events, Web Vitals, user actions, and
+   * visibility lifecycle events), buffering them in memory and exporting them when an error occurs.
    *
    * @example
    * ```ts
-   * import { getCrashlytics, breadcrumbs } from 'firebase/crashlytics';
+   * import {
+   *   getCrashlytics,
+   *   breadcrumbs,
+   *   all
+   * } from 'firebase/crashlytics';
    *
    * const crashlytics = getCrashlytics(app, {
-   *   features: [breadcrumbs()]
+   *   features: [breadcrumbs({ capture: all() })]
    * });
    * ```
    *

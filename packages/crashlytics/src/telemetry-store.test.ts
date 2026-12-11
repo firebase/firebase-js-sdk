@@ -15,10 +15,17 @@
  * limitations under the License.
  */
 
-import { TelemetryStore, RootTelemetryQueue } from './telemetry-store';
-import { ReadableSpan } from '@opentelemetry/sdk-trace-base';
-import { SdkLogRecord } from '@opentelemetry/sdk-logs';
-import { SeverityNumber } from '@opentelemetry/api-logs';
+import {
+  LIMIT_LOG_BODY,
+  TelemetryStore,
+  RootTelemetryQueue
+} from './telemetry-store';
+import { ReadableSpan } from '@opentelemetry/sdk-trace';
+import { ReadWriteLogRecord } from '@opentelemetry/sdk-logs';
+import { SeverityNumber } from '@opentelemetry/api';
+import { JsonLogsSerializer } from '@opentelemetry/otlp-transformer';
+import { resourceFromAttributes } from '@opentelemetry/resources';
+import { CRASHLYTICS_TYPE } from './constants';
 
 /**
  * Factory class to generate mock OpenTelemetry spans and log records for testing.
@@ -59,10 +66,10 @@ class MockEventFactory {
   /**
    * Creates a mock OpenTelemetry root/standalone log record.
    */
-  createRootLog(): SdkLogRecord {
+  createRootLog(): ReadWriteLogRecord {
     return {
       spanContext: undefined
-    } as unknown as SdkLogRecord;
+    } as unknown as ReadWriteLogRecord;
   }
 
   /**
@@ -70,10 +77,10 @@ class MockEventFactory {
    *
    * @param traceId - The trace ID the log record is associated with.
    */
-  createChildLog(traceId: string): SdkLogRecord {
+  createChildLog(traceId: string): ReadWriteLogRecord {
     return {
       spanContext: { traceId }
-    } as unknown as SdkLogRecord;
+    } as unknown as ReadWriteLogRecord;
   }
 }
 
@@ -230,11 +237,76 @@ describe('TelemetryStore', () => {
 
       const exportedLogs = store.getLogsToExport();
       expect(exportedLogs).toHaveLength(1);
-      expect(exportedLogs[0]).toEqual({
+      expect(exportedLogs[0]).toMatchObject({
         severityNumber: SeverityNumber.INFO,
-        body: 'Telemetry buffer limit reached. Some telemetry events were dropped.'
+        body: LIMIT_LOG_BODY,
+        attributes: {}
       });
       expect(store.totalTelemetryCount).toBe(0);
+    });
+
+    it('should export a complete limit log that borrows the resource, scope and session id of the first dropped event', () => {
+      const { store, factory } = setupState({ bufferLimit: 1, queueLimit: 2 });
+      const resource = resourceFromAttributes({ 'service.name': 'test' });
+      const instrumentationScope = { name: 'test-scope' };
+
+      // An active root span fills the buffer while the export queue is still empty.
+      store.add(factory.createRootSpan('trace-1'));
+      const droppedLog = {
+        ...factory.createChildLog('trace-1'),
+        resource,
+        instrumentationScope,
+        attributes: { 'session.id': 'session-1', 'other.attribute': 'value' }
+      } as unknown as ReadWriteLogRecord;
+      store.add(droppedLog);
+      store.add({
+        ...factory.createChildLog('trace-1'),
+        resource: resourceFromAttributes({ 'service.name': 'other' }),
+        attributes: { 'session.id': 'session-2' }
+      } as unknown as ReadWriteLogRecord);
+
+      const [limitLog] = store.getLogsToExport();
+      expect(limitLog).toMatchObject({
+        severityNumber: SeverityNumber.INFO,
+        severityText: 'INFO',
+        body: LIMIT_LOG_BODY,
+        attributes: { 'session.id': 'session-1' },
+        droppedAttributesCount: 0
+      });
+      expect(limitLog.resource).toBe(resource);
+      expect(limitLog.instrumentationScope).toBe(instrumentationScope);
+      expect(limitLog.hrTime).toEqual([expect.any(Number), expect.any(Number)]);
+      expect(limitLog.hrTimeObserved).toEqual(limitLog.hrTime);
+      expect(() =>
+        JsonLogsSerializer.serializeRequest([limitLog])
+      ).not.toThrow();
+    });
+
+    it('should fall back to default resource and scope when the dropped event lacks them', () => {
+      const { store, factory } = setupState({ bufferLimit: 0, queueLimit: 2 });
+
+      // Mock root log has no resource or instrumentationScope.
+      store.add(factory.createRootLog());
+
+      const [limitLog] = store.getLogsToExport();
+      expect(limitLog.resource.attributes).toEqual({});
+      expect(limitLog.instrumentationScope).toEqual({ name: CRASHLYTICS_TYPE });
+      expect(() =>
+        JsonLogsSerializer.serializeRequest([limitLog])
+      ).not.toThrow();
+    });
+
+    it('should forget the first dropped event when cleared', () => {
+      const { store, factory } = setupState({ bufferLimit: 0, queueLimit: 2 });
+      store.add({
+        ...factory.createRootLog(),
+        attributes: { 'session.id': 'session-1' }
+      } as unknown as ReadWriteLogRecord);
+      store.clear();
+      expect(store.getLogsToExport()).toHaveLength(0);
+
+      store.add(factory.createRootLog());
+      expect(store.getLogsToExport()[0].attributes).toEqual({});
     });
 
     it('should not add and as a result not export any additional root event if already added', () => {
