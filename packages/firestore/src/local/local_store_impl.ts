@@ -559,6 +559,39 @@ export function localStoreGetLastRemoteSnapshotVersion(
 }
 
 /**
+ * Verifies that persistence accepts both reads and writes by rewriting the
+ * target metadata with its current value.
+ *
+ * The RemoteStore uses this to determine whether IndexedDB has recovered from
+ * a failure. A read-only check is not sufficient for this, since writes can
+ * fail while reads continue to succeed (for example, when the storage quota is
+ * exceeded).
+ *
+ * This deliberately uses a `readwrite` transaction and not a
+ * `readwrite-primary` transaction: The latter fails with an error that is not
+ * an `IndexedDbTransactionError` when the primary lease is lost, which callers
+ * that retry on IndexedDB failures do not expect.
+ */
+export function localStoreVerifyWriteAccess(
+  localStore: LocalStore
+): Promise<void> {
+  const localStoreImpl = debugCast(localStore, LocalStoreImpl);
+  return localStoreImpl.persistence.runTransaction(
+    'Verify write access',
+    'readwrite',
+    txn =>
+      localStoreImpl.targetCache
+        .getHighestSequenceNumber(txn)
+        .next(highestSequenceNumber =>
+          localStoreImpl.targetCache.setTargetsMetadata(
+            txn,
+            highestSequenceNumber
+          )
+        )
+  );
+}
+
+/**
  * Updates the "ground-state" (remote) documents. We assume that the remote
  * event reflects any write batches that have been acknowledged or rejected
  * (i.e. we do not re-apply local mutations to updates from this event).
