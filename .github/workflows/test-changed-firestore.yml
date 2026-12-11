@@ -95,7 +95,7 @@ jobs:
     steps:
       - name: Download build archive
         if: ${{ github.server_url == 'https://github.com' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -143,7 +143,7 @@ jobs:
     steps:
       - name: Download build archive
         if: ${{ github.server_url == 'https://github.com' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -193,7 +193,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.server_url == 'https://github.com' }}
     steps:
       - name: Download build archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -225,7 +225,7 @@ jobs:
     steps:
       - name: Download build archive
         if: ${{ github.server_url == 'https://github.com' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -275,7 +275,7 @@ jobs:
     steps:
       - name: Download build archive
         if: ${{ github.server_url == 'https://github.com' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -322,7 +322,7 @@ jobs:
     if: ${{ needs.build.outputs.changed == 'true' && github.server_url == 'https://github.com' }}
     steps:
       - name: Download build archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
@@ -359,7 +359,7 @@ jobs:
     if: ${{ needs.build.outputs.changed == 'true' && github.server_url == 'https://github.com' }}
     steps:
       - name: Download build archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
         with:
           name: build.tar.zst
           path: ${{ runner.temp }}
