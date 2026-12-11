@@ -30,6 +30,7 @@ import { TargetData, TargetPurpose } from '../local/target_data';
 import { documentKeySet } from '../model/collections';
 import { MutationResult } from '../model/mutation';
 import { MutationBatch, MutationBatchResult } from '../model/mutation_batch';
+import { getDocument } from '../platform/dom';
 import { debugAssert, debugCast } from '../util/assert';
 import { AsyncQueue, TimerId } from '../util/async_queue';
 import { ByteString } from '../util/byte_string';
@@ -172,14 +173,26 @@ class RemoteStoreImpl implements RemoteStore {
   onlineStateTracker: OnlineStateTracker;
 
   /**
-   * Backoff used to delay re-enabling the network after an IndexedDB failure.
+   * Backoff used to probe IndexedDB and to re-enable the network after an
+   * IndexedDB failure.
    *
-   * The backoff is only reset once a watch snapshot has been persisted. If the
-   * network is re-enabled but the next watch snapshot again cannot be
-   * persisted, the following attempts are delayed. This keeps the client from
-   * restarting the watch stream (and re-sending all targets) in a tight loop.
+   * The backoff is never reset. `ExponentialBackoff` deducts the time that has
+   * passed since the previous attempt from the delay, so a failure that occurs
+   * long after the previous one is still recovered from without delay. Only
+   * failures that follow each other closely are delayed, even if a watch
+   * snapshot was persisted in between. This keeps the client from restarting
+   * the watch stream (and re-sending all targets) in a tight loop.
    */
   indexedDbRecoveryBackoff: ExponentialBackoff;
+
+  /**
+   * Visibility handler that triggers an immediate attempt to recover from an
+   * IndexedDB failure. Meant to speed up recovery when we regain file system
+   * access after the page comes into foreground.
+   */
+  visibilityHandler: () => void = () => {
+    this.indexedDbRecoveryBackoff.skipBackoff();
+  };
 
   constructor(
     /**
@@ -217,6 +230,11 @@ class RemoteStoreImpl implements RemoteStore {
       asyncQueue,
       TimerId.IndexedDbRecoveryBackoff
     );
+
+    const document = getDocument();
+    if (document && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this.visibilityHandler);
+    }
   }
 }
 
@@ -285,6 +303,13 @@ export async function remoteStoreShutdown(
   logDebug(LOG_TAG, 'RemoteStore shutting down.');
   remoteStoreImpl.offlineCauses.add(OfflineCause.Shutdown);
   remoteStoreImpl.indexedDbRecoveryBackoff.cancel();
+  const document = getDocument();
+  if (document && typeof document.removeEventListener === 'function') {
+    document.removeEventListener(
+      'visibilitychange',
+      remoteStoreImpl.visibilityHandler
+    );
+  }
   await disableNetworkInternal(remoteStoreImpl);
   remoteStoreImpl.connectivityMonitor.shutdown();
 
@@ -670,11 +695,6 @@ async function onWatchStreamChange(
         // We have received a target change with a global snapshot if the snapshot
         // version is not equal to SnapshotVersion.min().
         await raiseWatchSnapshot(remoteStoreImpl, snapshotVersion);
-
-        // The snapshot was persisted, which confirms that IndexedDB is
-        // healthy. A future IndexedDB failure can be recovered from without
-        // delay.
-        remoteStoreImpl.indexedDbRecoveryBackoff.reset();
       }
     } catch (e) {
       logDebug(LOG_TAG, 'Failed to raise snapshot:', e);
@@ -685,15 +705,16 @@ async function onWatchStreamChange(
 
 /**
  * Recovery logic for IndexedDB errors that takes the network offline until
- * `op` succeeds. Retries are scheduled with backoff using
- * `enqueueRetryable()`.
+ * IndexedDB access is restored.
+ *
+ * If `op()` is provided, it is retried with backoff using `enqueueRetryable()`
+ * and the network is re-enabled once it succeeds.
  *
  * If `op()` is not provided, IndexedDB access is validated via a generic
  * operation that reads and writes. The generic operation can succeed even if
  * the operation that originally failed would fail again. To prevent the
- * network from being re-enabled in a tight loop in this case, recovery
- * attempts that use the generic operation are additionally delayed with
- * exponential backoff, which is only reset once a watch snapshot is persisted.
+ * network from being re-enabled in a tight loop in this case, the generic
+ * operation is scheduled with `indexedDbRecoveryBackoff`.
  *
  * The returned Promise is resolved once the network is disabled and before
  * any retry attempt.
@@ -714,38 +735,53 @@ async function disableNetworkUntilRecovery(
     await disableNetworkInternal(remoteStoreImpl);
     remoteStoreImpl.onlineStateTracker.set(OnlineState.Offline);
 
-    // Probe IndexedDB periodically and re-enable network
-    const enqueueRecovery = (retryOp: () => Promise<unknown>): void => {
+    if (op) {
+      // Retry the operation that failed. The network is only re-enabled once
+      // that operation succeeded.
       remoteStoreImpl.asyncQueue.enqueueRetryable(async () => {
         logDebug(LOG_TAG, 'Retrying IndexedDB access');
-        await retryOp();
+        await op();
         remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
         await enableNetworkInternal(remoteStoreImpl);
       });
-    };
-
-    if (op) {
-      // The operation that failed is retried, so the network is only
-      // re-enabled once that operation succeeded.
-      enqueueRecovery(op);
     } else {
+      scheduleIndexedDbRecovery(remoteStoreImpl);
+    }
+  } else {
+    throw e;
+  }
+}
+
+/**
+ * Probes IndexedDB with backoff and re-enables the network once IndexedDB can
+ * be read from and written to.
+ *
+ * The probe is not scheduled via `enqueueRetryable()`, since a probe that keeps
+ * failing would block all other retryable operations (such as credential
+ * changes), which may only require read access.
+ */
+function scheduleIndexedDbRecovery(remoteStoreImpl: RemoteStoreImpl): void {
+  // The very first attempt is not delayed.
+  remoteStoreImpl.indexedDbRecoveryBackoff.backoffAndRun(async () => {
+    logDebug(LOG_TAG, 'Retrying IndexedDB access');
+    try {
       // Use a simple read-write operation to determine if IndexedDB recovered.
       // A read is not sufficient, since writes can fail while reads still
       // succeed (e.g. when the storage quota is exceeded).
       // Ideally, we would expose a health check directly on SimpleDb, but
       // RemoteStore only has access to persistence through LocalStore.
-      const probe = (): Promise<void> =>
-        localStoreVerifyWriteAccess(remoteStoreImpl.localStore);
-
-      // The first attempt after a reset is not delayed.
-      remoteStoreImpl.indexedDbRecoveryBackoff.backoffAndRun(() => {
-        enqueueRecovery(probe);
-        return Promise.resolve();
-      });
+      await localStoreVerifyWriteAccess(remoteStoreImpl.localStore);
+    } catch (e) {
+      if (isIndexedDbTransactionError(e as Error)) {
+        logDebug(LOG_TAG, 'Failed to access IndexedDB:', e);
+        scheduleIndexedDbRecovery(remoteStoreImpl);
+        return;
+      }
+      throw e;
     }
-  } else {
-    throw e;
-  }
+    remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
+    await enableNetworkInternal(remoteStoreImpl);
+  });
 }
 
 /**

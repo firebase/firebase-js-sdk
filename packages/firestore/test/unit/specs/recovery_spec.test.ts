@@ -27,7 +27,7 @@ import { RpcError } from './spec_rpc_error';
 
 // The IndexedDB action that the RemoteStore uses to detect if IndexedDB access
 // is available again.
-const ASYNC_QUEUE_PROBER = 'Verify write access';
+const INDEXEDDB_PROBER = 'Verify write access';
 
 describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
   specTest(
@@ -545,14 +545,14 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
         .watchSends({ affects: [query1] }, doc2)
         .failDatabaseTransactions(
           'Get last remote snapshot version',
-          ASYNC_QUEUE_PROBER
+          INDEXEDDB_PROBER
         )
         .watchSnapshots(1500)
         // `failDatabaseTransactions()` causes us to go offline.
         .expectActiveTargets()
         .expectEvents(query1, { fromCache: true })
         .recoverDatabase()
-        .runTimer(TimerId.AsyncQueueRetry)
+        .runTimer(TimerId.IndexedDbRecoveryBackoff)
         .expectActiveTargets({
           query: query1,
           resumeToken: 'resume-token-1000'
@@ -581,7 +581,7 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
           })
           // Only writes fail (e.g. because the storage quota is exceeded).
           // Reads such as 'Get last remote snapshot version' still succeed.
-          .failDatabaseTransactions('Apply remote event', ASYNC_QUEUE_PROBER)
+          .failDatabaseTransactions('Apply remote event', INDEXEDDB_PROBER)
           .watchSends({ affects: [query1] }, doc2)
           .watchCurrents(query1, 'resume-token-2000')
           .watchSnapshots(2000)
@@ -590,9 +590,8 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
           .expectEvents(query1, { fromCache: true })
           // The network is not re-enabled as long as writes fail.
           .runTimer(TimerId.IndexedDbRecoveryBackoff)
-          .runTimer(TimerId.AsyncQueueRetry)
           .recoverDatabase()
-          .runTimer(TimerId.AsyncQueueRetry)
+          .runTimer(TimerId.IndexedDbRecoveryBackoff)
           .expectActiveTargets({
             query: query1,
             resumeToken: 'resume-token-1000'
@@ -677,7 +676,7 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
         .expectEvents(doc2Query, {
           added: [doc2]
         })
-        .failDatabaseTransactions('Release target', ASYNC_QUEUE_PROBER)
+        .failDatabaseTransactions('Release target', INDEXEDDB_PROBER)
         .watchRemoves(
           doc1Query,
           new RpcError(Code.PERMISSION_DENIED, 'Simulated target error')
@@ -730,12 +729,12 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
         .expectLimboDocs(doc1a.key)
         .failDatabaseTransactions(
           'Get last remote snapshot version',
-          ASYNC_QUEUE_PROBER
+          INDEXEDDB_PROBER
         )
         .watchAcksFull(limboQuery, 3000, doc1b)
         .expectActiveTargets()
         .recoverDatabase()
-        .runTimer(TimerId.AsyncQueueRetry)
+        .runTimer(TimerId.IndexedDbRecoveryBackoff)
         .expectActiveTargets(
           {
             query: filteredQuery,
@@ -775,14 +774,14 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
       })
       .watchAcksFull(filteredQuery, 2000)
       .expectLimboDocs(doc1.key)
-      .failDatabaseTransactions('Apply remote event', ASYNC_QUEUE_PROBER)
+      .failDatabaseTransactions('Apply remote event', INDEXEDDB_PROBER)
       .watchRemoves(
         limboQuery,
         new RpcError(Code.PERMISSION_DENIED, 'Test error')
       )
       .expectActiveTargets()
       .recoverDatabase()
-      .runTimer(TimerId.AsyncQueueRetry)
+      .runTimer(TimerId.IndexedDbRecoveryBackoff)
       .expectActiveTargets(
         { query: filteredQuery, resumeToken: 'resume-token-2000' },
         { query: limboQuery, targetPurpose: TargetPurpose.LimboResolution }
@@ -839,6 +838,43 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
             added: [doc1],
             fromCache: true,
             hasPendingWrites: true
+          })
+      );
+    }
+  );
+
+  specTest(
+    'User change is processed while watch update cannot be persisted',
+    ['durable-persistence'],
+    () => {
+      const query1 = query('collection');
+      const doc1 = doc('collection/key1', 0, {
+        foo: 'a'
+      }).setHasLocalMutations();
+      return (
+        spec()
+          .changeUser('user1')
+          .userSets('collection/key1', { foo: 'a' })
+          .userListens(query1)
+          .expectEvents(query1, {
+            added: [doc1],
+            fromCache: true,
+            hasPendingWrites: true
+          })
+          // Only writes fail. The user change below only requires read access.
+          .failDatabaseTransactions('Apply remote event', INDEXEDDB_PROBER)
+          .watchAcksFull(query1, 1000)
+          // The snapshot cannot be persisted, which causes us to go offline.
+          .expectActiveTargets()
+          // The attempt to recover fails and is rescheduled.
+          .runTimer(TimerId.IndexedDbRecoveryBackoff)
+          .changeUser('user2')
+          // The user change is not blocked by the pending recovery.
+          .expectEvents(query1, { removed: [doc1], fromCache: true })
+          .recoverDatabase()
+          .runTimer(TimerId.IndexedDbRecoveryBackoff)
+          .expectActiveTargets({
+            query: query1
           })
       );
     }

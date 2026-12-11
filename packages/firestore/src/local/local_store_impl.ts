@@ -566,6 +566,11 @@ export function localStoreGetLastRemoteSnapshotVersion(
  * a failure. A read-only check is not sufficient for this, since writes can
  * fail while reads continue to succeed (for example, when the storage quota is
  * exceeded).
+ *
+ * This deliberately uses a `readwrite` transaction and not a
+ * `readwrite-primary` transaction: The latter fails with an error that is not
+ * an `IndexedDbTransactionError` when the primary lease is lost, which callers
+ * that retry on IndexedDB failures do not expect.
  */
 export function localStoreVerifyWriteAccess(
   localStore: LocalStore
