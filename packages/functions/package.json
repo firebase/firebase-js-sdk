@@ -51,8 +51,8 @@
   },
   "devDependencies": {
     "@firebase/app": "0.16.8",
-    "rollup": "4.62.2",
-    "@rollup/plugin-json": "6.1.0",
+    "rollup": "4.70.2",
+    "@rollup/plugin-json": "6.2.0",
     "rollup-plugin-typescript2": "0.37.0",
     "typescript": "5.5.4"
   },

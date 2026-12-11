@@ -58,11 +58,11 @@
   },
   "devDependencies": {
     "@firebase/app-compat": "0.5.24",
-    "rollup": "4.62.2",
+    "rollup": "4.70.2",
     "rollup-plugin-sourcemaps": "0.6.3",
-    "@rollup/plugin-terser": "1.0.2",
+    "@rollup/plugin-terser": "1.1.0",
     "rollup-plugin-typescript2": "0.37.0",
-    "@rollup/plugin-node-resolve": "16.0.0",
+    "@rollup/plugin-node-resolve": "16.1.0",
     "typescript": "5.5.4"
   },
   "license": "Apache-2.0",
