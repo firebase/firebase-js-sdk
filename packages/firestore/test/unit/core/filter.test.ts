@@ -23,8 +23,16 @@ import {
   FieldFilter,
   Operator
 } from '../../../src/core/filter';
-import { canonifyQuery } from '../../../src/core/query';
-import { andFilter, filter, orFilter, query } from '../../util/helpers';
+import { canonifyQuery, queryMatches } from '../../../src/core/query';
+import { ObjectValue } from '../../../src/model/object_value';
+import {
+  andFilter,
+  doc,
+  field,
+  filter,
+  orFilter,
+  query
+} from '../../util/helpers';
 
 describe('FieldFilter', () => {
   it('exposes field filter members', () => {
@@ -33,6 +41,121 @@ describe('FieldFilter', () => {
     expect(f.field.toString()).toBe('foo');
     expect(f.value.stringValue).toBe('bar');
     expect(f.op).toBe(Operator.EQUAL);
+  });
+});
+
+describe('FieldFilter matching', () => {
+  const intDoc = doc(
+    'collection/1',
+    0,
+    new ObjectValue({
+      mapValue: {
+        fields: {
+          v: { integerValue: 1 },
+          a: { arrayValue: { values: [{ integerValue: 1 }] } }
+        }
+      }
+    })
+  );
+  const doubleDoc = doc(
+    'collection/2',
+    0,
+    new ObjectValue({
+      mapValue: {
+        fields: {
+          v: { doubleValue: 1 },
+          a: { arrayValue: { values: [{ doubleValue: 1 }] } }
+        }
+      }
+    })
+  );
+
+  it('matches integer and double values in equality filters', () => {
+    // The document stores 1 as an integer, but the query compares against the
+    // double 1.0, which the backend treats as equal.
+    const doubleIn = FieldFilter.create(field('v'), Operator.IN, {
+      arrayValue: { values: [{ doubleValue: 1 }] }
+    });
+    const doubleArrayContains = FieldFilter.create(
+      field('a'),
+      Operator.ARRAY_CONTAINS,
+      { doubleValue: 1 }
+    );
+    const doubleArrayContainsAny = FieldFilter.create(
+      field('a'),
+      Operator.ARRAY_CONTAINS_ANY,
+      { arrayValue: { values: [{ doubleValue: 1 }] } }
+    );
+    const doubleNotIn = FieldFilter.create(field('v'), Operator.NOT_IN, {
+      arrayValue: { values: [{ doubleValue: 1 }] }
+    });
+
+    expect(queryMatches(query('collection', doubleIn), intDoc)).toBe(true);
+    expect(queryMatches(query('collection', doubleArrayContains), intDoc)).toBe(
+      true
+    );
+    expect(
+      queryMatches(query('collection', doubleArrayContainsAny), intDoc)
+    ).toBe(true);
+    expect(queryMatches(query('collection', doubleNotIn), intDoc)).toBe(false);
+
+    // The reverse also holds: a document that stores 1 as a double matches an
+    // integer query value.
+    expect(
+      queryMatches(query('collection', filter('v', 'in', [1])), doubleDoc)
+    ).toBe(true);
+    expect(
+      queryMatches(
+        query('collection', filter('a', 'array-contains', 1)),
+        doubleDoc
+      )
+    ).toBe(true);
+  });
+
+  it('matches 0 and -0 in equality filters', () => {
+    const negativeZeroDoc = doc(
+      'collection/1',
+      0,
+      new ObjectValue({
+        mapValue: { fields: { v: { doubleValue: -0 } } }
+      })
+    );
+
+    expect(
+      queryMatches(query('collection', filter('v', 'in', [0])), negativeZeroDoc)
+    ).toBe(true);
+  });
+
+  it('does not match NaN in range filters', () => {
+    const nanDoc = doc('collection/1', 0, { v: NaN });
+    const numberDoc = doc('collection/2', 0, { v: 1 });
+
+    expect(
+      queryMatches(query('collection', filter('v', '<=', 5)), nanDoc)
+    ).toBe(false);
+    expect(queryMatches(query('collection', filter('v', '<', 5)), nanDoc)).toBe(
+      false
+    );
+    expect(
+      queryMatches(query('collection', filter('v', '>=', 5)), nanDoc)
+    ).toBe(false);
+    expect(queryMatches(query('collection', filter('v', '>', 5)), nanDoc)).toBe(
+      false
+    );
+
+    // A NaN query value does not match any number either.
+    expect(
+      queryMatches(query('collection', filter('v', '<=', NaN)), numberDoc)
+    ).toBe(false);
+
+    // `==` still matches NaN, but the value-list filters never do, matching
+    // the backend.
+    expect(
+      queryMatches(query('collection', filter('v', '==', NaN)), nanDoc)
+    ).toBe(true);
+    expect(
+      queryMatches(query('collection', filter('v', 'in', [NaN])), nanDoc)
+    ).toBe(false);
   });
 });
 
