@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+import https from 'https';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import ts from 'typescript';
@@ -24,6 +25,120 @@ import createBaseConfig, {
 } from '../../config/vitest.base.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const SANDBOX_PROXY_PREFIX = '/__firestore_sandbox_proxy';
+const SANDBOX_PROXY_URL_RE =
+  /^\/([a-z0-9-]+\.sandbox\.googleapis\.com)(\/.*)$/i;
+const STRIPPED_REQ_HEADERS = new Set([
+  'host',
+  'origin',
+  'referer',
+  'cookie',
+  'connection',
+  'keep-alive',
+  'proxy-connection',
+  'upgrade',
+  'sec-fetch-site',
+  'sec-fetch-mode',
+  'sec-fetch-dest',
+  'sec-ch-ua',
+  'sec-ch-ua-mobile',
+  'sec-ch-ua-platform'
+]);
+const STRIPPED_RES_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+  'upgrade',
+  'alt-svc'
+]);
+
+/**
+ * Same-origin Vite dev server proxy for `https://*.sandbox.googleapis.com`
+ * used by browser tests when `FIRESTORE_ACCESS_TOKEN` is set (nightly CI).
+ * Attaches the `Authorization: Bearer` header server-side in Node so browser
+ * requests avoid unauthenticated cross-origin CORS preflights.
+ */
+function sandboxAuthProxyPlugin(accessToken) {
+  return {
+    name: 'firestore-sandbox-auth-proxy',
+    configureServer(server) {
+      const agent = new https.Agent({ keepAlive: true, maxSockets: 64 });
+      server.httpServer?.once('close', () => agent.destroy());
+
+      server.middlewares.use(SANDBOX_PROXY_PREFIX, (req, res) => {
+        const match = SANDBOX_PROXY_URL_RE.exec(req.url || '');
+        if (!match) {
+          res.statusCode = 400;
+          res.end('Invalid sandbox proxy target');
+          return;
+        }
+        const [, targetHost, targetPath] = match;
+
+        const headers = {};
+        for (const [key, value] of Object.entries(req.headers)) {
+          const lower = key.toLowerCase();
+          if (value !== undefined && !STRIPPED_REQ_HEADERS.has(lower)) {
+            headers[lower] = value;
+          }
+        }
+        headers.host = targetHost;
+        if (!headers.authorization) {
+          headers.authorization = `Bearer ${accessToken}`;
+        }
+
+        const upstreamReq = https.request(
+          {
+            protocol: 'https:',
+            hostname: targetHost,
+            port: 443,
+            method: req.method,
+            path: targetPath,
+            headers,
+            agent
+          },
+          upstreamRes => {
+            const responseHeaders = {};
+            for (const [key, value] of Object.entries(upstreamRes.headers)) {
+              const lower = key.toLowerCase();
+              if (value !== undefined && !STRIPPED_RES_HEADERS.has(lower)) {
+                responseHeaders[lower] = value;
+              }
+            }
+            res.socket?.setNoDelay(true);
+            res.writeHead(upstreamRes.statusCode || 502, responseHeaders);
+            res.flushHeaders();
+            upstreamRes.pipe(res);
+            upstreamRes.on('error', err => {
+              if (!res.destroyed) {
+                res.destroy(err);
+              }
+            });
+          }
+        );
+
+        upstreamReq.setTimeout(0);
+        upstreamReq.on('error', err => {
+          if (!res.headersSent) {
+            res.statusCode = 502;
+            res.end(`Sandbox proxy error: ${err.message}`);
+          } else if (!res.destroyed) {
+            res.destroy(err);
+          }
+        });
+
+        req.on('aborted', () => upstreamReq.destroy());
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            upstreamReq.destroy();
+          }
+        });
+
+        req.pipe(upstreamReq);
+      });
+    }
+  };
+}
 
 function stripTypeExportsPlugin() {
   // TODO: Use ts.transpileModule per file, for speed
@@ -202,7 +317,10 @@ config.test.projects = config.test.projects.map(project => {
     plugins: [
       ...(project.plugins || []),
       platformBase64Plugin(isBrowser),
-      ...(isBrowser ? [stripTypeExportsPlugin()] : [])
+      ...(isBrowser ? [stripTypeExportsPlugin()] : []),
+      ...(isBrowser && process.env.FIRESTORE_ACCESS_TOKEN
+        ? [sandboxAuthProxyPlugin(process.env.FIRESTORE_ACCESS_TOKEN)]
+        : [])
     ],
     resolve: {
       ...project.resolve,

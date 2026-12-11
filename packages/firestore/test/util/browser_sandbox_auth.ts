@@ -16,36 +16,42 @@
  */
 
 /**
- * Browser-only Vitest setup file for authenticating requests to protected
- * `*.sandbox.googleapis.com` endpoints in nightly CI without changing
- * production SDK transport code.
+ * Browser-only Vitest setup file for routing requests to protected
+ * `*.sandbox.googleapis.com` endpoints through the local Vitest Vite server
+ * proxy in nightly CI without changing production SDK transport code.
  *
- * Browser WebChannel sets `encodeInitMessageHeaders = true` (encoding
- * `Authorization` inside the POST payload rather than as an HTTP header, and
- * omitting HTTP `Authorization` on subsequent backchannel/forward-channel
- * requests), which causes sandbox frontend proxies to reject unauthenticated
- * HTTP requests from external CI runners. Attaching the real HTTP
- * `Authorization: Bearer` header strictly for `https://*.sandbox.googleapis.com`
- * requests unblocks browser WebChannel and fetch requests in tests.
+ * Browser WebChannel sets `encodeInitMessageHeaders = true` (omitting the HTTP
+ * `Authorization` header), and attaching a cross-origin `Authorization` header
+ * in the browser triggers an unauthenticated CORS `OPTIONS` preflight that
+ * protected sandbox frontends reject from external CI runners. Rewriting
+ * `https://*.sandbox.googleapis.com` requests to the same-origin Vite proxy
+ * avoids CORS preflights while letting the Node.js Vite server attach the
+ * `Authorization: Bearer` header on every upstream request.
  */
 
 const PATCHED_SYMBOL = Symbol.for(
   'firebase.firestore.test.browserSandboxAuthPatched'
 );
+const PROXY_PREFIX = '/__firestore_sandbox_proxy/';
+const SANDBOX_HOST_RE = /^[a-z0-9-]+\.sandbox\.googleapis\.com$/i;
 
-function isSandboxUrl(input: string | URL): boolean {
+function rewriteSandboxUrl(input: string | URL): string | null {
   try {
     const base =
       typeof globalThis.location !== 'undefined'
         ? globalThis.location.href
         : undefined;
     const parsed = input instanceof URL ? input : new URL(String(input), base);
-    return (
+    if (
       parsed.protocol === 'https:' &&
-      parsed.hostname.endsWith('.sandbox.googleapis.com')
-    );
+      SANDBOX_HOST_RE.test(parsed.hostname) &&
+      (!parsed.port || parsed.port === '443')
+    ) {
+      return `${PROXY_PREFIX}${parsed.hostname}${parsed.pathname}${parsed.search}`;
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -54,17 +60,9 @@ const globalRecord = globalThis as Record<symbol, unknown>;
 
 if (accessToken && !globalRecord[PATCHED_SYMBOL]) {
   globalRecord[PATCHED_SYMBOL] = true;
-  const authHeaderValue = `Bearer ${accessToken}`;
 
   if (typeof globalThis.XMLHttpRequest !== 'undefined') {
-    interface XhrState {
-      url: string | URL;
-      hasAuth: boolean;
-    }
-    const xhrStates = new WeakMap<XMLHttpRequest, XhrState>();
     const origOpen = XMLHttpRequest.prototype.open;
-    const origSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
-    const origSend = XMLHttpRequest.prototype.send;
 
     XMLHttpRequest.prototype.open = function (
       method: string,
@@ -73,58 +71,52 @@ if (accessToken && !globalRecord[PATCHED_SYMBOL]) {
       username?: string | null,
       password?: string | null
     ): void {
-      xhrStates.set(this, { url, hasAuth: false });
+      const rewritten = rewriteSandboxUrl(url);
       return origOpen.call(
         this,
         method,
-        url,
+        rewritten ?? url,
         async ?? true,
         username ?? null,
         password ?? null
       );
     };
-
-    XMLHttpRequest.prototype.setRequestHeader = function (
-      name: string,
-      value: string
-    ): void {
-      const state = xhrStates.get(this);
-      if (state && name.toLowerCase() === 'authorization') {
-        state.hasAuth = true;
-      }
-      return origSetRequestHeader.call(this, name, value);
-    };
-
-    XMLHttpRequest.prototype.send = function (
-      body?: Document | XMLHttpRequestBodyInit | null
-    ): void {
-      const state = xhrStates.get(this);
-      if (state && !state.hasAuth && isSandboxUrl(state.url)) {
-        origSetRequestHeader.call(this, 'Authorization', authHeaderValue);
-        state.hasAuth = true;
-      }
-      return origSend.call(this, body);
-    };
   }
 
   if (typeof globalThis.fetch === 'function') {
     const origFetch = globalThis.fetch.bind(globalThis);
-    globalThis.fetch = (
+    globalThis.fetch = async (
       input: RequestInfo | URL,
       init?: RequestInit
     ): Promise<Response> => {
-      const url = input instanceof Request ? input.url : input;
-      if (isSandboxUrl(url)) {
-        const headers = new Headers(
-          init?.headers ??
-            (input instanceof Request ? input.headers : undefined)
-        );
-        if (!headers.has('authorization')) {
-          headers.set('Authorization', authHeaderValue);
+      if (input instanceof Request) {
+        const rewritten = rewriteSandboxUrl(input.url);
+        if (rewritten) {
+          const requestInit: RequestInit = {
+            method: input.method,
+            headers: input.headers,
+            credentials: input.credentials,
+            cache: input.cache,
+            redirect: input.redirect,
+            referrer: input.referrer,
+            integrity: input.integrity,
+            signal: input.signal,
+            ...init
+          };
+          if (
+            requestInit.body === undefined &&
+            input.method !== 'GET' &&
+            input.method !== 'HEAD' &&
+            input.body !== null
+          ) {
+            requestInit.body = await input.arrayBuffer();
+          }
+          return origFetch(rewritten, requestInit);
         }
-        return origFetch(input, { ...init, headers });
+        return origFetch(input, init);
       }
-      return origFetch(input, init);
+      const rewritten = rewriteSandboxUrl(input);
+      return origFetch(rewritten ?? input, init);
     };
   }
 }
