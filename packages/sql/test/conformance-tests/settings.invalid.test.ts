@@ -76,4 +76,46 @@ describe('settings.invalid', () => {
       })
     );
   });
+
+  it('ybaydwt77f getSql(ServiceConfig) throws when location is empty', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.location = '';
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('location'));
+        expect(error.message, 'message').toMatch(wordRegExp('empty', 'i'));
+      })
+    );
+  });
+
+  it("y3pv8xr2h3 getSql(ServiceConfig) throws when location is '.'", () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.location = '.';
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('location'));
+        expect(error.message, 'message').toMatch(wordRegExp('.'));
+      })
+    );
+  });
+
+  it("pmz5nac3st getSql(ServiceConfig) throws when location is '..'", () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.location = '..';
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('location'));
+        expect(error.message, 'message').toMatch(wordRegExp('..'));
+      })
+    );
+  });
 });

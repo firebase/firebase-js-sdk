@@ -90,8 +90,8 @@ export interface ServiceConfig {
    * Non-empty Google Cloud region hosting the Firebase SQL service (for example, `'us-central1'`).
    *
    * @remarks
-   * Required. Passing an empty string causes {@link (getSql:1) | getSql()} to throw
-   * {@link FirebaseSqlError} (`invalid-argument`). Percent-encoded when constructing the
+   * Required. Passing an empty string, `'.'`, or `'..'` causes {@link (getSql:1) | getSql()} to
+   * throw {@link FirebaseSqlError} (`invalid-argument`). Percent-encoded when constructing the
    * `/locations/{location}/` URL path.
    */
   location: string;
@@ -146,6 +146,29 @@ export function freezeServiceConfig(serviceConfig: ServiceConfig): void {
 }
 
 /**
+ * Validates that a required URL path segment (`serviceId` or `location`) is non-empty and not a
+ * dot path segment (`'.'` or `'..'`).
+ *
+ * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and `FirebaseSqlErrorCategory.SQL_CLIENT` if the value is invalid.
+ */
+function validateRequiredPathSegment(name: string, value: unknown): void {
+  if (!value) {
+    throw new FirebaseSqlError(
+      Code.INVALID_ARGUMENT,
+      `${name} must not be empty.`,
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+  if (value === '.' || value === '..') {
+    throw new FirebaseSqlError(
+      Code.INVALID_ARGUMENT,
+      `${name} must not be "${value}".`,
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+}
+
+/**
  * Validates that the provided port is a valid TCP port number.
  *
  * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and `FirebaseSqlErrorCategory.SQL_CLIENT` if port is invalid.
@@ -191,27 +214,8 @@ export function validateServiceConfig(
   serviceConfig = copyServiceConfig(serviceConfig);
   freezeServiceConfig(serviceConfig);
 
-  if (!serviceConfig.serviceId) {
-    throw new FirebaseSqlError(
-      Code.INVALID_ARGUMENT,
-      'serviceId must not be empty.',
-      FirebaseSqlErrorCategory.SQL_CLIENT
-    );
-  }
-  if (serviceConfig.serviceId === '.' || serviceConfig.serviceId === '..') {
-    throw new FirebaseSqlError(
-      Code.INVALID_ARGUMENT,
-      `serviceId must not be "${serviceConfig.serviceId}".`,
-      FirebaseSqlErrorCategory.SQL_CLIENT
-    );
-  }
-  if (!serviceConfig.location) {
-    throw new FirebaseSqlError(
-      Code.INVALID_ARGUMENT,
-      'location is required.',
-      FirebaseSqlErrorCategory.SQL_CLIENT
-    );
-  }
+  validateRequiredPathSegment('serviceId', serviceConfig.serviceId);
+  validateRequiredPathSegment('location', serviceConfig.location);
   validatePort(serviceConfig.port);
 
   return serviceConfig;
