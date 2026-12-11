@@ -22,7 +22,8 @@ import { OnlineState, RemoteTargetId, TargetId } from '../core/types';
 import { LocalStore } from '../local/local_store';
 import {
   localStoreGetLastRemoteSnapshotVersion,
-  localStoreGetNextMutationBatch
+  localStoreGetNextMutationBatch,
+  localStoreVerifyWriteAccess
 } from '../local/local_store_impl';
 import { isIndexedDbTransactionError } from '../local/simple_db';
 import { TargetData, TargetPurpose } from '../local/target_data';
@@ -30,7 +31,7 @@ import { documentKeySet } from '../model/collections';
 import { MutationResult } from '../model/mutation';
 import { MutationBatch, MutationBatchResult } from '../model/mutation_batch';
 import { debugAssert, debugCast } from '../util/assert';
-import { AsyncQueue } from '../util/async_queue';
+import { AsyncQueue, TimerId } from '../util/async_queue';
 import { ByteString } from '../util/byte_string';
 import { FirestoreError } from '../util/error';
 import { logDebug } from '../util/log';
@@ -38,6 +39,7 @@ import { primitiveComparator } from '../util/misc';
 import { SortedMap } from '../util/sorted_map';
 import { BATCHID_UNKNOWN } from '../util/types';
 
+import { ExponentialBackoff } from './backoff';
 import { ConnectivityMonitor, NetworkStatus } from './connectivity_monitor';
 import {
   Datastore,
@@ -169,6 +171,16 @@ class RemoteStoreImpl implements RemoteStore {
 
   onlineStateTracker: OnlineStateTracker;
 
+  /**
+   * Backoff used to delay re-enabling the network after an IndexedDB failure.
+   *
+   * The backoff is only reset once a watch snapshot has been persisted. If the
+   * network is re-enabled but the next watch snapshot again cannot be
+   * persisted, the following attempts are delayed. This keeps the client from
+   * restarting the watch stream (and re-sending all targets) in a tight loop.
+   */
+  indexedDbRecoveryBackoff: ExponentialBackoff;
+
   constructor(
     /**
      * The local store, used to fill the write pipeline with outbound mutations.
@@ -199,6 +211,11 @@ class RemoteStoreImpl implements RemoteStore {
     this.onlineStateTracker = new OnlineStateTracker(
       asyncQueue,
       onlineStateHandler
+    );
+
+    this.indexedDbRecoveryBackoff = new ExponentialBackoff(
+      asyncQueue,
+      TimerId.IndexedDbRecoveryBackoff
     );
   }
 }
@@ -267,6 +284,7 @@ export async function remoteStoreShutdown(
   const remoteStoreImpl = debugCast(remoteStore, RemoteStoreImpl);
   logDebug(LOG_TAG, 'RemoteStore shutting down.');
   remoteStoreImpl.offlineCauses.add(OfflineCause.Shutdown);
+  remoteStoreImpl.indexedDbRecoveryBackoff.cancel();
   await disableNetworkInternal(remoteStoreImpl);
   remoteStoreImpl.connectivityMonitor.shutdown();
 
@@ -652,6 +670,11 @@ async function onWatchStreamChange(
         // We have received a target change with a global snapshot if the snapshot
         // version is not equal to SnapshotVersion.min().
         await raiseWatchSnapshot(remoteStoreImpl, snapshotVersion);
+
+        // The snapshot was persisted, which confirms that IndexedDB is
+        // healthy. A future IndexedDB failure can be recovered from without
+        // delay.
+        remoteStoreImpl.indexedDbRecoveryBackoff.reset();
       }
     } catch (e) {
       logDebug(LOG_TAG, 'Failed to raise snapshot:', e);
@@ -663,8 +686,14 @@ async function onWatchStreamChange(
 /**
  * Recovery logic for IndexedDB errors that takes the network offline until
  * `op` succeeds. Retries are scheduled with backoff using
- * `enqueueRetryable()`. If `op()` is not provided, IndexedDB access is
- * validated via a generic operation.
+ * `enqueueRetryable()`.
+ *
+ * If `op()` is not provided, IndexedDB access is validated via a generic
+ * operation that reads and writes. The generic operation can succeed even if
+ * the operation that originally failed would fail again. To prevent the
+ * network from being re-enabled in a tight loop in this case, recovery
+ * attempts that use the generic operation are additionally delayed with
+ * exponential backoff, which is only reset once a watch snapshot is persisted.
  *
  * The returned Promise is resolved once the network is disabled and before
  * any retry attempt.
@@ -685,21 +714,35 @@ async function disableNetworkUntilRecovery(
     await disableNetworkInternal(remoteStoreImpl);
     remoteStoreImpl.onlineStateTracker.set(OnlineState.Offline);
 
-    if (!op) {
-      // Use a simple read operation to determine if IndexedDB recovered.
+    // Probe IndexedDB periodically and re-enable network
+    const enqueueRecovery = (retryOp: () => Promise<unknown>): void => {
+      remoteStoreImpl.asyncQueue.enqueueRetryable(async () => {
+        logDebug(LOG_TAG, 'Retrying IndexedDB access');
+        await retryOp();
+        remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
+        await enableNetworkInternal(remoteStoreImpl);
+      });
+    };
+
+    if (op) {
+      // The operation that failed is retried, so the network is only
+      // re-enabled once that operation succeeded.
+      enqueueRecovery(op);
+    } else {
+      // Use a simple read-write operation to determine if IndexedDB recovered.
+      // A read is not sufficient, since writes can fail while reads still
+      // succeed (e.g. when the storage quota is exceeded).
       // Ideally, we would expose a health check directly on SimpleDb, but
       // RemoteStore only has access to persistence through LocalStore.
-      op = () =>
-        localStoreGetLastRemoteSnapshotVersion(remoteStoreImpl.localStore);
-    }
+      const probe = (): Promise<void> =>
+        localStoreVerifyWriteAccess(remoteStoreImpl.localStore);
 
-    // Probe IndexedDB periodically and re-enable network
-    remoteStoreImpl.asyncQueue.enqueueRetryable(async () => {
-      logDebug(LOG_TAG, 'Retrying IndexedDB access');
-      await op!();
-      remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
-      await enableNetworkInternal(remoteStoreImpl);
-    });
+      // The first attempt after a reset is not delayed.
+      remoteStoreImpl.indexedDbRecoveryBackoff.backoffAndRun(() => {
+        enqueueRecovery(probe);
+        return Promise.resolve();
+      });
+    }
   } else {
     throw e;
   }

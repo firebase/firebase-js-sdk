@@ -1686,6 +1686,7 @@ export type PersistenceAction =
   | 'Set last stream token'
   | 'Get last remote snapshot version'
   | 'Set last remote snapshot version'
+  | 'Verify write access'
   | 'Apply remote event'
   | 'notifyLocalViewChanges'
   | 'Remote document keys'
