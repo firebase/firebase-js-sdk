@@ -1918,9 +1918,65 @@ describe('AbstractDataConnectStreamTransport', () => {
       transport.onStreamClose(1006, 'Abnormal Closure');
 
       await expect(mutationPromise).rejects.toThrow(
-        'Mutation aborted due to stream disconnect.'
+        'Stream disconnected before the mutation received a response; it may or may not have been applied.'
       );
       expect(transport.activeInvokeMutationRequests.size).toBe(0);
+    });
+
+    it('should never send a mutation that was rejected by a disconnect while it waited to be sent', async () => {
+      let releaseAuth!: () => void;
+      const authWait = new Promise<string | null>(resolve => {
+        releaseAuth = () => resolve(initialAuthToken);
+      });
+      transport.hasWaitedForInitialAuth = false;
+      vi.spyOn(transport, 'getWithAuth').mockReturnValue(authWait);
+      const sendMessageSpy = vi.spyOn(transport, 'sendMessage');
+      const observer = {
+        onData: vi.fn(),
+        onDisconnect: vi.fn(),
+        onError: vi.fn()
+      };
+      transport.invokeSubscribe(observer, queryName1, variables1);
+
+      // The mutation is still waiting on the auth token when the stream drops.
+      const mutationPromise = transport.invokeMutation(
+        mutationName1,
+        variables1
+      );
+      transport.onStreamClose(1006, 'Abnormal Closure');
+      await expect(mutationPromise).rejects.toThrow(
+        'it may or may not have been applied'
+      );
+
+      // The caller was told it failed, so it must not go out on the next connection either.
+      releaseAuth();
+      await flushMicrotasks(10);
+      const sentMutations = sendMessageSpy.mock.calls.filter(
+        ([body]) => body.execute?.operationName === mutationName1
+      );
+      expect(sentMutations).toHaveLength(0);
+    });
+
+    it('should not open a connection for a mutation rejected while it waited on auth', async () => {
+      let releaseAuth!: () => void;
+      const authWait = new Promise<string | null>(resolve => {
+        releaseAuth = () => resolve(initialAuthToken);
+      });
+      transport.hasWaitedForInitialAuth = false;
+      vi.spyOn(transport, 'getWithAuth').mockReturnValue(authWait);
+      const ensureConnectionSpy = vi.spyOn(transport, 'ensureConnection');
+
+      const mutationPromise = transport.invokeMutation(
+        mutationName1,
+        variables1
+      );
+      // No subscriptions, so the drop terminates the transport instead of reconnecting.
+      await transport.cleanupAndTerminate();
+      await expect(mutationPromise).rejects.toThrow();
+
+      releaseAuth();
+      await flushMicrotasks(10);
+      expect(ensureConnectionSpy).not.toHaveBeenCalled();
     });
   });
 
