@@ -583,6 +583,7 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
           // Reads such as 'Get last remote snapshot version' still succeed.
           .failDatabaseTransactions('Apply remote event', ASYNC_QUEUE_PROBER)
           .watchSends({ affects: [query1] }, doc2)
+          .watchCurrents(query1, 'resume-token-2000')
           .watchSnapshots(2000)
           // The snapshot cannot be persisted, which causes us to go offline.
           .expectActiveTargets()
@@ -623,9 +624,11 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
           // IndexedDB succeeds.
           .failDatabaseTransactions('Apply remote event')
           .watchSends({ affects: [query1] }, doc2)
+          .watchCurrents(query1, 'resume-token-2000')
           .watchSnapshots(2000)
           // The first recovery attempt is not delayed. The network is
-          // re-enabled and the query is listened to again.
+          // re-enabled and the query is listened to again. Since the snapshot
+          // was not persisted, the query resumes from the previous snapshot.
           .expectActiveTargets({
             query: query1,
             resumeToken: 'resume-token-1000'
@@ -633,6 +636,7 @@ describeSpec('Persistence Recovery', ['no-ios', 'no-android'], () => {
           .expectEvents(query1, { fromCache: true })
           .watchAcks(query1)
           .watchSends({ affects: [query1] }, doc2)
+          .watchCurrents(query1, 'resume-token-2000')
           .watchSnapshots(2000)
           // The snapshot cannot be persisted for the second time. The network
           // stays disabled until the backoff timer fires.

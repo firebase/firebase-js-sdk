@@ -775,6 +775,28 @@ function raiseWatchSnapshot(
   const remoteEvent =
     remoteStoreImpl.watchChangeAggregator!.createRemoteEvent(snapshotVersion);
 
+  // The target data that is replaced below, keyed by remote target ID. It is
+  // restored if the RemoteEvent cannot be applied.
+  const replacedTargetData = new Map<
+    RemoteTargetId,
+    {
+      previous: TargetData<RemoteTargetId>;
+      current: TargetData<RemoteTargetId>;
+    }
+  >();
+  const replaceTargetData = (
+    remoteTargetId: RemoteTargetId,
+    previous: TargetData<RemoteTargetId>,
+    current: TargetData<RemoteTargetId>
+  ): void => {
+    remoteStoreImpl.listenTargets.set(remoteTargetId, current);
+    const replaced = replacedTargetData.get(remoteTargetId);
+    replacedTargetData.set(remoteTargetId, {
+      previous: replaced ? replaced.previous : previous,
+      current
+    });
+  };
+
   // Update in-memory resume tokens. LocalStore will update the
   // persistent view of these when applying the completed RemoteEvent.
   remoteEvent.targetChanges.forEach((change, remoteTargetId) => {
@@ -782,8 +804,9 @@ function raiseWatchSnapshot(
       const targetData = remoteStoreImpl.listenTargets.get(remoteTargetId);
       // A watched target might have been removed already.
       if (targetData) {
-        remoteStoreImpl.listenTargets.set(
+        replaceTargetData(
           remoteTargetId,
+          targetData,
           targetData.withResumeToken(change.resumeToken, snapshotVersion)
         );
       }
@@ -802,8 +825,9 @@ function raiseWatchSnapshot(
 
     // Clear the resume token for the target, since we're in a known mismatch
     // state.
-    remoteStoreImpl.listenTargets.set(
+    replaceTargetData(
       remoteTargetId,
+      targetData,
       targetData.withResumeToken(
         ByteString.EMPTY_BYTE_STRING,
         targetData.snapshotVersion
@@ -835,7 +859,18 @@ function raiseWatchSnapshot(
 
   const sdkEvent = toSdkRemoteEvent(remoteStoreImpl, remoteEvent);
 
-  return remoteStoreImpl.remoteSyncer.applyRemoteEvent!(sdkEvent);
+  return remoteStoreImpl.remoteSyncer.applyRemoteEvent!(sdkEvent).catch(e => {
+    // The RemoteEvent was not applied. Restore the in-memory target data, so
+    // that the changes in this event are requested again when the targets are
+    // re-sent (e.g. after the watch stream is restarted). Otherwise, the
+    // targets would resume from a snapshot that was never persisted.
+    replacedTargetData.forEach(({ previous, current }, remoteTargetId) => {
+      if (remoteStoreImpl.listenTargets.get(remoteTargetId) === current) {
+        remoteStoreImpl.listenTargets.set(remoteTargetId, previous);
+      }
+    });
+    throw e;
+  });
 }
 
 /**
