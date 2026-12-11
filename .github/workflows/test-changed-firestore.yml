@@ -211,7 +211,19 @@ jobs:
         env:
           INTEG_TESTS_GOOGLE_SERVICES: ${{ secrets.FIRESTORE_SDK_NIGHTLY_PROJECT_JSON }}
         run: |
-          echo $INTEG_TESTS_GOOGLE_SERVICES > config/project.json
+          python3 - << 'PYEOF'
+          import json, os, re
+          raw = os.environ["INTEG_TESTS_GOOGLE_SERVICES"].strip()
+          try:
+              obj = json.loads(raw)
+          except json.JSONDecodeError:
+              fixed = re.sub(r"([{\[,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:", r'\1"\2":', raw)
+              fixed = re.sub(r"'([^'\\]*(?:\\.[^'\\]*)*)'", r'"\1"', fixed)
+              fixed = re.sub(r",\s*([}\]])", r"\1", fixed)
+              obj = json.loads(fixed)
+          with open("config/project.json", "w", encoding="utf-8") as f:
+              json.dump(obj, f, indent=2)
+          PYEOF
       - name: Mint Firestore Nightly OAuth2 Token
         id: nightly-auth
         env:
