@@ -80,8 +80,8 @@ export interface ServiceConfig {
    * Non-empty Firebase SQL service identifier within the Firebase project (for example, `'events-db'`).
    *
    * @remarks
-   * Required. Passing an empty string causes {@link (getSql:1) | getSql()} to throw
-   * {@link FirebaseSqlError} (`invalid-argument`). Percent-encoded when constructing the
+   * Required. Passing an empty string, `'.'`, or `'..'` causes {@link (getSql:1) | getSql()} to
+   * throw {@link FirebaseSqlError} (`invalid-argument`). Percent-encoded when constructing the
    * `/services/{serviceId}/postgrest` URL path.
    */
   serviceId: string;
@@ -194,7 +194,14 @@ export function validateServiceConfig(
   if (!serviceConfig.serviceId) {
     throw new FirebaseSqlError(
       Code.INVALID_ARGUMENT,
-      'serviceId is required.',
+      'serviceId must not be empty.',
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+  if (serviceConfig.serviceId === '.' || serviceConfig.serviceId === '..') {
+    throw new FirebaseSqlError(
+      Code.INVALID_ARGUMENT,
+      `serviceId must not be "${serviceConfig.serviceId}".`,
       FirebaseSqlErrorCategory.SQL_CLIENT
     );
   }
