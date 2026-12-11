@@ -35,7 +35,7 @@ describe('settings.invalid', () => {
   beforeEach(() => deleteAllApps());
   afterEach(() => deleteAllApps());
 
-  it('akzzstpvem getSql(ServiceConfig) throws when serviceId is empty', () => {
+  it('akzzstpvem getSql(serviceId="") throws', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -49,7 +49,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it("g6kt23s7dr getSql(ServiceConfig) throws when serviceId is '.'", () => {
+  it('akzzstpvem getSql(serviceId=".") throws', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -63,7 +63,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it("ywh8t9nzxy getSql(ServiceConfig) throws when serviceId is '..'", () => {
+  it('akzzstpvem getSql(serviceId="..") throws', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -77,7 +77,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it('ybaydwt77f getSql(ServiceConfig) throws when location is empty', () => {
+  it('ybaydwt77f getSql(location="") throws', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -91,7 +91,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it("y3pv8xr2h3 getSql(ServiceConfig) throws when location is '.'", () => {
+  it('ybaydwt77f getSql(location=".") throws', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -105,7 +105,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it("pmz5nac3st getSql(ServiceConfig) throws when location is '..'", () => {
+  it('ybaydwt77f getSql(location="..") throws', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -119,7 +119,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it('ztacjxnzge getSql(ServiceConfig) throws when projectId is empty', () => {
+  it('ztacjxnzge getSql(projectId="") throws', () => {
     initializeApp({ projectId: '' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -132,7 +132,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it("bd3xrzfawc getSql(ServiceConfig) throws when projectId is '.'", () => {
+  it('ztacjxnzge getSql(projectId=".") throws', () => {
     initializeApp({ projectId: '.' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -145,7 +145,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it("qpgz2ygy9n getSql(ServiceConfig) throws when projectId is '..'", () => {
+  it('ztacjxnzge getSql(projectId="..") throws', () => {
     initializeApp({ projectId: '..' });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -158,7 +158,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it('vwkpgsdbz5 getSql(ServiceConfig) throws when projectId is absent', () => {
+  it('vwkpgsdbz5 getSql(projectId absent) throws', () => {
     initializeApp({});
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
@@ -171,7 +171,7 @@ describe('settings.invalid', () => {
     );
   });
 
-  it('f6zcbckftn getSql(ServiceConfig) throws when projectId is undefined', () => {
+  it('f6zcbckftn getSql(projectId=undefined) throws', () => {
     initializeApp({ projectId: undefined });
     fc.assert(
       fc.property(serviceConfigArb(), serviceConfig => {
