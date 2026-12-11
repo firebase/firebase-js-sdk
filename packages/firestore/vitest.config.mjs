@@ -145,6 +145,11 @@ config.test.projects = config.test.projects.map(project => {
       path.resolve(__dirname, 'test/util/node_persistence.ts')
     );
   }
+  if (isBrowser && process.env.FIRESTORE_ACCESS_TOKEN) {
+    setupFiles.unshift(
+      path.resolve(__dirname, 'test/util/browser_sandbox_auth.ts')
+    );
+  }
 
   const exclude = [...(project.test.exclude || [])];
   if (isLite) {
