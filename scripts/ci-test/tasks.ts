@@ -53,7 +53,9 @@ const fullTestTriggerFiles = [
   'config/vitest.base.mjs',
   'config/tsconfig.base.json',
   'config/firestore.rules',
-  'config/database.rules.json'
+  'config/database.rules.json',
+  'scripts/ensure_playwright.js',
+  '.github/workflows/test-changed.yml'
 ];
 
 /**
@@ -72,14 +74,15 @@ const specialPaths = {
   ],
   'scripts/emulator-testing/firestore-test-runner.ts': ['@firebase/firestore'],
   'scripts/emulator-testing/database-test-runner.ts': ['@firebase/database'],
-  'packages/firestore': ['firebase-firestore-integration-test'],
   '.github/workflows/test-changed-firestore.yml': [
     '@firebase/firestore',
     '@firebase/firestore-compat'
   ],
-  '.github/workflows/test-changed-firestore-integration.yml': [
-    'firebase-firestore-integration-test'
-  ]
+  '.github/workflows/test-changed-auth.yml': [
+    '@firebase/auth',
+    '@firebase/auth-compat'
+  ],
+  '.github/workflows/test-changed-misc.yml': ['@firebase/rules-unit-testing']
 };
 
 /**
