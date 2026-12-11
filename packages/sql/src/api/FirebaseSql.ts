@@ -33,7 +33,11 @@ import {
   FirebaseSqlErrorCategory
 } from '../core/error';
 import { mapPostgrestFailureToFirebaseSqlError } from '../core/errorMapper';
-import { ServiceConfig, validateServiceConfig } from '../core/serviceConfig';
+import {
+  ServiceConfig,
+  validateRequiredPathSegment,
+  validateServiceConfig
+} from '../core/serviceConfig';
 import { AppCheckProvider } from '../core/tokenProviders/AppCheckTokenProvider';
 import { FirebaseAuthProvider } from '../core/tokenProviders/FirebaseAuthTokenProvider';
 import type {
@@ -795,9 +799,10 @@ export class FirebaseSql {
  * Thrown when no default `FirebaseApp` has been initialized. Call `initializeApp({ projectId: '...' })`
  * before calling `getSql(serviceConfig)`.
  * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
- * Thrown when `serviceConfig` is missing or not an object, `serviceId` or `location` is empty, `port`
- * is outside `1..65535` or non-integer, or `app.options.projectId` is missing/empty. Supply
- * non-empty `projectId`, `serviceId`, and `location`, and an integer `port` in `1..65535`.
+ * Thrown when `serviceConfig` is missing or not an object, `serviceId`, `location`, or
+ * `app.options.projectId` is missing, empty, `'.'`, or `'..'`, or `port` is outside `1..65535` or
+ * non-integer. Supply valid non-empty `projectId`, `serviceId`, and `location`, and an integer
+ * `port` in `1..65535`.
  * @throws `TypeError`
  * Thrown synchronously (before cache lookup) when `serviceConfig.host` cannot be parsed as a valid URL
  * host by `new URL(...)` (such as `''`). Note that a scheme or path in `serviceConfig.host` is not
@@ -865,8 +870,9 @@ export function getSql(serviceConfig: ServiceConfig): FirebaseSql;
  * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
  * Thrown when `app` is not an object with an `options` property (note that passing `undefined` as
  * `app` falls back to the default app via `getApp()`, which throws `FirebaseError` `app/no-app` if
- * no default app exists), `app.options.projectId` is missing/empty, `serviceConfig` is null or not an
- * object, `serviceId` or `location` is missing/empty, or `port` is not an integer in `1..65535`.
+ * no default app exists), `serviceConfig` is null or not an object, `app.options.projectId`,
+ * `serviceId`, or `location` is missing, empty, `'.'`, or `'..'`, or `port` is not an integer in
+ * `1..65535`.
  * @throws `TypeError`
  * Thrown synchronously (before cache lookup) when `serviceConfig.host` cannot be parsed as a valid URL
  * host by `new URL(...)` (such as `''`). Note that a scheme or path in `serviceConfig.host` is not
@@ -943,20 +949,12 @@ export function getSql(
 
   const validatedServiceConfig = validateServiceConfig(rawServiceConfig);
 
-  if (
-    typeof app.options?.projectId !== 'string' ||
-    app.options.projectId.length === 0
-  ) {
-    throw new FirebaseSqlError(
-      Code.INVALID_ARGUMENT,
-      'Project ID must be provided in FirebaseApp options. Did you pass in a proper projectId to initializeApp?',
-      FirebaseSqlErrorCategory.SQL_CLIENT
-    );
-  }
+  const projectId = app.options?.projectId;
+  validateRequiredPathSegment('projectId', projectId);
 
   const instanceIdentifier = getInstanceIdentifier(
     validatedServiceConfig,
-    app.options.projectId
+    projectId
   );
   const provider = _getProvider(app, FIREBASE_SQL_COMPONENT_NAME);
 

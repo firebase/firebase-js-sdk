@@ -118,4 +118,69 @@ describe('settings.invalid', () => {
       })
     );
   });
+
+  it('ztacjxnzge getSql(ServiceConfig) throws when projectId is empty', () => {
+    initializeApp({ projectId: '' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('projectId'));
+        expect(error.message, 'message').toMatch(wordRegExp('empty', 'i'));
+      })
+    );
+  });
+
+  it("bd3xrzfawc getSql(ServiceConfig) throws when projectId is '.'", () => {
+    initializeApp({ projectId: '.' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('projectId'));
+        expect(error.message, 'message').toMatch(wordRegExp('.'));
+      })
+    );
+  });
+
+  it("qpgz2ygy9n getSql(ServiceConfig) throws when projectId is '..'", () => {
+    initializeApp({ projectId: '..' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('projectId'));
+        expect(error.message, 'message').toMatch(wordRegExp('..'));
+      })
+    );
+  });
+
+  it('vwkpgsdbz5 getSql(ServiceConfig) throws when projectId is absent', () => {
+    initializeApp({});
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('projectId'));
+        expect(error.message, 'message').toMatch(wordRegExp('required', 'i'));
+      })
+    );
+  });
+
+  it('f6zcbckftn getSql(ServiceConfig) throws when projectId is undefined', () => {
+    initializeApp({ projectId: undefined });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('projectId'));
+        expect(error.message, 'message').toMatch(wordRegExp('required', 'i'));
+      })
+    );
+  });
 });

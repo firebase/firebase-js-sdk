@@ -146,13 +146,24 @@ export function freezeServiceConfig(serviceConfig: ServiceConfig): void {
 }
 
 /**
- * Validates that a required URL path segment (`serviceId` or `location`) is non-empty and not a
- * dot path segment (`'.'` or `'..'`).
+ * Validates that a required URL path segment (`projectId`, `serviceId`, or `location`) is a
+ * non-empty string and not a dot path segment (`'.'` or `'..'`).
  *
- * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and `FirebaseSqlErrorCategory.SQL_CLIENT` if the value is invalid.
+ * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and `FirebaseSqlErrorCategory.SQL_CLIENT` if the value is missing, empty, `'.'`, or `'..'`.
+ * @internal
  */
-function validateRequiredPathSegment(name: string, value: unknown): void {
-  if (!value) {
+export function validateRequiredPathSegment(
+  name: string,
+  value: unknown
+): asserts value is string {
+  if (typeof value !== 'string') {
+    throw new FirebaseSqlError(
+      Code.INVALID_ARGUMENT,
+      `${name} is required.`,
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+  if (value.length === 0) {
     throw new FirebaseSqlError(
       Code.INVALID_ARGUMENT,
       `${name} must not be empty.`,

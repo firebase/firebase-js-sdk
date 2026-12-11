@@ -25,8 +25,10 @@ import { Component, ComponentType } from '@firebase/component';
 import { name, version } from '../package.json';
 
 import { FirebaseSql, getInstanceIdentifier } from './api/FirebaseSql';
-import { FirebaseSqlErrorCategory, Code, FirebaseSqlError } from './core/error';
-import { ServiceConfig } from './core/serviceConfig';
+import {
+  ServiceConfig,
+  validateRequiredPathSegment
+} from './core/serviceConfig';
 import { setSDKVersion } from './core/version';
 import { FIREBASE_SQL_COMPONENT_NAME } from './util/constants';
 
@@ -46,19 +48,10 @@ export function registerSql(variant?: string): void {
         const app = container.getProvider('app').getImmediate()!;
         const authProvider = container.getProvider('auth-internal');
         const appCheckProvider = container.getProvider('app-check-internal');
-        if (
-          typeof app.options?.projectId !== 'string' ||
-          app.options.projectId.length === 0
-        ) {
-          throw new FirebaseSqlError(
-            Code.INVALID_ARGUMENT,
-            'Project ID must be provided in FirebaseApp options. Did you pass in a proper projectId to initializeApp?',
-            FirebaseSqlErrorCategory.SQL_CLIENT
-          );
-        }
+        const projectId = app.options?.projectId;
+        validateRequiredPathSegment('projectId', projectId);
         const id =
-          instanceIdentifier ??
-          getInstanceIdentifier(serviceConfig, app.options.projectId);
+          instanceIdentifier ?? getInstanceIdentifier(serviceConfig, projectId);
         return new FirebaseSql({
           app,
           serviceConfig,
