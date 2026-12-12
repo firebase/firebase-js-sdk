@@ -61,6 +61,14 @@ export class RequestInfo<I extends ConnectionType, O> {
   progressCallback: ((p1: number, p2: number) => void) | null = null;
   successCodes: number[] = [200];
   additionalRetryCodes: number[] = [];
+  /**
+   * Status codes that count as success only when they come back from a
+   * retried attempt. An earlier attempt may have reached the server and
+   * succeeded even though the client never saw the response, so the retry
+   * can see the result of that earlier attempt (for example, a 404 after a
+   * DELETE that already removed the object).
+   */
+  successCodesOnRetry: number[] = [];
 
   constructor(
     public url: string,

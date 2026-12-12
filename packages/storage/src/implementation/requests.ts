@@ -286,6 +286,9 @@ export function deleteObject(
   function handler(_xhr: Connection<string>, _text: string): void {}
   const requestInfo = new RequestInfo(url, method, handler, timeout);
   requestInfo.successCodes = [200, 204];
+  // If an earlier attempt deleted the object but its response was lost, the
+  // retry gets a 404 for the object this call just deleted.
+  requestInfo.successCodesOnRetry = [404];
   requestInfo.errorHandler = objectErrorHandler(location);
   return requestInfo;
 }
