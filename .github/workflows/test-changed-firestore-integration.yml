@@ -19,10 +19,10 @@ on: pull_request
 permissions:
   contents: read
 
-env:
-  # Bump Node memory limit
-  NODE_OPTIONS: "--max_old_space_size=4096"
-
+# Firestore integration tests (memory and persistence) run in test-all.yml.
+# This workflow only provisions Firestore composite indexes via Terraform;
+# the job name is preserved because 'Test Firestore Integration If Changed' is
+# a required status check in the main branch ruleset.
 jobs:
   test:
     name: Test Firestore Integration If Changed
@@ -35,8 +35,6 @@ jobs:
     - name: Checkout Repo
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
       with:
-        # This makes Actions fetch all Git history so run-changed script can diff properly.
-        fetch-depth: 0
         persist-credentials: false
     # This commit represents v0.8.3
     - uses: 'google-github-actions/auth@fc2174804b84f912b1f6d334e9463f484f1c552d'
@@ -74,15 +72,3 @@ jobs:
         fi
         rm -f "$output_file"
       continue-on-error: true
-
-    - name: Set up Node (24)
-      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
-      with:
-        node-version: 24.22.1
-        cache: 'yarn'
-    - name: Test setup and yarn install
-      run: yarn
-    - name: build
-      run: yarn build:changed firestore-integration
-    - name: Run tests if firestore or its dependencies has changed
-      run: yarn test:changed firestore-integration

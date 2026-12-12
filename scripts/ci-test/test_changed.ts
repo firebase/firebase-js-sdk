@@ -50,7 +50,7 @@ runTests(config);
 
 async function runTests(config: TestConfig) {
   try {
-    const testTasks = filterTasks(await getTestTasks(), config);
+    const testTasks = filterTasks(await getTestTasks(config), config);
 
     // print tasks for info
     logTasks(testTasks);

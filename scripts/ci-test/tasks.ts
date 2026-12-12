@@ -53,7 +53,10 @@ const fullTestTriggerFiles = [
   'config/vitest.base.mjs',
   'config/tsconfig.base.json',
   'config/firestore.rules',
-  'config/database.rules.json'
+  'config/database.rules.json',
+  'scripts/ensure_playwright.js',
+  'scripts/run_tests_in_ci.js',
+  '.github/actions/setup-ci/action.yml'
 ];
 
 /**
@@ -71,21 +74,13 @@ const specialPaths = {
     '@firebase/database'
   ],
   'scripts/emulator-testing/firestore-test-runner.ts': ['@firebase/firestore'],
-  'scripts/emulator-testing/database-test-runner.ts': ['@firebase/database'],
-  'packages/firestore': ['firebase-firestore-integration-test'],
-  '.github/workflows/test-changed-firestore.yml': [
-    '@firebase/firestore',
-    '@firebase/firestore-compat'
-  ],
-  '.github/workflows/test-changed-firestore-integration.yml': [
-    'firebase-firestore-integration-test'
-  ]
+  'scripts/emulator-testing/database-test-runner.ts': ['@firebase/database']
 };
 
 /**
  * Identify modified packages that require tests.
  */
-export async function getTestTasks(): Promise<TestTask[]> {
+export async function getTestTasks(config?: TestConfig): Promise<TestTask[]> {
   const packageInfo: any[] = JSON.parse(
     (await exec('npx lerna la --json', { cwd: root })).stdout
   );
@@ -102,8 +97,11 @@ export async function getTestTasks(): Promise<TestTask[]> {
   const changedFiles = diff.trim().split('\n').filter(Boolean);
   let testTasks: TestTask[] = [];
   for (const filename of changedFiles) {
-    // Files that trigger full test suite.
-    if (fullTestTriggerFiles.includes(filename)) {
+    // Files that trigger full test suite (or all tests in this config).
+    if (
+      fullTestTriggerFiles.includes(filename) ||
+      config?.triggerFiles?.includes(filename)
+    ) {
       console.log(
         chalk`{blue Running all tests because ${filename} was modified.}`
       );
