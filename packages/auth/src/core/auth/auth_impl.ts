@@ -36,7 +36,8 @@ import {
   ErrorFn,
   NextFn,
   Unsubscribe,
-  PasswordValidationStatus
+  PasswordValidationStatus,
+  PersistedUserValidation
 } from '../../model/public_types';
 import {
   createSubscribe,
@@ -89,6 +90,23 @@ interface AsyncAction {
   (): Promise<void>;
 }
 
+type PersistedUserReloadResult = 'reloaded' | 'failed' | 'invalidated';
+
+async function settleWithin<T>(
+  promise: Promise<T>,
+  timeoutMs: number
+): Promise<T | 'timed-out'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timed-out'>(resolve => {
+    timer = setTimeout(() => resolve('timed-out'), timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const enum DefaultConfig {
   TOKEN_API_HOST = 'securetoken.googleapis.com',
   API_HOST = 'identitytoolkit.googleapis.com',
@@ -106,6 +124,9 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
   private readonly beforeStateQueue = new AuthMiddlewareQueue(this);
   private redirectUser: UserInternal | null = null;
   private isProactiveRefreshEnabled = false;
+  private persistedUserValidation: PersistedUserValidation = {
+    mode: 'blocking'
+  };
   private readonly EXPECTED_PASSWORD_POLICY_SCHEMA_VERSION: number = 1;
 
   // Any network calls will set this to true and prevent subsequent emulator
@@ -152,10 +173,14 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
 
   _initializeWithPersistence(
     persistenceHierarchy: PersistenceInternal[],
-    popupRedirectResolver?: PopupRedirectResolver
+    popupRedirectResolver?: PopupRedirectResolver,
+    persistedUserValidation?: PersistedUserValidation
   ): Promise<void> {
     if (popupRedirectResolver) {
       this._popupRedirectResolver = _getInstance(popupRedirectResolver);
+    }
+    if (persistedUserValidation) {
+      this.persistedUserValidation = persistedUserValidation;
     }
 
     // Have to check for app deletion throughout initialization (after each
@@ -452,16 +477,37 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     user: UserInternal,
     persistedUserJson: string | null = null
   ): Promise<void> {
-    try {
-      await _reloadWithoutSaving(user);
-    } catch (e) {
-      if (_isUserInvalidated(e)) {
-        // Something's wrong with the user's token. Log them out and remove
-        // them from storage
-        return this.directlySetCurrentUser(null);
-      }
+    const validation = this.persistedUserValidation;
+
+    if (validation.mode === 'background') {
+      await this.setRestoredUser(user, persistedUserJson);
+      this.completeReloadInBackground(user, this.reloadPersistedUser(user));
+      return;
     }
 
+    const reload = this.reloadPersistedUser(user);
+    const result =
+      validation.mode === 'timeout'
+        ? await settleWithin(reload, validation.timeoutMs)
+        : await reload;
+
+    if (result === 'invalidated') {
+      // Something's wrong with the user's token. Log them out and remove
+      // them from storage
+      return this.directlySetCurrentUser(null);
+    }
+
+    await this.setRestoredUser(user, persistedUserJson);
+
+    if (result === 'timed-out') {
+      this.completeReloadInBackground(user, reload);
+    }
+  }
+
+  private async setRestoredUser(
+    user: UserInternal,
+    persistedUserJson: string | null
+  ): Promise<void> {
     const fromStorage = persistedUserJson !== null;
     const unchanged =
       fromStorage && JSON.stringify(user.toJSON()) === persistedUserJson;
@@ -479,6 +525,37 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
       /* skipPersistence */ true
     );
     return this.directlyPersistUserIfSameUid(user);
+  }
+
+  private reloadPersistedUser(
+    user: UserInternal
+  ): Promise<PersistedUserReloadResult> {
+    return _reloadWithoutSaving(user).then(
+      () => 'reloaded',
+      (e: unknown) => (_isUserInvalidated(e) ? 'invalidated' : 'failed')
+    );
+  }
+
+  private completeReloadInBackground(
+    user: UserInternal,
+    reload: Promise<PersistedUserReloadResult>
+  ): void {
+    reload
+      .then(async result => {
+        if (this._deleted || user !== this.currentUser) {
+          return;
+        }
+        if (result === 'invalidated') {
+          return this.signOut();
+        }
+        if (result === 'reloaded') {
+          await this._persistUserIfCurrent(user);
+          this._notifyListenersIfCurrent(user);
+        }
+      })
+      .catch(e =>
+        _logWarn(`Failed to complete the persisted user reload: ${e}`)
+      );
   }
 
   useDeviceLanguage(): void {

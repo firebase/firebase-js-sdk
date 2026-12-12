@@ -24,6 +24,7 @@ import {
 import {
   Auth,
   AuthProvider,
+  PersistedUserValidation,
   Persistence as PersistencePublic,
   PopupRedirectResolver,
   UserCredential
@@ -261,6 +262,31 @@ describe('core/auth/initialize', () => {
           persistence: [fakeSessionPersistence, inMemoryPersistence]
         })
       ).toThrow();
+    });
+
+    it('should throw if the persisted user validation timeout is invalid', () => {
+      for (const timeoutMs of [-1, NaN, Infinity, 2 ** 31]) {
+        expect(() =>
+          initializeAuth(fakeApp, {
+            persistedUserValidation: { mode: 'timeout', timeoutMs }
+          })
+        ).toThrow('auth/argument-error');
+      }
+      expect(() =>
+        initializeAuth(fakeApp, {
+          persistedUserValidation: { mode: 'timeout', timeoutMs: 2 ** 31 - 1 }
+        })
+      ).not.toThrow();
+    });
+
+    it('should throw if the persisted user validation mode is unknown', () => {
+      expect(() =>
+        initializeAuth(fakeApp, {
+          persistedUserValidation: {
+            mode: 'backgroud'
+          } as unknown as PersistedUserValidation
+        })
+      ).toThrow('auth/argument-error');
     });
   });
 });

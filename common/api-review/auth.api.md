@@ -315,6 +315,7 @@ export function deleteUser(user: User): Promise<void>;
 // @public
 export interface Dependencies {
     errorMap?: AuthErrorMap;
+    persistedUserValidation?: PersistedUserValidation;
     persistence?: Persistence | Persistence[];
     popupRedirectResolver?: PopupRedirectResolver;
 }
@@ -597,6 +598,16 @@ export interface PasswordValidationStatus {
     readonly meetsMinPasswordLength?: boolean;
     readonly passwordPolicy: PasswordPolicy;
 }
+
+// @public
+export type PersistedUserValidation = {
+    mode: 'blocking';
+} | {
+    mode: 'timeout';
+    timeoutMs: number;
+} | {
+    mode: 'background';
+};
 
 // @public
 export interface Persistence {
