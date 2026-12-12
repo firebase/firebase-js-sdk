@@ -54,5 +54,26 @@ describe('Firebase Performance > iid_service', () => {
       expect(token).toBe(AUTH_TOKEN);
       expect(getAuthenticationToken()).toBe(AUTH_TOKEN);
     });
+
+    it('rejects to the caller without an unhandled rejection when getToken fails', async () => {
+      const error = new Error('Failed to fetch');
+      const failingInstallations = {
+        ...fakeInstallations,
+        getToken: () => Promise.reject(error)
+      } as unknown as _FirebaseInstallationsInternal;
+      const unhandled = vi.fn();
+      window.addEventListener('unhandledrejection', unhandled);
+
+      try {
+        await expect(getAuthTokenPromise(failingInstallations)).rejects.toBe(
+          error
+        );
+        // Give the browser a chance to report any unhandled rejection.
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener('unhandledrejection', unhandled);
+      }
+    });
   });
 });
