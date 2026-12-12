@@ -23,7 +23,6 @@ import resolveModule from '@rollup/plugin-node-resolve';
 
 import pkg from './package.json' with { type: 'json' };
 import standalonePkg from './standalone/package.json' with { type: 'json' };
-import tsconfig from './tsconfig.json' with { type: 'json' };
 import { emitModulePackageFile } from '../../scripts/build/rollup_emit_module_package_file.js';
 
 const depsAndPeerDeps = Object.keys({
@@ -43,13 +42,11 @@ const buildPlugins = [
   typescriptPlugin({
     typescript,
     abortOnError: false,
-    tsconfigOverride: {
-      compilerOptions: {
-        rootDir: '..',
-        paths: {}
-      },
-      exclude: [...(tsconfig.exclude || []), 'test/**', '**/*.test.ts']
-    }
+    // Use a separate build tsconfig rather than tsconfigOverride because
+    // rollup-plugin-typescript2 deep-merges tsconfigOverride with lodash.merge,
+    // which cannot clear the `paths` entry in tsconfig.json (needed only for
+    // `tsc --noEmit` on test files).
+    tsconfig: 'tsconfig.build.json'
   }),
   json({ preferConst: true })
 ];
