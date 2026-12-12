@@ -54,6 +54,9 @@ export async function getInstallationEntry(
       installationEntry
     );
     registrationPromise = entryWithPromise.registrationPromise;
+    // Handle early rejections while the IndexedDB write is pending. Callers
+    // still receive the original promise and its result.
+    registrationPromise?.catch(() => {});
     return entryWithPromise.installationEntry;
   });
 
