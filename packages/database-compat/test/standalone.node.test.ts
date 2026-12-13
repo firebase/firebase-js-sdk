@@ -24,24 +24,32 @@ import * as vm from 'vm';
 
 const BUNDLE_PATH = path.resolve(__dirname, '../dist/index.standalone.js');
 
+const ALLOWED_EXTERNAL_DEPS = [
+  '@firebase/component',
+  '@firebase/logger',
+  '@firebase/util',
+  'tslib'
+];
+
+function isAllowedExternal(id: string): boolean {
+  return (
+    Module.isBuiltin(id) ||
+    ALLOWED_EXTERNAL_DEPS.some(dep => id === dep || id.startsWith(`${dep}/`))
+  );
+}
+
 /**
- * Loads the built CJS standalone bundle in a fresh module wrapper, blocking
- * packages that must be bundled for firebase-admin (which does not install
- * @firebase/app, @firebase/app-compat, or @firebase/database directly).
+ * Loads the built CJS standalone bundle in a fresh module wrapper, allowing
+ * only Node built-ins and @firebase/database-compat's own non-database
+ * dependencies so accidentally unbundled peer or transitive dependencies fail
+ * even under hoisted node_modules.
  */
 function loadStandaloneBundle(): Record<string, any> {
   const code = fs.readFileSync(BUNDLE_PATH, 'utf8');
   const nativeRequire = createRequire(BUNDLE_PATH);
 
   const scopedRequire = (id: string): unknown => {
-    if (
-      id === '@firebase/app' ||
-      id.startsWith('@firebase/app/') ||
-      id === '@firebase/app-compat' ||
-      id.startsWith('@firebase/app-compat/') ||
-      id === '@firebase/database' ||
-      id.startsWith('@firebase/database/')
-    ) {
+    if (!isAllowedExternal(id)) {
       throw new Error(
         `Standalone bundle must bundle "${id}" instead of requiring it externally`
       );
@@ -78,30 +86,46 @@ describe('Standalone bundle (Admin SDK)', () => {
 
   it('sends Admin Authorization and User-Agent headers on WebSocket upgrade', async () => {
     const originalEmulatorHost = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
-    delete process.env.FIREBASE_DATABASE_EMULATOR_HOST;
-
     const server = http.createServer();
-    let resolveUpgrade!: (headers: http.IncomingHttpHeaders) => void;
-    const upgradeHeadersPromise = new Promise<http.IncomingHttpHeaders>(
-      resolve => {
-        resolveUpgrade = resolve;
-      }
-    );
-
-    server.on('upgrade', (req, socket) => {
-      resolveUpgrade(req.headers);
-      socket.destroy();
-    });
-
-    await new Promise<void>(resolve => {
-      server.listen(0, '127.0.0.1', () => resolve());
-    });
-
     let instance: any;
     let ref: any;
     const listener = () => {};
 
     try {
+      delete process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+
+      let resolveUpgrade!: (headers: http.IncomingHttpHeaders) => void;
+      let rejectUpgrade!: (err: Error) => void;
+      const upgradeHeadersPromise = new Promise<http.IncomingHttpHeaders>(
+        (resolve, reject) => {
+          resolveUpgrade = resolve;
+          rejectUpgrade = reject;
+        }
+      );
+
+      server.on('upgrade', (req, socket) => {
+        resolveUpgrade(req.headers);
+        socket.destroy();
+      });
+
+      server.on('request', (req, res) => {
+        res.destroy();
+        rejectUpgrade(
+          new Error(
+            `Expected WebSocket upgrade, but received HTTP ${req.method} ${req.url}`
+          )
+        );
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        const onError = (err: Error) => reject(err);
+        server.once('error', onError);
+        server.listen(0, '127.0.0.1', () => {
+          server.off('error', onError);
+          resolve();
+        });
+      });
+
       const { port } = server.address() as AddressInfo;
       const url = `http://127.0.0.1:${port}?ns=standalone-test`;
       const standalone = loadStandaloneBundle();
@@ -109,7 +133,9 @@ describe('Standalone bundle (Admin SDK)', () => {
         name: 'standalone-test-app',
         options: { databaseURL: url },
         INTERNAL: {
-          getToken: async () => ({ accessToken: 'test-admin-token' }),
+          // Not called for http:// URLs when nodeAdmin is true; RTDB uses
+          // EmulatorTokenProvider('owner'), which sends "Bearer owner".
+          getToken: async () => null,
           addAuthTokenListener: () => {},
           removeAuthTokenListener: () => {},
           getUid: () => null
@@ -138,9 +164,11 @@ describe('Standalone bundle (Admin SDK)', () => {
         instance.goOffline();
         await instance.INTERNAL.delete();
       }
-      await new Promise<void>(resolve => {
-        server.close(() => resolve());
-      });
+      if (server.listening) {
+        await new Promise<void>(resolve => {
+          server.close(() => resolve());
+        });
+      }
       if (originalEmulatorHost === undefined) {
         delete process.env.FIREBASE_DATABASE_EMULATOR_HOST;
       } else {

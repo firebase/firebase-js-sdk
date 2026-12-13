@@ -53,7 +53,7 @@ import {
   pathGetFront,
   pathIsEmpty
 } from './util/Path';
-import { each, errorForServerCode } from './util/util';
+import { each } from './util/util';
 import { CacheNode } from './view/CacheNode';
 import { Event } from './view/Event';
 import { EventRegistration, QueryContext } from './view/EventRegistration';
@@ -1002,4 +1002,27 @@ function syncTreeSetupListener_(
     }
   }
   return events;
+}
+
+/**
+ * Converts a server error code to a JavaScript Error
+ */
+function errorForServerCode(code: string, query: QueryContext): Error {
+  let reason = 'Unknown Error';
+  if (code === 'too_big') {
+    reason =
+      'The data requested exceeds the maximum size ' +
+      'that can be accessed with a single request.';
+  } else if (code === 'permission_denied') {
+    reason = "Client doesn't have permission to access the desired data.";
+  } else if (code === 'unavailable') {
+    reason = 'The service is unavailable';
+  }
+
+  const error = new Error(
+    code + ' at ' + query._path.toString() + ': ' + reason
+  );
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (error as any).code = code.toUpperCase();
+  return error;
 }
