@@ -44,7 +44,7 @@ if [ "${INITIAL_DELAY_SECONDS}" -gt 0 ]; then
 fi
 
 echo "Polling npm for ${PKG_COUNT} package(s) (up to ${MAX_ATTEMPTS} attempts, every ${POLL_INTERVAL_SECONDS}s)..."
-for attempt in $(seq 1 "${MAX_ATTEMPTS}"); do
+for ((attempt=1; attempt<=MAX_ATTEMPTS; attempt++)); do
   remaining=()
   for entry in "${pending_pkgs[@]}"; do
     IFS=$'\t' read -r pkg_name pkg_version <<< "${entry}"

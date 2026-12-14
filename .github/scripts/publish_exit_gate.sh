@@ -29,7 +29,7 @@ readonly PLAN_FILE="${PACK_DIR}/publish-plan.json"
 write_output() {
   local packages_json="$1"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    echo "published_packages=${packages_json}" >> "${GITHUB_OUTPUT}"
+    printf 'published_packages=%s\n' "${packages_json}" >> "${GITHUB_OUTPUT}"
   fi
 }
 
