@@ -108,7 +108,9 @@ function findOutOfPackageSourcemapSources(
   const unexpectedSources = map.sources.filter(source => {
     const abs = path.resolve(bundleDir, source);
     const rel = path.relative(allowedSrcDir, abs);
-    return rel.startsWith('..') || path.isAbsolute(rel);
+    return (
+      rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)
+    );
   });
   return { totalSources: map.sources.length, unexpectedSources };
 }
@@ -206,6 +208,10 @@ describe('Standalone entry (Admin SDK)', () => {
 
   it('sends Admin Authorization and User-Agent headers on WebSocket upgrade', async () => {
     const originalEmulatorHost = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+    const utilCjs = createRequire(COMPAT_BUNDLE_PATH)('@firebase/util') as {
+      CONSTANTS: { NODE_ADMIN?: boolean };
+    };
+    const originalNodeAdmin = utilCjs.CONSTANTS.NODE_ADMIN;
     const server = http.createServer();
     let instance: any;
     let ref: any;
@@ -293,6 +299,11 @@ describe('Standalone entry (Admin SDK)', () => {
         delete process.env.FIREBASE_DATABASE_EMULATOR_HOST;
       } else {
         process.env.FIREBASE_DATABASE_EMULATOR_HOST = originalEmulatorHost;
+      }
+      if (originalNodeAdmin === undefined) {
+        delete utilCjs.CONSTANTS.NODE_ADMIN;
+      } else {
+        utilCjs.CONSTANTS.NODE_ADMIN = originalNodeAdmin;
       }
     }
   });

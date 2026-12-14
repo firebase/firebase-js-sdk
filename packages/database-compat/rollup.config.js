@@ -37,6 +37,15 @@ function onWarn(warning, defaultWarn) {
   defaultWarn(warning);
 }
 
+function onStandaloneWarn(warning, defaultWarn) {
+  if (warning.code === 'UNRESOLVED_IMPORT') {
+    throw new Error(
+      `Unexpected unresolved import in standalone build: ${warning.message}`
+    );
+  }
+  onWarn(warning, defaultWarn);
+}
+
 const buildPlugins = [
   typescriptPlugin({
     typescript,
@@ -138,10 +147,10 @@ const cjsBuilds = [
       moduleSideEffects: false
     },
     external: id =>
-      // Exclude peerDependencies from externals so the standalone entry
-      // never emits a runtime require for @firebase/app or @firebase/app-compat.
+      // Exclude peerDependencies from externals so any accidental import of
+      // @firebase/app or @firebase/app-compat fails the build via UNRESOLVED_IMPORT.
       depsOnly.some(dep => id === dep || id.startsWith(`${dep}/`)),
-    onwarn: onWarn
+    onwarn: onStandaloneWarn
   }
 ];
 
