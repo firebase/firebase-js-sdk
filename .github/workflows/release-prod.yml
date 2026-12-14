@@ -30,13 +30,16 @@ on:
         required: true
 
 jobs:
-  deploy:
+  upload:
     environment: release
-    name: Production Release
+    name: Stage & Upload to Exit Gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    outputs:
+      published-packages: ${{ steps.exit-gate.outputs.published_packages }}
+      base-version: ${{ steps.get-version.outputs.BASE_VERSION }}
 
     steps:
     - name: Set up Node (24)
@@ -69,6 +72,7 @@ jobs:
     - name: Set up Cloud SDK
       uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
     - name: Stage packages and upload OSS Exit Gate manifest
+      id: exit-gate
       shell: bash
       env:
         EXIT_GATE_PACK_DIR: ${{ runner.temp }}/npm-pack
@@ -85,6 +89,25 @@ jobs:
         echo "Base version: ${STEPS_GET_VERSION_OUTPUTS_BASE_VERSION}"
       env:
         STEPS_GET_VERSION_OUTPUTS_BASE_VERSION: ${{ steps.get-version.outputs.BASE_VERSION }}
+
+  wait-for-npm:
+    name: Verify npm Publication & Log Release
+    needs: upload
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - name: Checkout release branch
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+      with:
+        ref: ${{ github.event.inputs.release-branch }}
+        persist-credentials: false
+    - name: Wait for OSS Exit Gate npm publication
+      shell: bash
+      env:
+        EXPECTED_PACKAGES: ${{ needs.upload.outputs.published-packages }}
+      run: bash .github/scripts/wait_for_npm.sh
     - name: Authenticate to Google Cloud (Release Tracker)
       id: release-tracker-auth
       uses: google-github-actions/auth@fc2174804b84f912b1f6d334e9463f484f1c552d
@@ -96,7 +119,7 @@ jobs:
       # Sends release information to cloud functions endpoint of release tracker.
       run: |
         DATE=$(date +'%m/%d/%Y')
-        BASE_VERSION=${STEPS_GET_VERSION_OUTPUTS_BASE_VERSION}
+        BASE_VERSION=${NEEDS_UPLOAD_OUTPUTS_BASE_VERSION}
         RELEASE_TRACKER_URL=${{ secrets.RELEASE_TRACKER_URL }}
         ID_TOKEN=${{ steps.release-tracker-auth.outputs.id_token }}
         curl -X POST -H "Content-Type:application/json" \
@@ -104,12 +127,12 @@ jobs:
         -d "{\"version\":\"$BASE_VERSION\",\"date\":\"$DATE\"}" \
         $RELEASE_TRACKER_URL/logProduction
       env:
-        STEPS_GET_VERSION_OUTPUTS_BASE_VERSION: ${{ steps.get-version.outputs.BASE_VERSION }}
+        NEEDS_UPLOAD_OUTPUTS_BASE_VERSION: ${{ needs.upload.outputs.base-version }}
 
   publish-tags-and-release:
     environment: release
     name: Publish Tags & GitHub Release
-    needs: deploy
+    needs: wait-for-npm
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -183,4 +206,3 @@ jobs:
           --title "$NEWEST_TAG" \
           --notes "$RELEASE_NOTES" \
           --verify-tag
-

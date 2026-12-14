@@ -35,14 +35,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-    deploy:
+    upload:
         environment: release
-        name: Prerelease Deploy
+        name: Stage & Upload to Exit Gate
         runs-on: ubuntu-latest
         permissions:
           contents: read
           id-token: write
-    
+        outputs:
+          published-packages: ${{ steps.exit-gate.outputs.published_packages }}
+
         steps:
         - name: Checkout Repo
           uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
@@ -71,8 +73,27 @@ jobs:
         - name: Set up Cloud SDK
           uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         - name: Stage packages and upload OSS Exit Gate manifest
+          id: exit-gate
           shell: bash
           env:
             EXIT_GATE_PACK_DIR: ${{ runner.temp }}/npm-pack
           run: bash .github/scripts/publish_exit_gate.sh
-    
+
+    wait-for-npm:
+        name: Verify npm Publication
+        needs: upload
+        runs-on: ubuntu-latest
+        permissions:
+          contents: read
+
+        steps:
+        - name: Checkout Repo
+          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+          with:
+            ref: ${{ github.event.inputs.branch }}
+            persist-credentials: false
+        - name: Wait for OSS Exit Gate npm publication
+          shell: bash
+          env:
+            EXPECTED_PACKAGES: ${{ needs.upload.outputs.published-packages }}
+          run: bash .github/scripts/wait_for_npm.sh

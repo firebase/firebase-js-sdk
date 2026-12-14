@@ -47,20 +47,24 @@ env:
   NODE_OPTIONS: "--max_old_space_size=4096"
 
 jobs:
-  deploy:
+  upload:
     environment: release
-    name: Staging Release
+    name: Stage & Upload to Exit Gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    outputs:
+      published-packages: ${{ steps.exit-gate.outputs.published_packages }}
+      staging-version: ${{ steps.get-version.outputs.STAGING_VERSION }}
+      base-version: ${{ steps.get-version.outputs.BASE_VERSION }}
+      docs-needed: ${{ steps.docs-check.outputs.DOCS_NEEDED }}
     # Block this workflow if run on a non-release branch.
     if: github.event.inputs.release-branch == 'release' || endsWith(github.event.inputs.release-branch, '-releasebranch')
     steps:
 
     # Fetch short-lived token from the GitHub App for
     # - merging main into release (contents: write)
-    # - triggering E2E test workflow (contents: write)
     - name: Generate Temporary Token
       id: generate-token
       uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # ratchet:actions/create-github-app-token@v3
@@ -115,6 +119,7 @@ jobs:
     - name: Set up Cloud SDK
       uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
     - name: Stage packages and upload OSS Exit Gate manifest
+      id: exit-gate
       shell: bash
       env:
         EXIT_GATE_PACK_DIR: ${{ runner.temp }}/npm-pack
@@ -136,19 +141,6 @@ jobs:
       env:
         STEPS_GET_VERSION_OUTPUTS_STAGING_VERSION: ${{ steps.get-version.outputs.STAGING_VERSION }}
         STEPS_GET_VERSION_OUTPUTS_BASE_VERSION: ${{ steps.get-version.outputs.BASE_VERSION }}
-    - name: Launch E2E tests workflow
-      # Trigger e2e-test.yml
-      run: |
-        VERSION_OR_TAG=${STEPS_GET_VERSION_OUTPUTS_STAGING_VERSION}
-        curl -X POST \
-        -H "Content-Type:application/json" \
-        -H "Accept:application/vnd.github.v3+json" \
-        -H "Authorization:Bearer $TEMPORARY_GITHUB_TOKEN" \
-        -d "{\"event_type\":\"staging-tests\", \"client_payload\":{\"versionOrTag\":\"$VERSION_OR_TAG\"}}" \
-        https://api.github.com/repos/firebase/firebase-js-sdk/dispatches
-      env:
-        TEMPORARY_GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
-        STEPS_GET_VERSION_OUTPUTS_STAGING_VERSION: ${{ steps.get-version.outputs.STAGING_VERSION }}
     - name: Check for changes requiring a reference doc publish
       id: docs-check
       # If a diff is found (length of DIFF_CONTENTS > 0) it will write DOCS_NEEDED=true
@@ -161,8 +153,26 @@ jobs:
         else
         echo "DOCS_NEEDED=false" >> $GITHUB_OUTPUT
         fi
+
+  wait-for-npm:
+    name: Verify npm Publication & Log Staging
+    needs: upload
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - name: Checkout release branch
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+      with:
+        ref: ${{ github.event.inputs.release-branch }}
+        persist-credentials: false
+    - name: Wait for OSS Exit Gate npm publication
+      shell: bash
+      env:
+        EXPECTED_PACKAGES: ${{ needs.upload.outputs.published-packages }}
+      run: bash .github/scripts/wait_for_npm.sh
     - name: Authenticate to Google Cloud (Release Tracker)
-      if: ${{ always() }}
       id: release-tracker-auth
       uses: google-github-actions/auth@fc2174804b84f912b1f6d334e9463f484f1c552d
       with:
@@ -171,20 +181,29 @@ jobs:
         id_token_audience: ${{ secrets.RELEASE_TRACKER_URL }}/logStaging
     - name: Log to release tracker
       # Sends release information to cloud functions endpoint of release tracker.
-      if: ${{ always() }}
       run: |
         DATE=$(date +'%m/%d/%Y')
-        BASE_VERSION=${STEPS_GET_VERSION_OUTPUTS_BASE_VERSION}
-        STAGING_VERSION=${STEPS_GET_VERSION_OUTPUTS_STAGING_VERSION}
+        BASE_VERSION=${NEEDS_UPLOAD_OUTPUTS_BASE_VERSION}
+        STAGING_VERSION=${NEEDS_UPLOAD_OUTPUTS_STAGING_VERSION}
         OPERATOR=${GITHUB_ACTOR}
         RELEASE_TRACKER_URL=${{ secrets.RELEASE_TRACKER_URL }}
         ID_TOKEN=${{ steps.release-tracker-auth.outputs.id_token }}
-        DOCS_NEEDED=${STEPS_DOCS_CHECK_OUTPUTS_DOCS_NEEDED}
+        DOCS_NEEDED=${NEEDS_UPLOAD_OUTPUTS_DOCS_NEEDED}
         curl -X POST -H "Content-Type:application/json" \
         -H "Authorization: Bearer $ID_TOKEN" \
         -d "{\"version\":\"$BASE_VERSION\",\"tag\":\"$STAGING_VERSION\",\"date\":\"$DATE\",\"operator\":\"$OPERATOR\",\"docs_needed\":\"$DOCS_NEEDED\"}" \
         $RELEASE_TRACKER_URL/logStaging
       env:
-        STEPS_GET_VERSION_OUTPUTS_BASE_VERSION: ${{ steps.get-version.outputs.BASE_VERSION }}
-        STEPS_GET_VERSION_OUTPUTS_STAGING_VERSION: ${{ steps.get-version.outputs.STAGING_VERSION }}
-        STEPS_DOCS_CHECK_OUTPUTS_DOCS_NEEDED: ${{ steps.docs-check.outputs.DOCS_NEEDED }}
+        NEEDS_UPLOAD_OUTPUTS_BASE_VERSION: ${{ needs.upload.outputs.base-version }}
+        NEEDS_UPLOAD_OUTPUTS_STAGING_VERSION: ${{ needs.upload.outputs.staging-version }}
+        NEEDS_UPLOAD_OUTPUTS_DOCS_NEEDED: ${{ needs.upload.outputs.docs-needed }}
+
+  e2e-tests:
+    name: E2E Smoke Tests
+    needs: [upload, wait-for-npm]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e-test.yml
+    with:
+      versionOrTag: ${{ needs.upload.outputs.staging-version }}
+    secrets: inherit

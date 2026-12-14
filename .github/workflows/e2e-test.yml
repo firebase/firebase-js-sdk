@@ -14,10 +14,16 @@
 
 name: E2E Smoke Tests
 
-# Allows REST trigger. Currently triggered by release-cli script during a staging run.
+# Triggered via workflow_call from release-staging.yml, or via repository_dispatch for manual/canary runs.
 on:
   repository_dispatch:
     types: [staging-tests,canary-tests]
+  workflow_call:
+    inputs:
+      versionOrTag:
+        description: 'Version or npm dist-tag of firebase to test'
+        type: string
+        required: true
 
 env:
   # Bump Node memory limit
@@ -31,6 +37,8 @@ jobs:
     name: Run E2E Smoke Tests
     runs-on: ubuntu-latest
     if: github.server_url == 'https://github.com'
+    env:
+      VERSION_OR_TAG: ${{ inputs.versionOrTag || github.event.client_payload.versionOrTag }}
 
     defaults:
       run:
@@ -52,22 +60,11 @@ jobs:
           TEST_ACCOUNT: ${{ secrets.TEST_ACCOUNT }}
         run: |
           echo "export const config = $PROJECT_CONFIG; export const testAccount = $TEST_ACCOUNT" > firebase-config.js
-      - name: Poll npm until version to test is available for install
-        run: |
-          echo "Polling npm for firebase@${GITHUB_EVENT_CLIENT_PAYLOAD_VERSIONORTAG}"
-          node ./scripts/release/poll-npm-publish.js
-        # run in root
-        working-directory: '.'
-        env:
-          VERSION: ${{ github.event.client_payload.versionOrTag }}
-          GITHUB_EVENT_CLIENT_PAYLOAD_VERSIONORTAG: ${{ github.event.client_payload.versionOrTag }}
       - name: Yarn install
         run: |
-          echo "Installing firebase@${GITHUB_EVENT_CLIENT_PAYLOAD_VERSIONORTAG}"
-          yarn add firebase@${GITHUB_EVENT_CLIENT_PAYLOAD_VERSIONORTAG}
+          echo "Installing firebase@${VERSION_OR_TAG}"
+          yarn add firebase@${VERSION_OR_TAG}
           yarn
-        env:
-          GITHUB_EVENT_CLIENT_PAYLOAD_VERSIONORTAG: ${{ github.event.client_payload.versionOrTag }}
       - name: Do modular build
         run: yarn build:modular
       - name: Do compat build
@@ -97,7 +94,6 @@ jobs:
           WEBHOOK_URL: ${{ secrets.JSCORE_CHAT_WEBHOOK_URL }}
           RELEASE_TRACKER_URL: ${{ secrets.RELEASE_TRACKER_URL }}
           RELEASE_TRACKER_ID_TOKEN: ${{ steps.release-tracker-auth.outputs.id_token }}
-          VERSION_OR_TAG: ${{ github.event.client_payload.versionOrTag }}
         # run in root
         working-directory: '.'
       - name: Tests failed
@@ -107,6 +103,5 @@ jobs:
           WEBHOOK_URL: ${{ secrets.JSCORE_CHAT_WEBHOOK_URL }}
           RELEASE_TRACKER_URL: ${{ secrets.RELEASE_TRACKER_URL }}
           RELEASE_TRACKER_ID_TOKEN: ${{ steps.release-tracker-auth.outputs.id_token }}
-          VERSION_OR_TAG: ${{ github.event.client_payload.versionOrTag }}
         # run in root
         working-directory: '.'
