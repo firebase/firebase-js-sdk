@@ -21,6 +21,11 @@
       },
       "default": "./dist/index.esm.js"
     },
+    "./standalone": {
+      "types": "./dist/public.d.ts",
+      "node": "./dist/index.standalone.js",
+      "default": "./dist/index.standalone.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

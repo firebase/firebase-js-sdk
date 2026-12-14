@@ -129,26 +129,19 @@ const cjsBuilds = [
         file: standalonePkg.main.replace('../', ''),
         format: 'cjs',
         esModule: true,
-        sourcemap: true
+        sourcemap: true,
+        // PROTOTYPE: load @firebase/database's app-free Node entry at runtime
+        paths: { '@firebase/database': '@firebase/database/standalone' }
       }
     ],
-    plugins: [
-      ...buildPlugins,
-      resolveModule({
-        exportConditions: ['standalone'],
-        preferBuiltins: true
-      }),
-      commonjs()
-    ],
+    plugins: buildPlugins,
     treeshake: {
       moduleSideEffects: false
     },
     external: id =>
       // For the standalone bundle, exclude peerDependencies from externals,
       // so app and app-compat will be bundled.
-      depsOnly
-        .filter(dep => dep !== '@firebase/database')
-        .some(dep => id === dep || id.startsWith(`${dep}/`)),
+      depsOnly.some(dep => id === dep || id.startsWith(`${dep}/`)),
     onwarn: onWarn
   }
 ];
