@@ -30,49 +30,74 @@
  *
  * RTDB standalone install matrix. Temporary experiment, not meant to be merged.
  *
- * For one package manager and the running Node version, it installs real
- * firebase-admin (13.10.0, plus 14.6.0 on Node 22+) into fresh fixtures, two
- * ways:
+ * For one package manager setup and the running Node version, it installs real
+ * firebase-admin (13.10.0, plus 14.6.0 on Node 22+) into fresh fixtures, once
+ * per variant:
  *   - "published": exactly what customers get from npm today.
- *   - "prototype": this branch's unbundled @firebase/database-compat and
- *     @firebase/database tarballs (from `pack`) swapped in through
- *     overrides/resolutions.
- * Yarn 1 below Node 24.12 also gets "prototype-ignore-engines", which shows
- * whether the prototype itself works there once the engines floor comes down.
+ *   - "pr10799": PR #10799's build, as the next release would ship it.
+ *   - "f": option F, an unbundled admin entry that loads
+ *     @firebase/database/standalone at runtime.
+ *   - "c-ext": option C-ext, #10799's bundled admin entry with faye-websocket
+ *     kept external and declared as a dependency.
+ *   - "c-ext-fixes": C-ext plus the fixes every option needs: @firebase/app
+ *     as an optional peer of @firebase/database (firebase-js-sdk#10797), and
+ *     the type packages that @firebase/database-compat's .d.ts files import,
+ *     declared as dependencies. Admin-only cases run it too, to show the new
+ *     optional peer adds no install warnings for firebase-admin users.
+ * The variant tarballs (from `pack`) are swapped in through
+ * overrides/resolutions. Yarn 1 below Node 24.12 runs the candidate variants
+ * with --ignore-engines, which shows whether they work there once the engines
+ * floor comes down.
  *
- * On Node 24.12+ it also installs firebase and firebase-admin together:
- *   - matching release trains: firebase@latest + firebase-admin 14.6.0
- *   - mismatched trains: firebase 12.19.0 + firebase-admin 14.6.0
- *   - the parent-folder layout from firebase-admin-node#714: firebase 12.19.0
- *     in a folder, firebase-admin 14.6.0 alone in its functions/ subfolder
+ * On Node 24.12+ it also installs:
+ *   - firebase and firebase-admin together: matching release trains
+ *     (firebase@latest + firebase-admin 14.6.0), mismatched trains
+ *     (firebase 12.19.0 + firebase-admin 14.6.0), and the parent-folder layout
+ *     from firebase-admin-node#714 (firebase 12.19.0 in a folder,
+ *     firebase-admin 14.6.0 alone in its functions/ subfolder)
+ *   - firebase alone (firebase-js-sdk#10797)
+ *
+ * Package manager setups: npm, pnpm (default settings), pnpm with hoist=false,
+ * Yarn 1, Yarn 4 with nodeLinker: node-modules, and Yarn 4 with Plug'n'Play
+ * (Yarn 4's default linker).
  *
  * Every fixture pins the public registry in its own config files, then records
- * the effective registry, the install result, and the resolved versions. Then
- * a connection check connects firebase-admin (and, in the firebase +
- * firebase-admin cases, a firebase client app in the same process) to a local
- * TLS server that records the RTDB WebSocket upgrade headers. No emulator and
- * no real credentials. It lists which @firebase/* files each side loaded (from
- * require.cache), and a separate admin-only process checks that no
- * @firebase/app module gets loaded.
+ * the effective registry, the install result, and the resolved versions. Then:
+ *   - A connection check connects firebase-admin and/or a firebase client app
+ *     to a local TLS server that records the RTDB WebSocket upgrade headers.
+ *     No emulator and no real credentials. It lists which @firebase/* files
+ *     each side loaded (from require.cache), and a separate admin-only process
+ *     checks that no @firebase/app module gets loaded. Under Plug'n'Play the
+ *     check runs with the fixture's .pnp.cjs preloaded.
+ *   - A type check runs TypeScript on a small program that uses
+ *     firebase-admin/database and/or firebase/database and
+ *     firebase/compat/database, once with skipLibCheck: false and once with
+ *     skipLibCheck: true, and attributes each error to the package whose file
+ *     it's in.
  *
  * Results go to $GITHUB_STEP_SUMMARY (when set), plus summary.md and
  * results.json in the work directory.
  *
  * Commands:
- *   pack --out <dir> [--repo <dir>]
- *       Pack this branch's built @firebase/database and @firebase/database-compat
- *       (build them first) with a "-unbundled.<id>" version suffix.
- *   run --pm <npm|pnpm|yarn1|yarn4> --tarballs <dir> --work <dir>
- *       [--allow-local-installs] [--dry-run]
- *       Create the fixtures, install, check, and write the summary. --dry-run
- *       writes the fixtures and the summary without installing anything.
- *   check --dir <dir> --mode <admin|both> --cert-dir <dir> [--base <dir>]
+ *   pack --variant <pr10799|f|c-ext|c-ext-fixes> --out <dir> [--repo <dir>]
+ *       Pack the current build of @firebase/database and
+ *       @firebase/database-compat as that variant, with a version suffix that
+ *       can't collide with a published version. Build the matching variant
+ *       first (see the workflow).
+ *   run --pm <npm|pnpm|pnpm-strict|yarn1|yarn4|yarn4-pnp> --tarballs <dir>
+ *       --work <dir> [--allow-local-installs] [--dry-run]
+ *       Create the fixtures, install, check, and write the summary. The
+ *       tarballs folder holds one folder per variant, as written by `pack`.
+ *       --dry-run writes the fixtures and the summary without installing.
+ *   check --dir <dir> --mode <admin|both|client> --cert-dir <dir> [--base <dir>]
  *       Run only the connection check against an existing install.
+ *   sides --dir <dir> [--base <dir>]
+ *       Print the versions each side resolves to (used under Plug'n'Play).
  *   summarize --results <results.json>
  *       Print the Markdown summary for an earlier run.
  *
- * Package managers: `npm` and `pnpm` (12.23.0) come from PATH, Yarn 1 is the
- * `yarn` on PATH (1.22.22), and Yarn 4 runs as `corepack yarn@4.12.0`.
+ * `npm` and `pnpm` (12.23.0) come from PATH, Yarn 1 is the `yarn` on PATH
+ * (1.22.22), and Yarn 4 runs as `corepack yarn@4.12.0`.
  */
 
 'use strict';
@@ -97,6 +122,8 @@ const FIREBASE_OLDER = '12.19.0';
 const PNPM_VERSION = '12.23.0';
 const YARN1_VERSION = '1.22.22';
 const YARN4_VERSION = '4.12.0';
+const TYPESCRIPT_VERSION = '5.9.3';
+const TYPES_NODE_RANGE = '^24.0.0';
 const FAKE_ADMIN_TOKEN = 'install-matrix-fake-admin-token';
 const ADMIN_NS = 'admin-ns';
 const CLIENT_NS = 'client-ns';
@@ -104,6 +131,7 @@ const CHECK_DEADLINE_MS = 20000;
 const CHECK_KILL_MS = 90000;
 const PM_QUERY_KILL_MS = 5 * 60 * 1000;
 const INSTALL_KILL_MS = 15 * 60 * 1000;
+const TSC_KILL_MS = 5 * 60 * 1000;
 const TRACKED_PACKAGES = [
   '@firebase/app',
   '@firebase/app-compat',
@@ -116,9 +144,31 @@ const TRACKED_PACKAGES = [
 ];
 const BOOLEAN_FLAGS = new Set(['allow-local-installs', 'dry-run']);
 
+/** The builds `pack` can produce and `run` swaps in. */
+const CANDIDATES = {
+  pr10799: {
+    label: '#10799 as it will ship (bundled, faye-websocket inlined)',
+    suffix: 'pr10799'
+  },
+  f: {
+    label: 'option F (unbundled, loads @firebase/database/standalone)',
+    suffix: 'unbundled'
+  },
+  'c-ext': {
+    label: 'option C-ext (bundled, faye-websocket external and declared)',
+    suffix: 'cext'
+  },
+  'c-ext-fixes': {
+    label:
+      'C-ext + option-independent fixes (@firebase/app optional peer of @firebase/database; compat declares its type imports)',
+    suffix: 'cextfixes'
+  }
+};
+
 const PACKAGE_MANAGERS = {
   npm: {
     label: 'npm',
+    base: 'npm',
     command: ['npm'],
     registryArgs: ['config', 'get', 'registry'],
     installArgs: () => ['install', '--no-audit', '--no-fund'],
@@ -127,6 +177,7 @@ const PACKAGE_MANAGERS = {
   },
   pnpm: {
     label: 'pnpm',
+    base: 'pnpm',
     command: ['pnpm'],
     registryArgs: ['config', 'get', 'registry'],
     // With CI=true pnpm defaults to --frozen-lockfile, which fails without a
@@ -135,8 +186,19 @@ const PACKAGE_MANAGERS = {
     expectedVersion: PNPM_VERSION,
     offlineSafe: false
   },
+  'pnpm-strict': {
+    label: 'pnpm (hoist=false)',
+    base: 'pnpm',
+    strict: true,
+    command: ['pnpm'],
+    registryArgs: ['config', 'get', 'registry'],
+    installArgs: () => ['install', '--no-frozen-lockfile'],
+    expectedVersion: PNPM_VERSION,
+    offlineSafe: false
+  },
   yarn1: {
     label: 'Yarn 1',
+    base: 'yarn1',
     command: ['yarn'],
     registryArgs: ['config', 'get', 'registry'],
     installArgs: variant => [
@@ -151,13 +213,58 @@ const PACKAGE_MANAGERS = {
     offlineSafe: true
   },
   yarn4: {
-    label: 'Yarn 4',
+    label: 'Yarn 4 (node-modules)',
+    base: 'yarn4',
+    command: ['corepack', `yarn@${YARN4_VERSION}`],
+    registryArgs: ['config', 'get', 'npmRegistryServer'],
+    installArgs: () => ['install'],
+    expectedVersion: YARN4_VERSION,
+    offlineSafe: false
+  },
+  'yarn4-pnp': {
+    label: "Yarn 4 (Plug'n'Play)",
+    base: 'yarn4',
+    pnp: true,
     command: ['corepack', `yarn@${YARN4_VERSION}`],
     registryArgs: ['config', 'get', 'npmRegistryServer'],
     installArgs: () => ['install'],
     expectedVersion: YARN4_VERSION,
     offlineSafe: false
   }
+};
+
+/** Small programs the type check compiles (see runTypecheck). */
+const TYPECHECK_PROGRAMS = {
+  admin: {
+    file: 'install-matrix-admin.ts',
+    text: [
+      "import { initializeApp } from 'firebase-admin/app';",
+      "import { enableLogging, getDatabase, ServerValue } from 'firebase-admin/database';",
+      '',
+      "const app = initializeApp({ projectId: 'demo-install-matrix', databaseURL: 'https://demo-install-matrix.firebaseio.com' }, 'typecheck-admin');",
+      "export const write = getDatabase(app).ref('probe').set({ at: ServerValue.TIMESTAMP });",
+      'enableLogging(false);',
+      ''
+    ].join('\n')
+  },
+  firebase: {
+    file: 'install-matrix-firebase.ts',
+    text: [
+      "import { initializeApp } from 'firebase/app';",
+      "import { getDatabase, onValue, ref } from 'firebase/database';",
+      "import firebase from 'firebase/compat/app';",
+      "import 'firebase/compat/database';",
+      '',
+      "const options = { projectId: 'demo-install-matrix', databaseURL: 'https://demo-install-matrix.firebaseio.com' };",
+      "export const unsubscribe = onValue(ref(getDatabase(initializeApp(options, 'typecheck-modular')), 'probe'), () => {});",
+      "export const compatRef = firebase.initializeApp(options, 'typecheck-compat').database().ref('probe');",
+      ''
+    ].join('\n')
+  }
+};
+const TSCONFIGS = {
+  types: 'tsconfig.install-matrix.json',
+  typesSkipLib: 'tsconfig.install-matrix-skiplib.json'
 };
 
 // ---------------------------------------------------------------------------
@@ -251,8 +358,24 @@ function notApplicable() {
   return { status: 'n/a' };
 }
 
-/** Where Node would find `name` when it's required from `fromDir`. */
+/**
+ * Where Node would find `name` when it's required from `fromDir`. Under
+ * Plug'n'Play (this process started with a .pnp.cjs preloaded), asks the PnP
+ * API instead, which applies the same rules as the running resolver.
+ */
 function findPackageDir(name, fromDir) {
+  if (process.versions.pnp && typeof Module.findPnpApi === 'function') {
+    const issuer = fromDir.endsWith(path.sep) ? fromDir : fromDir + path.sep;
+    const api = Module.findPnpApi(issuer);
+    if (api) {
+      try {
+        const location = api.resolveToUnqualified(name, issuer);
+        return location ? location.replace(/[\\/]+$/, '') : null;
+      } catch (e) {
+        return null;
+      }
+    }
+  }
   let dir = fromDir;
   for (;;) {
     const candidate = path.join(dir, 'node_modules', name, 'package.json');
@@ -308,6 +431,37 @@ function packageOf(file) {
   return info;
 }
 
+/** The .pnp.cjs of the Plug'n'Play project that contains `dir`, if any. */
+function findPnpFile(dir, root) {
+  let current = dir;
+  for (;;) {
+    const candidate = path.join(current, '.pnp.cjs');
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+    if (current === root) {
+      return null;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return null;
+    }
+    current = parent;
+  }
+}
+
+function requiresOf(source) {
+  return new Set(
+    [...source.matchAll(/require\(['"]([^'"]+)['"]\)/g)].map(m => m[1])
+  );
+}
+
+function requiresDatabase(requires) {
+  return [...requires].some(
+    id => id === '@firebase/database' || id.startsWith('@firebase/database/')
+  );
+}
+
 /** Describes the admin entry file that firebase-admin loads. */
 function classifyAdminEntry(compatDir) {
   let source;
@@ -319,56 +473,101 @@ function classifyAdminEntry(compatDir) {
   } catch (e) {
     return `unreadable (${e.code})`;
   }
+  const requires = requiresOf(source);
   let kind;
-  if (/require\(['"]@firebase\/database\/standalone['"]\)/.test(source)) {
+  if (requires.has('@firebase/database/standalone')) {
     kind = 'unbundled, loads @firebase/database/standalone';
   } else if (/^\s*setWebSocketImpl\(/m.test(source)) {
-    kind = 'bundled, WebSocket wired';
+    kind = requires.has('faye-websocket')
+      ? 'bundled, WebSocket wired, faye-websocket external'
+      : 'bundled, WebSocket wired';
   } else {
     kind = 'bundled, no WebSocket wiring (#10796)';
   }
-  if (/require\(['"]@firebase\/app['"]\)/.test(source)) {
+  if (requires.has('@firebase/app')) {
     kind += ', requires @firebase/app';
   }
   return `${kind} (${Math.round(source.length / 1024)} KB)`;
 }
 
 // ---------------------------------------------------------------------------
-// pack: this branch's prototype tarballs
+// pack: the variant tarballs
 
 function cmdPack(opts) {
   const repo = path.resolve(opts.repo || path.join(__dirname, '..', '..'));
   const out = path.resolve(requireOpt(opts, 'out'));
+  const variant = requireOpt(opts, 'variant');
+  const candidate = CANDIDATES[variant];
+  if (!candidate) {
+    throw new Error(
+      `--variant must be one of ${Object.keys(CANDIDATES).join(', ')}`
+    );
+  }
   const dbSrc = path.join(repo, 'packages', 'database');
   const compatSrc = path.join(repo, 'packages', 'database-compat');
-
-  // Refuse to pack a build that isn't the unbundled prototype.
   const compatEntry = fs.readFileSync(
     path.join(compatSrc, 'dist', 'index.standalone.js'),
     'utf8'
   );
-  if (!/require\(['"]@firebase\/database\/standalone['"]\)/.test(compatEntry)) {
-    throw new Error(
-      'packages/database-compat/dist/index.standalone.js does not load @firebase/database/standalone. Build this branch first.'
-    );
-  }
   const dbEntry = fs.readFileSync(
     path.join(dbSrc, 'dist', 'index.standalone.js'),
     'utf8'
   );
-  if (/require\(['"]@firebase\/app['"]\)/.test(dbEntry)) {
-    throw new Error(
-      'packages/database/dist/index.standalone.js still requires @firebase/app.'
-    );
-  }
   const dbPkg = readJson(path.join(dbSrc, 'package.json'));
   const compatPkg = readJson(path.join(compatSrc, 'package.json'));
-  if (!dbPkg.exports || !dbPkg.exports['./standalone']) {
-    throw new Error('@firebase/database has no ./standalone export.');
-  }
   if (compatPkg.dependencies['@firebase/database'] !== dbPkg.version) {
     throw new Error(
       `@firebase/database-compat depends on @firebase/database ${compatPkg.dependencies['@firebase/database']}, but the build is ${dbPkg.version}.`
+    );
+  }
+
+  // Refuse to pack a build that isn't the requested variant.
+  const compatRequires = requiresOf(compatEntry);
+  const wired = /^\s*setWebSocketImpl\(/m.test(compatEntry);
+  const problems = [];
+  const expect = (ok, text) => {
+    if (!ok) {
+      problems.push(text);
+    }
+  };
+  if (variant === 'f') {
+    expect(
+      compatRequires.has('@firebase/database/standalone'),
+      'the admin entry does not load @firebase/database/standalone'
+    );
+    expect(
+      !requiresOf(dbEntry).has('@firebase/app'),
+      "@firebase/database's standalone build still requires @firebase/app"
+    );
+    expect(
+      dbPkg.exports && dbPkg.exports['./standalone'],
+      '@firebase/database has no ./standalone export'
+    );
+  } else if (variant === 'pr10799') {
+    expect(wired, 'the admin entry has no setWebSocketImpl call');
+    expect(
+      !compatRequires.has('faye-websocket') &&
+        !requiresDatabase(compatRequires),
+      'the admin entry requires faye-websocket or @firebase/database'
+    );
+  } else {
+    expect(wired, 'the admin entry has no setWebSocketImpl call');
+    expect(
+      compatRequires.has('faye-websocket'),
+      'the admin entry does not require faye-websocket'
+    );
+    expect(
+      !requiresDatabase(compatRequires),
+      'the admin entry requires @firebase/database instead of inlining it'
+    );
+    expect(
+      !compatRequires.has('@firebase/app'),
+      'the admin entry requires @firebase/app'
+    );
+  }
+  if (problems.length) {
+    throw new Error(
+      `packages/database-compat/dist is not a ${variant} build: ${problems.join('; ')}. Build that variant first.`
     );
   }
 
@@ -376,36 +575,77 @@ function cmdPack(opts) {
   // package manager's cache entry for one.
   const sha = process.env.GITHUB_SHA;
   const suffix = sha ? `g${sha.slice(0, 7)}` : `local.${Date.now()}`;
-  const dbVersion = `${dbPkg.version}-unbundled.${suffix}`;
-  const compatVersion = `${compatPkg.version}-unbundled.${suffix}`;
+  const dbVersion = `${dbPkg.version}-${candidate.suffix}.${suffix}`;
+  const compatVersion = `${compatPkg.version}-${candidate.suffix}.${suffix}`;
+  const dbManifest = { ...dbPkg, version: dbVersion };
+  const compatManifest = {
+    ...compatPkg,
+    version: compatVersion,
+    dependencies: { ...compatPkg.dependencies, '@firebase/database': dbVersion }
+  };
+  const changes = [];
+  if (variant === 'c-ext' || variant === 'c-ext-fixes') {
+    if (dbManifest.exports && dbManifest.exports['./standalone']) {
+      // C-ext doesn't use the subpath that option F adds.
+      dbManifest.exports = { ...dbManifest.exports };
+      delete dbManifest.exports['./standalone'];
+    }
+    const faye = dbPkg.dependencies['faye-websocket'];
+    compatManifest.dependencies['faye-websocket'] = faye;
+    changes.push(
+      `@firebase/database-compat declares faye-websocket ${faye}, which its admin entry now requires`
+    );
+  }
+  if (variant === 'c-ext-fixes') {
+    dbManifest.peerDependencies = {
+      ...(dbPkg.peerDependencies || {}),
+      '@firebase/app': '0.x'
+    };
+    dbManifest.peerDependenciesMeta = {
+      ...(dbPkg.peerDependenciesMeta || {}),
+      '@firebase/app': { optional: true }
+    };
+    changes.push(
+      '@firebase/database declares @firebase/app as an optional peer'
+    );
+    for (const name of [
+      'app-types',
+      'auth-interop-types',
+      'app-check-interop-types'
+    ]) {
+      const version = readJson(
+        path.join(repo, 'packages', name, 'package.json')
+      ).version;
+      compatManifest.dependencies[`@firebase/${name}`] = version;
+    }
+    changes.push(
+      '@firebase/database-compat declares @firebase/app-types, @firebase/auth-interop-types, and @firebase/app-check-interop-types'
+    );
+  }
 
   fs.mkdirSync(out, { recursive: true });
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'rtdb-pack-'));
   try {
     const dbFile = stageAndPack(
       dbSrc,
-      { ...dbPkg, version: dbVersion },
+      dbManifest,
       ['dist'],
       path.join(staging, 'database'),
       out
     );
     const compatFile = stageAndPack(
       compatSrc,
-      {
-        ...compatPkg,
-        version: compatVersion,
-        dependencies: {
-          ...compatPkg.dependencies,
-          '@firebase/database': dbVersion
-        }
-      },
+      compatManifest,
       ['dist', 'standalone'],
       path.join(staging, 'database-compat'),
       out
     );
     const manifest = {
+      variant,
+      label: candidate.label,
       commit: sha || null,
       suffix,
+      changes,
       packages: {
         '@firebase/database': { version: dbVersion, file: dbFile },
         '@firebase/database-compat': {
@@ -481,7 +721,10 @@ function planCases(nodeVersion) {
       }
     ],
     checkSubdir: '.',
-    checkModes: ['admin']
+    checkModes: ['admin'],
+    hasAdmin: true,
+    hasFirebase: false,
+    typecheck: ['admin']
   }));
   if (versionAtLeast(nodeVersion, '24.12.0')) {
     cases.push(
@@ -497,7 +740,10 @@ function planCases(nodeVersion) {
           }
         ],
         checkSubdir: '.',
-        checkModes: ['both', 'admin']
+        checkModes: ['both', 'admin'],
+        hasAdmin: true,
+        hasFirebase: true,
+        typecheck: ['admin', 'firebase']
       },
       {
         id: 'same-project-mismatched',
@@ -512,7 +758,10 @@ function planCases(nodeVersion) {
           }
         ],
         checkSubdir: '.',
-        checkModes: ['both', 'admin']
+        checkModes: ['both', 'admin'],
+        hasAdmin: true,
+        hasFirebase: true,
+        typecheck: ['admin', 'firebase']
       },
       {
         id: 'parent-folder',
@@ -530,29 +779,56 @@ function planCases(nodeVersion) {
           }
         ],
         checkSubdir: 'functions',
-        checkModes: ['both', 'admin']
+        checkModes: ['both', 'admin'],
+        hasAdmin: true,
+        hasFirebase: true,
+        typecheck: null
+      },
+      {
+        id: 'firebase-only',
+        label: `firebase@${FIREBASE_MATCHING} only, no firebase-admin (firebase-js-sdk#10797)`,
+        installs: [
+          {
+            subdir: '.',
+            deps: { firebase: FIREBASE_MATCHING },
+            prototypeOverrides: 'global'
+          }
+        ],
+        checkSubdir: '.',
+        checkModes: ['client'],
+        hasAdmin: false,
+        hasFirebase: true,
+        typecheck: ['firebase']
       }
     );
   }
   return cases;
 }
 
-function variantsFor(pm, nodeVersion) {
-  const variants = [{ id: 'published' }, { id: 'prototype', prototype: true }];
-  if (pm === 'yarn1' && !versionAtLeast(nodeVersion, '24.12.0')) {
-    // Yarn 1 enforces engines, so below Node 24.12 it can't install today's
-    // packages. This shows whether the prototype itself works there.
-    variants.push({
-      id: 'prototype-ignore-engines',
-      prototype: true,
-      ignoreEngines: true
-    });
+function variantsFor(pm, nodeVersion, kase) {
+  const variants = [{ id: 'published', candidate: null }];
+  // Yarn 1 enforces engines, so below Node 24.12 it can't install today's
+  // packages (the "published" row shows that). The candidates run with
+  // --ignore-engines there, which shows whether they work once the floor
+  // comes down.
+  const yarn1BelowFloor =
+    PACKAGE_MANAGERS[pm].base === 'yarn1' &&
+    !versionAtLeast(nodeVersion, '24.12.0');
+  for (const [id, candidate] of Object.entries(CANDIDATES)) {
+    if (candidate.firebaseCasesOnly && !(kase && kase.hasFirebase)) {
+      continue;
+    }
+    variants.push(
+      yarn1BelowFloor
+        ? { id: `${id}-ignore-engines`, candidate: id, ignoreEngines: true }
+        : { id, candidate: id }
+    );
   }
   return variants;
 }
 
 /**
- * Overrides (npm, pnpm) or resolutions (Yarn) that swap in the prototype.
+ * Overrides (npm, pnpm) or resolutions (Yarn) that swap in a variant.
  * 'global' replaces every copy in the tree. 'admin-scoped' replaces only
  * firebase-admin's copy, so firebase keeps its own pinned versions.
  */
@@ -562,10 +838,10 @@ function overrideEntries(pm, mode, proto) {
   if (mode === 'global') {
     return { '@firebase/database-compat': compat, '@firebase/database': db };
   }
-  // The prototype compat depends on exactly proto.db.version, which exists
+  // The variant's compat depends on exactly proto.db.version, which exists
   // only as the tarball, so a version-keyed entry matches nothing else.
   const dbKey = `@firebase/database@${proto.db.version}`;
-  switch (pm) {
+  switch (PACKAGE_MANAGERS[pm].base) {
     case 'npm':
       return {
         'firebase-admin': { '@firebase/database-compat': compat },
@@ -592,22 +868,26 @@ function overrideEntries(pm, mode, proto) {
   }
 }
 
-function writeFixture(dir, { pm, deps, overrides, proto }) {
+function writeFixture(dir, { pm, deps, devDeps, overrides, proto }) {
   fs.mkdirSync(dir, { recursive: true });
+  const manager = PACKAGE_MANAGERS[pm];
   const pkg = {
     name: 'rtdb-install-matrix-fixture',
     version: '1.0.0',
     private: true,
     dependencies: deps
   };
+  if (devDeps) {
+    pkg.devDependencies = devDeps;
+  }
   const entries = overrides ? overrideEntries(pm, overrides, proto) : null;
-  if (entries && pm === 'npm') {
+  if (entries && manager.base === 'npm') {
     pkg.overrides = entries;
   }
-  if (entries && (pm === 'yarn1' || pm === 'yarn4')) {
+  if (entries && (manager.base === 'yarn1' || manager.base === 'yarn4')) {
     pkg.resolutions = entries;
   }
-  if (pm === 'yarn4') {
+  if (manager.base === 'yarn4') {
     pkg.packageManager = `yarn@${YARN4_VERSION}`;
   }
   writeJson(path.join(dir, 'package.json'), pkg);
@@ -616,7 +896,7 @@ function writeFixture(dir, { pm, deps, overrides, proto }) {
   // config (such as a corporate registry proxy) nor the user's own config
   // decides where packages come from.
   const write = (name, text) => fs.writeFileSync(path.join(dir, name), text);
-  switch (pm) {
+  switch (manager.base) {
     case 'npm':
       write(
         '.npmrc',
@@ -629,6 +909,12 @@ function writeFixture(dir, { pm, deps, overrides, proto }) {
       // strictDepBuilds: false, pnpm 12 fails the install until someone
       // approves the build scripts of @firebase/util and protobufjs.
       const yaml = ['strictDepBuilds: false'];
+      if (manager.strict) {
+        // No hidden node_modules/.pnpm/node_modules folder, so each package
+        // can load only what it declares (plus the project's own direct
+        // dependencies).
+        yaml.push('hoist: false');
+      }
       if (entries) {
         yaml.push('overrides:');
         for (const [key, value] of Object.entries(entries)) {
@@ -647,7 +933,8 @@ function writeFixture(dir, { pm, deps, overrides, proto }) {
         '.yarnrc.yml',
         [
           `npmRegistryServer: ${JSON.stringify(PUBLIC_REGISTRY.replace(/\/$/, ''))}`,
-          'nodeLinker: node-modules',
+          // pnp is Yarn 4's default; written out so the fixture says it.
+          `nodeLinker: ${manager.pnp ? 'pnp' : 'node-modules'}`,
           'enableTelemetry: false',
           'enableImmutableInstalls: false',
           ''
@@ -659,6 +946,29 @@ function writeFixture(dir, { pm, deps, overrides, proto }) {
       break;
     default:
       throw new Error(`Unknown package manager ${pm}`);
+  }
+}
+
+/** tsconfig files and source files for the type check. */
+function writeTypecheck(dir, kinds) {
+  const files = kinds.map(kind => {
+    const program = TYPECHECK_PROGRAMS[kind];
+    fs.writeFileSync(path.join(dir, program.file), program.text);
+    return program.file;
+  });
+  for (const [key, file] of Object.entries(TSCONFIGS)) {
+    writeJson(path.join(dir, file), {
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        skipLibCheck: key === 'typesSkipLib',
+        module: 'nodenext',
+        moduleResolution: 'nodenext',
+        target: 'es2022',
+        types: ['node']
+      },
+      files
+    });
   }
 }
 
@@ -755,6 +1065,16 @@ function installFixture(pm, dir, variant) {
         )
       )
       .slice(0, 12),
+    // Peer dependency messages (the firebase-admin-node#614, #973, #1327,
+    // and #1656 class): npm ERESOLVE, pnpm "missing/unmet peer", Yarn 1
+    // "unmet peer dependency", Yarn 4 YN0002/YN0060/YN0086.
+    peerWarnings: lines(log)
+      .filter(line =>
+        /unmet peer|missing peer|incorrect peer|peer dep|issues with peer|YN0002|YN0060|YN0086|ERESOLVE/i.test(
+          line
+        )
+      )
+      .slice(0, 12),
     tail: lines(log).slice(-8)
   };
 }
@@ -806,21 +1126,32 @@ function guardInstalls(opts) {
   );
 }
 
-function readPrototype(tarballsDir) {
-  const manifest = readJson(path.join(tarballsDir, 'manifest.json'));
-  const entry = name => {
-    const pkg = manifest.packages[name];
-    const file = path.join(tarballsDir, pkg.file);
-    if (!fs.existsSync(file)) {
-      throw new Error(`Missing tarball ${file}`);
+function readCandidates(tarballsDir) {
+  const protos = {};
+  for (const [id, candidate] of Object.entries(CANDIDATES)) {
+    const dir = path.join(tarballsDir, id);
+    const manifest = readJson(path.join(dir, 'manifest.json'));
+    if (manifest.variant !== id) {
+      throw new Error(`${dir}/manifest.json is for ${manifest.variant}`);
     }
-    return { version: pkg.version, file };
-  };
-  return {
-    commit: manifest.commit,
-    compat: entry('@firebase/database-compat'),
-    db: entry('@firebase/database')
-  };
+    const entry = name => {
+      const pkg = manifest.packages[name];
+      const file = path.join(dir, pkg.file);
+      if (!fs.existsSync(file)) {
+        throw new Error(`Missing tarball ${file}`);
+      }
+      return { version: pkg.version, file };
+    };
+    protos[id] = {
+      id,
+      label: candidate.label,
+      commit: manifest.commit,
+      changes: manifest.changes || [],
+      compat: entry('@firebase/database-compat'),
+      db: entry('@firebase/database')
+    };
+  }
+  return protos;
 }
 
 function cmdRun(opts) {
@@ -835,7 +1166,7 @@ function cmdRun(opts) {
     guardInstalls(opts);
   }
   const work = path.resolve(requireOpt(opts, 'work'));
-  const proto = readPrototype(path.resolve(requireOpt(opts, 'tarballs')));
+  const protos = readCandidates(path.resolve(requireOpt(opts, 'tarballs')));
   fs.mkdirSync(work, { recursive: true });
 
   const nodeVersion = process.versions.node;
@@ -850,14 +1181,15 @@ function cmdRun(opts) {
     pmVersion: queryPm ? capturePm(pm, ['--version'], work) : null,
     expectedPmVersion: manager.expectedVersion || null,
     registry: PUBLIC_REGISTRY,
-    proto,
+    typescript: TYPESCRIPT_VERSION,
+    protos,
     dryRun,
     startedAt: new Date().toISOString()
   };
   const ctx = {
     pm,
     work,
-    proto,
+    protos,
     dryRun,
     queryPm,
     cert: dryRun ? null : makeCert(path.join(work, 'tls'))
@@ -866,7 +1198,7 @@ function cmdRun(opts) {
   const records = [];
   const resultsFile = path.join(work, 'results.json');
   for (const kase of planCases(nodeVersion)) {
-    for (const variant of variantsFor(pm, nodeVersion)) {
+    for (const variant of variantsFor(pm, nodeVersion, kase)) {
       console.log(`== ${kase.label} · ${variant.id}`);
       const record = runCase(kase, variant, ctx);
       records.push(record);
@@ -885,7 +1217,7 @@ function cmdRun(opts) {
   const unexpected = records.filter(isUnexpectedFailure);
   if (unexpected.length) {
     console.error(
-      `Unexpected failures (prototype or harness): ${unexpected.map(r => r.id).join(', ')}`
+      `Unexpected failures (candidate build or harness): ${unexpected.map(r => r.id).join(', ')}`
     );
     return 1;
   }
@@ -895,22 +1227,27 @@ function cmdRun(opts) {
 function runCase(kase, variant, ctx) {
   const id = `${kase.id}--${variant.id}`;
   const root = path.join(ctx.work, 'fixtures', id);
+  const proto = variant.candidate ? ctx.protos[variant.candidate] : null;
   const record = {
     id,
     case: kase.id,
     label: kase.label,
     variant: variant.id,
-    prototype: Boolean(variant.prototype),
+    candidate: variant.candidate || null,
     ignoreEngines: Boolean(variant.ignoreEngines),
     pm: ctx.pm,
     node: process.versions.node,
     fixture: path.relative(ctx.work, root),
-    hasClient: kase.checkModes.includes('both'),
+    hasAdmin: kase.hasAdmin,
+    hasClient: kase.checkModes.some(
+      mode => mode === 'both' || mode === 'client'
+    ),
     overrideMode: null,
     dryRun: ctx.dryRun,
     installs: [],
     resolved: null,
     checkRuns: [],
+    typechecks: {},
     checks: {},
     harnessError: null
   };
@@ -919,18 +1256,24 @@ function runCase(kase, variant, ctx) {
     for (const install of kase.installs) {
       const dir = path.join(root, install.subdir);
       const overrides =
-        variant.prototype && install.prototypeOverrides
-          ? install.prototypeOverrides
-          : null;
+        proto && install.prototypeOverrides ? install.prototypeOverrides : null;
       if (overrides) {
         record.overrideMode = overrides;
       }
+      const typecheckHere =
+        kase.typecheck && install.subdir === kase.checkSubdir;
       writeFixture(dir, {
         pm: ctx.pm,
         deps: install.deps,
+        devDeps: typecheckHere
+          ? { typescript: TYPESCRIPT_VERSION, '@types/node': TYPES_NODE_RANGE }
+          : null,
         overrides,
-        proto: ctx.proto
+        proto
       });
+      if (typecheckHere) {
+        writeTypecheck(dir, kase.typecheck);
+      }
       const entry = {
         subdir: install.subdir,
         deps: install.deps,
@@ -964,15 +1307,27 @@ function runCase(kase, variant, ctx) {
       record.installs.every(entry => entry.result && entry.result.ok);
     if (installed) {
       const checkDir = path.join(root, kase.checkSubdir);
-      record.resolved = resolveSides(checkDir, root);
+      const pnpFile = PACKAGE_MANAGERS[ctx.pm].pnp
+        ? findPnpFile(checkDir, root)
+        : null;
+      record.resolved = PACKAGE_MANAGERS[ctx.pm].pnp
+        ? runSidesChild(checkDir, root, pnpFile)
+        : resolveSides(checkDir, root);
       for (const mode of kase.checkModes) {
-        record.checkRuns.push(runCheckChild(checkDir, mode, ctx.cert, root));
+        record.checkRuns.push(
+          runCheckChild(checkDir, mode, ctx.cert, root, pnpFile)
+        );
+      }
+      if (kase.typecheck) {
+        for (const key of Object.keys(TSCONFIGS)) {
+          record.typechecks[key] = runTypecheck(ctx.pm, checkDir, key);
+        }
       }
     }
   } catch (err) {
     record.harnessError = err.stack || String(err);
   }
-  record.checks = evaluateCase(record, ctx.proto);
+  record.checks = evaluateCase(record, proto, kase);
   return record;
 }
 
@@ -994,7 +1349,8 @@ function resolveSides(checkDir, root) {
       '@firebase/component': fromCompat('@firebase/component'),
       '@firebase/logger': fromCompat('@firebase/logger'),
       'faye-websocket': packageVersion(
-        dbDir && findPackageDir('faye-websocket', dbDir)
+        (dbDir && findPackageDir('faye-websocket', dbDir)) ||
+          (compatDir && findPackageDir('faye-websocket', compatDir))
       ),
       adminEntry: compatDir ? classifyAdminEntry(compatDir) : null,
       paths: { compat: rel(compatDir), database: rel(dbDir) }
@@ -1004,10 +1360,12 @@ function resolveSides(checkDir, root) {
   if (firebaseDir) {
     const appDir = findPackageDir('@firebase/app', firebaseDir);
     const dbDir = findPackageDir('@firebase/database', firebaseDir);
+    const compatDir = findPackageDir('@firebase/database-compat', firebaseDir);
     sides.client = {
       firebase: packageVersion(firebaseDir),
       '@firebase/app': packageVersion(appDir),
       '@firebase/database': packageVersion(dbDir),
+      '@firebase/database-compat': packageVersion(compatDir),
       '@firebase/util': packageVersion(
         dbDir && findPackageDir('@firebase/util', dbDir)
       ),
@@ -1017,18 +1375,54 @@ function resolveSides(checkDir, root) {
       '@firebase/logger': packageVersion(
         appDir && findPackageDir('@firebase/logger', appDir)
       ),
+      // What @firebase/database itself can reach (firebase-js-sdk#10797).
+      'app reachable from @firebase/database': dbDir
+        ? packageVersion(findPackageDir('@firebase/app', dbDir)) || 'no'
+        : null,
       paths: { app: rel(appDir), database: rel(dbDir) }
     };
   }
   return sides;
 }
 
-function runCheckChild(checkDir, mode, cert, root) {
+/** resolveSides in a child process with the fixture's .pnp.cjs preloaded. */
+function runSidesChild(checkDir, root, pnpFile) {
+  const result = childProcess.spawnSync(
+    process.execPath,
+    [
+      ...(pnpFile ? ['-r', pnpFile] : []),
+      __filename,
+      'sides',
+      '--dir',
+      checkDir,
+      '--base',
+      root
+    ],
+    { encoding: 'utf8', timeout: CHECK_KILL_MS, maxBuffer: 16 * 1024 * 1024 }
+  );
+  const line = lines(result.stdout).find(l => l.startsWith('SIDES '));
+  if (!line) {
+    return {
+      error: `sides check failed (${result.status}): ${lines(result.stderr).slice(-2).join(' / ')}`
+    };
+  }
+  return JSON.parse(line.slice('SIDES '.length));
+}
+
+function cmdSides(opts) {
+  const dir = path.resolve(requireOpt(opts, 'dir'));
+  const base = path.resolve(opts.base || dir);
+  console.log(`SIDES ${JSON.stringify(resolveSides(dir, base))}`);
+  return 0;
+}
+
+function runCheckChild(checkDir, mode, cert, root, pnpFile) {
   // The check process ends itself after CHECK_DEADLINE_MS. The kill switch is
   // for a check process that hangs anyway, so later cases still run.
   const result = childProcess.spawnSync(
     process.execPath,
     [
+      ...(pnpFile ? ['-r', pnpFile] : []),
       __filename,
       'check',
       '--dir',
@@ -1068,6 +1462,97 @@ function runCheckChild(checkDir, mode, cert, root) {
   }
 }
 
+/**
+ * Runs TypeScript on the fixture's type-check program. Under Plug'n'Play it
+ * runs through Yarn, which applies its Plug'n'Play patch to TypeScript.
+ */
+function runTypecheck(pm, dir, key) {
+  const tsconfig = TSCONFIGS[key];
+  const args = ['-p', tsconfig, '--pretty', 'false'];
+  const options = {
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: TSC_KILL_MS,
+    maxBuffer: 32 * 1024 * 1024
+  };
+  const result = PACKAGE_MANAGERS[pm].pnp
+    ? spawnPm(pm, ['tsc', ...args], dir, options)
+    : childProcess.spawnSync(
+        process.execPath,
+        [path.join(dir, 'node_modules', 'typescript', 'bin', 'tsc'), ...args],
+        options
+      );
+  const output = `${result.stdout || ''}\n${result.stderr || ''}`;
+  fs.writeFileSync(path.join(dir, `${key}.log`), output);
+  const errors = [];
+  for (const line of lines(output)) {
+    const m = line.match(/^(.*?)\((\d+),(\d+)\): error (TS\d+): (.*)$/);
+    if (m) {
+      errors.push({
+        package: tsErrorPackage(m[1]),
+        code: m[4],
+        file: shortTsPath(m[1]),
+        line: Number(m[2]),
+        message: m[5].slice(0, 300)
+      });
+    }
+  }
+  return {
+    exit: result.status === null ? result.signal : result.status,
+    spawnError: result.error ? result.error.message : null,
+    errors,
+    tail: lines(output).slice(-4)
+  };
+}
+
+/** The package whose file a TypeScript error is in (last node_modules/<pkg>). */
+function tsErrorPackage(file) {
+  const norm = file.replace(/\\/g, '/');
+  const idx = norm.lastIndexOf('node_modules/');
+  if (idx === -1) {
+    return '(project)';
+  }
+  const parts = norm.slice(idx + 'node_modules/'.length).split('/');
+  return parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];
+}
+
+function shortTsPath(file) {
+  const norm = file.replace(/\\/g, '/');
+  const idx = norm.lastIndexOf('node_modules/');
+  return idx === -1 ? path.basename(norm) : norm.slice(idx);
+}
+
+const FIREBASE_TS_PACKAGE =
+  /^(@firebase\/.+|firebase|firebase-admin|\(project\))$/;
+
+function typecheckCheck(run) {
+  if (!run) {
+    return skip('did not run');
+  }
+  if (run.spawnError) {
+    return fail(`tsc did not run: ${run.spawnError}`);
+  }
+  if (!run.errors.length && run.exit !== 0) {
+    return fail(
+      `tsc exited ${run.exit} with no diagnostics: ${run.tail.join(' / ')}`
+    );
+  }
+  const ours = run.errors.filter(e => FIREBASE_TS_PACKAGE.test(e.package));
+  const others = run.errors.length - ours.length;
+  if (!ours.length) {
+    return pass(
+      others ? `0 in Firebase packages, ${others} elsewhere` : '0 errors'
+    );
+  }
+  const sample = ours
+    .slice(0, 3)
+    .map(e => `${e.package} ${e.code} ${e.message}`)
+    .join('; ');
+  return fail(
+    `${ours.length} in Firebase packages${others ? ` (+${others} elsewhere)` : ''}: ${sample}`
+  );
+}
+
 function childCheck(run, key) {
   if (!run) {
     return skip('check did not run');
@@ -1080,7 +1565,7 @@ function childCheck(run, key) {
   return (run.checks && run.checks[key]) || fail(`no ${key} result`);
 }
 
-function evaluateCase(record, proto) {
+function evaluateCase(record, proto, kase) {
   const checks = {};
   if (record.harnessError) {
     checks.harness = fail(firstLine(record.harnessError));
@@ -1113,64 +1598,96 @@ function evaluateCase(record, proto) {
         (sum, e) => sum + e.result.seconds,
         0
       );
-      checks.install = pass(`${seconds} s`);
+      const peerWarnings = record.installs.reduce(
+        (sum, e) => sum + (e.result.peerWarnings || []).length,
+        0
+      );
+      checks.install = pass(
+        `${seconds} s${peerWarnings ? `, ${peerWarnings} peer dependency messages` : ''}`
+      );
     }
   }
   const notInstalled = skip(record.dryRun ? 'dry run' : 'not installed');
 
-  if (!record.prototype) {
+  if (!record.candidate) {
     checks.override = notApplicable();
   } else if (!installed) {
     checks.override = notInstalled;
+  } else if (record.resolved && record.resolved.error) {
+    checks.override = fail(record.resolved.error);
   } else {
     const admin = (record.resolved && record.resolved.admin) || {};
     const client = (record.resolved && record.resolved.client) || {};
     const problems = [];
-    if (admin['@firebase/database-compat'] !== proto.compat.version) {
+    if (record.hasAdmin) {
+      if (admin['@firebase/database-compat'] !== proto.compat.version) {
+        problems.push(
+          `admin got @firebase/database-compat ${admin['@firebase/database-compat']}`
+        );
+      }
+      if (admin['@firebase/database'] !== proto.db.version) {
+        problems.push(
+          `admin got @firebase/database ${admin['@firebase/database']}`
+        );
+      }
+    } else if (client['@firebase/database'] !== proto.db.version) {
       problems.push(
-        `admin got @firebase/database-compat ${admin['@firebase/database-compat']}`
-      );
-    }
-    if (admin['@firebase/database'] !== proto.db.version) {
-      problems.push(
-        `admin got @firebase/database ${admin['@firebase/database']}`
+        `firebase got @firebase/database ${client['@firebase/database']}`
       );
     }
     if (
       record.overrideMode === 'admin-scoped' &&
       client['@firebase/database'] === proto.db.version
     ) {
-      problems.push('firebase got the prototype @firebase/database too');
+      problems.push('firebase got the variant @firebase/database too');
     }
     checks.override = problems.length ? fail(problems.join('; ')) : pass();
   }
 
   const both = record.checkRuns.find(run => run.mode === 'both');
   const adminOnly = record.checkRuns.find(run => run.mode === 'admin');
-  const primary = both || adminOnly;
-  checks.adminConnects = installed
-    ? childCheck(primary, 'adminConnects')
-    : notInstalled;
-  checks.adminHeaders = installed
-    ? childCheck(primary, 'adminHeaders')
-    : notInstalled;
+  const clientOnly = record.checkRuns.find(run => run.mode === 'client');
+  if (record.hasAdmin) {
+    const primary = both || adminOnly;
+    checks.adminConnects = installed
+      ? childCheck(primary, 'adminConnects')
+      : notInstalled;
+    checks.adminHeaders = installed
+      ? childCheck(primary, 'adminHeaders')
+      : notInstalled;
+  }
   if (record.hasClient) {
+    const clientRun = both || clientOnly;
     checks.clientConnects = installed
-      ? childCheck(both, 'clientConnects')
+      ? childCheck(clientRun, 'clientConnects')
       : notInstalled;
     checks.clientNotAdmin = installed
-      ? childCheck(both, 'clientNotAdmin')
+      ? childCheck(clientRun, 'clientNotAdmin')
       : notInstalled;
+  }
+  if (record.hasAdmin && both) {
     checks.adminSideNoApp = installed
       ? childCheck(both, 'adminSideNoApp')
       : notInstalled;
     checks.adminOnlyHeaders = installed
       ? childCheck(adminOnly, 'adminHeaders')
       : notInstalled;
+  } else if (record.hasAdmin && record.hasClient) {
+    checks.adminSideNoApp = notInstalled;
+    checks.adminOnlyHeaders = notInstalled;
   }
-  checks.noFirebaseApp = installed
-    ? childCheck(adminOnly, 'noFirebaseApp')
-    : notInstalled;
+  if (record.hasAdmin) {
+    checks.noFirebaseApp = installed
+      ? childCheck(adminOnly, 'noFirebaseApp')
+      : notInstalled;
+  }
+  if (kase && kase.typecheck) {
+    for (const key of Object.keys(TSCONFIGS)) {
+      checks[key] = installed
+        ? typecheckCheck(record.typechecks[key])
+        : notInstalled;
+    }
+  }
   return checks;
 }
 
@@ -1195,9 +1712,28 @@ function describeInstallFailure(entry) {
 }
 
 /**
- * The job fails only if the prototype failed where it could be tested, or if
- * the harness itself broke. Failures in "published" rows are data about
- * today's packages.
+ * Checks that fail the job when a candidate variant fails them: the harness,
+ * the registry, the install, the override, and firebase-admin's runtime
+ * behavior. Client-side and type-check results are data about each option
+ * (several are expected to fail until the option-independent fixes land), so
+ * they never fail the job.
+ */
+const JOB_FAILING_CHECKS = [
+  'harness',
+  'registry',
+  'install',
+  'override',
+  'adminConnects',
+  'adminHeaders',
+  'adminSideNoApp',
+  'adminOnlyHeaders',
+  'noFirebaseApp'
+];
+
+/**
+ * The job fails only if a candidate build failed one of the checks above
+ * where it could be tested, or if the harness itself broke. Failures in
+ * "published" rows are data about today's packages.
  */
 function isUnexpectedFailure(record) {
   if (record.harnessError) {
@@ -1209,7 +1745,7 @@ function isUnexpectedFailure(record) {
   if (record.checks.registry.status === 'fail') {
     return true;
   }
-  if (!record.prototype) {
+  if (!record.candidate) {
     return false;
   }
   if (record.checks.install.status !== 'pass') {
@@ -1218,7 +1754,9 @@ function isUnexpectedFailure(record) {
     );
     return !(record.pm === 'yarn1' && enginesBlocked && !record.ignoreEngines);
   }
-  return Object.values(record.checks).some(check => check.status === 'fail');
+  return JOB_FAILING_CHECKS.some(
+    key => record.checks[key] && record.checks[key].status === 'fail'
+  );
 }
 
 function summarizeRecordForLog(record) {
@@ -1233,16 +1771,17 @@ function summarizeRecordForLog(record) {
 function cmdCheck(opts) {
   const dir = path.resolve(requireOpt(opts, 'dir'));
   const mode = requireOpt(opts, 'mode');
-  if (mode !== 'admin' && mode !== 'both') {
-    throw new Error('--mode must be admin or both');
+  if (!['admin', 'both', 'client'].includes(mode)) {
+    throw new Error('--mode must be admin, both, or client');
   }
   const certDir = path.resolve(requireOpt(opts, 'cert-dir'));
   const certFile = path.join(certDir, 'cert.pem');
   if (process.env.NODE_EXTRA_CA_CERTS !== certFile) {
-    // Node reads NODE_EXTRA_CA_CERTS only at startup, so run again with it.
+    // Node reads NODE_EXTRA_CA_CERTS only at startup, so run again with it
+    // (keeping node options such as a preloaded .pnp.cjs).
     const again = childProcess.spawnSync(
       process.execPath,
-      process.argv.slice(1),
+      [...process.execArgv, ...process.argv.slice(1)],
       {
         stdio: 'inherit',
         env: { ...process.env, NODE_EXTRA_CA_CERTS: certFile }
@@ -1273,6 +1812,7 @@ function connectionCheck({ dir, mode, certDir, base }) {
   const result = {
     mode,
     node: process.version,
+    pnp: Boolean(process.versions.pnp),
     dir: rel(dir),
     adminVersion: null,
     firebaseVersion: null,
@@ -1314,7 +1854,11 @@ function connectionCheck({ dir, mode, certDir, base }) {
     path.join(dir, 'install-matrix-entry.js')
   );
   const roots = { admin: [], client: [] };
-  const expected = mode === 'both' ? [ADMIN_NS, CLIENT_NS] : [ADMIN_NS];
+  const expected = {
+    both: [ADMIN_NS, CLIENT_NS],
+    admin: [ADMIN_NS],
+    client: [CLIENT_NS]
+  }[mode];
   const server = https.createServer({
     key: fs.readFileSync(path.join(certDir, 'key.pem')),
     cert: fs.readFileSync(path.join(certDir, 'cert.pem'))
@@ -1378,12 +1922,15 @@ function connectionCheck({ dir, mode, certDir, base }) {
     const port = server.address().port;
     // One deadline for connections that may never come (for example "No
     // transports available" on Node < 22 with a bundle that lost its
-    // WebSocket setup). finish() clears it.
+    // WebSocket setup, or a client that can't load @firebase/app).
+    // finish() clears it.
     deadline = setTimeout(() => finish('deadline'), CHECK_DEADLINE_MS);
-    if (mode === 'both') {
+    if (mode !== 'admin') {
       startClient(requireFromFixture, port, result, roots, note);
     }
-    startAdmin(requireFromFixture, dir, port, result, roots, note);
+    if (mode !== 'client') {
+      startAdmin(requireFromFixture, dir, port, result, roots, note);
+    }
   });
 }
 
@@ -1478,9 +2025,14 @@ function trackedFiles(files, rel) {
 }
 
 function describeLoadedModules(result, roots, mode, rel) {
-  result.sides = { admin: trackedFiles(moduleClosure(roots.admin), rel) };
-  if (mode === 'both') {
+  result.sides = {};
+  if (mode !== 'client') {
+    result.sides.admin = trackedFiles(moduleClosure(roots.admin), rel);
+  }
+  if (mode !== 'admin') {
     result.sides.client = trackedFiles(moduleClosure(roots.client), rel);
+  }
+  if (mode === 'both') {
     const clientFiles = new Set(result.sides.client.map(entry => entry.file));
     result.shared = result.sides.admin.filter(entry =>
       clientFiles.has(entry.file)
@@ -1496,33 +2048,38 @@ function describeLoadedModules(result, roots, mode, rel) {
 
 function evaluateConnections(result, mode) {
   const checks = {};
-  const admin = result.connections[ADMIN_NS];
-  checks.adminConnects = admin
-    ? pass()
-    : fail('no WebSocket upgrade from firebase-admin');
-  if (!admin) {
-    checks.adminHeaders = fail('no connection');
-  } else {
-    const version = result.adminVersion
-      ? escapeRegExp(result.adminVersion)
-      : '[^/]+';
-    const userAgent = new RegExp(`^Firebase/5/${version}/[^/]+/AdminNode$`);
-    const problems = [];
-    if (admin.authorization !== `Bearer ${FAKE_ADMIN_TOKEN}`) {
-      problems.push(
-        `Authorization ${admin.authorization ? JSON.stringify(admin.authorization) : 'missing'}`
-      );
+  if (mode !== 'client') {
+    const admin = result.connections[ADMIN_NS];
+    checks.adminConnects = admin
+      ? pass()
+      : fail('no WebSocket upgrade from firebase-admin');
+    if (!admin) {
+      checks.adminHeaders = fail('no connection');
+    } else {
+      const version = result.adminVersion
+        ? escapeRegExp(result.adminVersion)
+        : '[^/]+';
+      const userAgent = new RegExp(`^Firebase/5/${version}/[^/]+/AdminNode$`);
+      const problems = [];
+      if (admin.authorization !== `Bearer ${FAKE_ADMIN_TOKEN}`) {
+        problems.push(
+          `Authorization ${admin.authorization ? JSON.stringify(admin.authorization) : 'missing'}`
+        );
+      }
+      if (!userAgent.test(admin.userAgent || '')) {
+        problems.push(`User-Agent ${JSON.stringify(admin.userAgent)}`);
+      }
+      checks.adminHeaders = problems.length
+        ? fail(problems.join('; '))
+        : pass();
     }
-    if (!userAgent.test(admin.userAgent || '')) {
-      problems.push(`User-Agent ${JSON.stringify(admin.userAgent)}`);
-    }
-    checks.adminHeaders = problems.length ? fail(problems.join('; ')) : pass();
   }
-  if (mode === 'both') {
+  if (mode !== 'admin') {
     const client = result.connections[CLIENT_NS];
+    const clientError = result.errors.find(e => /^client /.test(e));
     checks.clientConnects = client
       ? pass()
-      : fail('no WebSocket upgrade from the firebase client');
+      : fail(clientError || 'no WebSocket upgrade from the firebase client');
     if (!client) {
       checks.clientNotAdmin = fail('no connection');
     } else {
@@ -1542,6 +2099,8 @@ function evaluateConnections(result, mode) {
         ? fail(problems.join('; '))
         : pass();
     }
+  }
+  if (mode === 'both') {
     const appOnAdminSide = result.sides.admin.filter(entry =>
       /^@firebase\/app(-compat)?$/.test(entry.package)
     );
@@ -1550,7 +2109,7 @@ function evaluateConnections(result, mode) {
           `admin side loaded ${appOnAdminSide.map(entry => entry.file).join(', ')}`
         )
       : pass();
-  } else {
+  } else if (mode === 'admin') {
     const problems = [
       ...result.appFiles.map(file => `loaded ${file}`),
       ...result.appRequests.map(r => `required ${r}`)
@@ -1585,16 +2144,33 @@ function joinCells(...parts) {
 }
 
 function resolvedCell(record) {
-  const admin = record.resolved && record.resolved.admin;
-  if (!admin) {
+  const resolved = record.resolved || {};
+  if (resolved.error) {
+    return escapeCell(resolved.error);
+  }
+  const parts = [];
+  if (resolved.admin) {
+    const admin = resolved.admin;
+    parts.push(
+      escapeCell(
+        `admin: compat ${admin['@firebase/database-compat']} · database ${admin['@firebase/database']} · ${admin.adminEntry}`
+      )
+    );
+  }
+  if (resolved.client && !record.hasAdmin) {
+    const client = resolved.client;
+    parts.push(
+      escapeCell(
+        `firebase ${client.firebase}: database ${client['@firebase/database']} · @firebase/app reachable from it: ${client['app reachable from @firebase/database']}`
+      )
+    );
+  }
+  if (!parts.length) {
     return 'n/a';
   }
-  const text = escapeCell(
-    `compat ${admin['@firebase/database-compat']} · database ${admin['@firebase/database']} · ${admin.adminEntry}`
-  );
-  return record.prototype
-    ? joinCells(text, cell(record.checks.override, 'override'))
-    : text;
+  return record.candidate
+    ? joinCells(...parts, cell(record.checks.override, 'override'))
+    : joinCells(...parts);
 }
 
 function renderSummary(meta, records) {
@@ -1621,23 +2197,33 @@ function renderSummary(meta, records) {
     out.push(`**Note:** expected ${meta.pmLabel} ${meta.expectedPmVersion}.`);
     out.push('');
   }
+  out.push('Variants (tarballs swapped in through overrides or resolutions):');
+  out.push('');
+  out.push('- `published`: what customers get from npm today');
+  for (const proto of Object.values(meta.protos)) {
+    out.push(
+      `- \`${proto.id}\`: ${proto.label}. \`@firebase/database-compat@${proto.compat.version}\`, \`@firebase/database@${proto.db.version}\`` +
+        (proto.changes.length
+          ? `. Package changes: ${proto.changes.join('; ')}`
+          : '')
+    );
+  }
+  out.push('');
   out.push(
-    `Prototype tarballs: \`@firebase/database-compat@${meta.proto.compat.version}\` and \`@firebase/database@${meta.proto.db.version}\`` +
-      (meta.proto.commit ? ` (commit ${meta.proto.commit.slice(0, 12)}).` : '.')
+    `Every fixture pins \`${meta.registry}\` in its own config files. Type checks use TypeScript ${meta.typescript}.`
   );
-  out.push(`Every fixture pins \`${meta.registry}\` in its own config files.`);
   out.push('');
   out.push(
     '**How to read this:** "published" rows show what customers get today, so their failures are data and never fail the job. ' +
-      'The job fails only if the prototype failed where it could be tested (an unexpected install failure, or a failed check after a ' +
-      'successful install), or if the harness broke. Yarn 1 below Node 24.12 is expected to fail on engines in the "published" and ' +
-      '"prototype" rows.'
+      'The job fails only if a candidate variant failed an install, override, or firebase-admin runtime check where it could be tested, ' +
+      'or if the harness broke. Firebase client and type-check results are data for every variant. Yarn 1 below Node 24.12 is expected ' +
+      'to fail on engines in the "published" row; the candidates run there with --ignore-engines.'
   );
   out.push('');
   out.push(
-    '| Case | Variant | Registry | Install | Admin side resolved | Admin connection | Client connection (same process) | Admin-only process: no `@firebase/app` |'
+    '| Case | Variant | Registry | Install | Resolved | Admin connection | Firebase client connection | Admin-only process: no `@firebase/app` | Types (skipLibCheck false / true) |'
   );
-  out.push('|---|---|---|---|---|---|---|---|');
+  out.push('|---|---|---|---|---|---|---|---|---|');
   for (const record of records) {
     const c = record.checks;
     out.push(
@@ -1648,24 +2234,33 @@ function renderSummary(meta, records) {
         cell(c.registry),
         cell(c.install),
         resolvedCell(record),
-        joinCells(
-          cell(c.adminConnects, 'connects'),
-          cell(c.adminHeaders, 'headers'),
-          c.harness && cell(c.harness, 'harness')
-        ),
+        record.hasAdmin
+          ? joinCells(
+              cell(c.adminConnects, 'connects'),
+              cell(c.adminHeaders, 'headers'),
+              c.harness && cell(c.harness, 'harness')
+            )
+          : joinCells('n/a', c.harness && cell(c.harness, 'harness')),
         record.hasClient
           ? joinCells(
               cell(c.clientConnects, 'connects'),
               cell(c.clientNotAdmin, 'not admin'),
-              cell(c.adminSideNoApp, 'admin side has no @firebase/app')
+              c.adminSideNoApp &&
+                cell(c.adminSideNoApp, 'admin side has no @firebase/app')
             )
           : 'n/a',
-        record.hasClient
+        record.hasAdmin
           ? joinCells(
               cell(c.noFirebaseApp),
-              cell(c.adminOnlyHeaders, 'headers')
+              c.adminOnlyHeaders && cell(c.adminOnlyHeaders, 'headers')
             )
-          : cell(c.noFirebaseApp),
+          : 'n/a',
+        c.types || c.typesSkipLib
+          ? joinCells(
+              cell(c.types, 'skipLibCheck false'),
+              cell(c.typesSkipLib, 'skipLibCheck true')
+            )
+          : 'n/a',
         ''
       ]
         .join(' | ')
@@ -1690,7 +2285,7 @@ function renderDetails(record) {
   );
   out.push('');
   out.push(
-    `- Fixture: ${code(record.fixture)}${record.overrideMode ? `, prototype overrides: ${record.overrideMode}` : ''}`
+    `- Fixture: ${code(record.fixture)}${record.overrideMode ? `, overrides: ${record.overrideMode}` : ''}`
   );
   for (const entry of record.installs) {
     const registry = entry.registry
@@ -1715,8 +2310,16 @@ function renderDetails(record) {
         `  - Engine messages: ${entry.result.engineWarnings.slice(0, 6).map(code).join(' ')}`
       );
     }
+    if (entry.result && (entry.result.peerWarnings || []).length) {
+      out.push(
+        `  - Peer dependency messages: ${entry.result.peerWarnings.slice(0, 6).map(code).join(' ')}`
+      );
+    }
   }
   if (record.resolved) {
+    if (record.resolved.error) {
+      out.push(`- Resolved on disk: ${code(record.resolved.error)}`);
+    }
     for (const side of ['admin', 'client']) {
       const resolved = record.resolved[side];
       if (resolved) {
@@ -1735,8 +2338,13 @@ function renderDetails(record) {
       );
       continue;
     }
+    const label = {
+      both: 'client + admin in one process',
+      admin: 'admin-only process',
+      client: 'firebase client only'
+    }[run.mode];
     out.push(
-      `- Check (${run.mode === 'both' ? 'client + admin in one process' : 'admin-only process'}), ${run.node}, ended because ${run.finishedBecause}:`
+      `- Check (${label}), ${run.node}${run.pnp ? ", Plug'n'Play" : ''}, ended because ${run.finishedBecause}:`
     );
     for (const [ns, conn] of Object.entries(run.connections)) {
       out.push(
@@ -1757,6 +2365,24 @@ function renderDetails(record) {
     }
     if (run.warnings.length) {
       out.push(`  - Warnings: ${run.warnings.slice(0, 4).map(code).join(' ')}`);
+    }
+  }
+  for (const [key, run] of Object.entries(record.typechecks || {})) {
+    const counts = {};
+    for (const e of run.errors) {
+      counts[e.package] = (counts[e.package] || 0) + 1;
+    }
+    out.push(
+      `- Type check (${key === 'types' ? 'skipLibCheck false' : 'skipLibCheck true'}): exit ${run.exit}, ${run.errors.length} errors${
+        run.errors.length
+          ? ` (${Object.entries(counts)
+              .map(([p, n]) => `${p}: ${n}`)
+              .join(', ')})`
+          : ''
+      }`
+    );
+    for (const e of run.errors.slice(0, 8)) {
+      out.push(`  - ${code(`${e.file}:${e.line} ${e.code} ${e.message}`)}`);
     }
   }
   if (record.harnessError) {
@@ -1798,11 +2424,12 @@ async function main() {
     pack: cmdPack,
     run: cmdRun,
     check: cmdCheck,
+    sides: cmdSides,
     summarize: cmdSummarize
   };
   if (!commands[command]) {
     console.error(
-      'Usage: db-standalone-install-matrix.js <pack|run|check|summarize> [options] (see the comment at the top)'
+      'Usage: db-standalone-install-matrix.js <pack|run|check|sides|summarize> [options] (see the comment at the top)'
     );
     return 2;
   }
@@ -1821,11 +2448,16 @@ if (require.main === module) {
   );
 } else {
   module.exports = {
+    CANDIDATES,
+    JOB_FAILING_CHECKS,
+    PACKAGE_MANAGERS,
     PUBLIC_REGISTRY,
+    TSCONFIGS,
     adminVersionsFor,
     classifyAdminEntry,
     evaluateCase,
     findPackageDir,
+    findPnpFile,
     isUnexpectedFailure,
     makeCert,
     overrideEntries,
@@ -1833,7 +2465,11 @@ if (require.main === module) {
     renderSummary,
     resolveSides,
     runCheckChild,
+    runTypecheck,
+    tsErrorPackage,
+    typecheckCheck,
     variantsFor,
-    writeFixture
+    writeFixture,
+    writeTypecheck
   };
 }

@@ -13,11 +13,14 @@
 # limitations under the License.
 
 # Temporary experiment, not meant to be merged. Installs real firebase-admin
-# (and firebase) from the public npm registry with npm, pnpm, Yarn 1, and
-# Yarn 4 on Node 18, 22, and 24.12, both as published and with this branch's
-# unbundled RTDB prototype swapped in. Each fixture then connects to a local
-# TLS server that checks the RTDB WebSocket upgrade headers. No emulator, no
-# credentials, no secrets. Details are in
+# (and firebase) from the public npm registry with npm, pnpm (default and
+# hoist=false), Yarn 1, and Yarn 4 (node-modules and Plug'n'Play) on Node 18,
+# 22, and 24.12. Each case runs as published and with four builds swapped in:
+# #10799 as it will ship, option F (unbundled), option C-ext (faye-websocket
+# external), and C-ext plus the option-independent package.json fixes. Each
+# fixture connects to a local TLS server that checks the RTDB WebSocket
+# upgrade headers, and runs a TypeScript check with skipLibCheck false and
+# true. No emulator, no credentials, no secrets. Details are in
 # .github/scripts/db-standalone-install-matrix.js.
 
 name: RTDB Standalone Install Matrix
@@ -32,14 +35,19 @@ permissions:
 
 jobs:
   pack:
-    name: Build and pack the prototype
+    name: Build and pack the variants
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      # PR #10799's head. Its build is the "pr10799" variant.
+      PR10799_SHA: 4f487fc9c4b8df8de0928891f6665b13b6f394d9
     steps:
       - name: Checkout Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
         with:
           persist-credentials: false
+          # Enough history to reach PR10799_SHA, a few commits back.
+          fetch-depth: 10
       - name: Set up Node (24)
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
         with:
@@ -53,12 +61,24 @@ jobs:
           --scope @firebase/app --scope @firebase/app-compat
           --scope @firebase/database --scope @firebase/database-compat
           --include-dependencies
-      - name: Pack the prototype tarballs
-        run: node .github/scripts/db-standalone-install-matrix.js pack --out "$RUNNER_TEMP/tarballs"
-      - name: Upload the prototype tarballs
+      - name: Pack option F (this branch's default build)
+        run: node .github/scripts/db-standalone-install-matrix.js pack --variant f --out "$RUNNER_TEMP/tarballs/f"
+      - name: Build and pack option C-ext and C-ext plus fixes
+        run: |
+          (cd packages/database-compat && RTDB_STANDALONE_VARIANT=external-deps yarn build)
+          node .github/scripts/db-standalone-install-matrix.js pack --variant c-ext --out "$RUNNER_TEMP/tarballs/c-ext"
+          node .github/scripts/db-standalone-install-matrix.js pack --variant c-ext-fixes --out "$RUNNER_TEMP/tarballs/c-ext-fixes"
+      - name: Build and pack PR 10799 as it will ship
+        run: |
+          git cat-file -e "${PR10799_SHA}^{commit}"
+          git merge-base --is-ancestor "$PR10799_SHA" HEAD
+          git checkout "$PR10799_SHA" -- packages/database packages/database-compat
+          yarn lerna run build --scope @firebase/database --scope @firebase/database-compat --skip-nx-cache
+          node .github/scripts/db-standalone-install-matrix.js pack --variant pr10799 --out "$RUNNER_TEMP/tarballs/pr10799"
+      - name: Upload the variant tarballs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # ratchet:actions/upload-artifact@v7
         with:
-          name: rtdb-standalone-prototype-tarballs
+          name: rtdb-standalone-variant-tarballs
           path: ${{ runner.temp }}/tarballs
           if-no-files-found: error
           retention-days: 7
@@ -67,12 +87,12 @@ jobs:
     name: Node ${{ matrix.node }} / ${{ matrix.pm }}
     needs: pack
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         node: ['18.20.8', '22.24.0', '24.12.0']
-        pm: [npm, pnpm, yarn1, yarn4]
+        pm: [npm, pnpm, pnpm-strict, yarn1, yarn4, yarn4-pnp]
     steps:
       - name: Checkout Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
@@ -86,17 +106,17 @@ jobs:
       # Node 18's bundled Corepack predates pnpm 11's layout, so install pnpm
       # with npm on every Node version.
       - name: Install pnpm 12.23.0
-        if: matrix.pm == 'pnpm'
+        if: matrix.pm == 'pnpm' || matrix.pm == 'pnpm-strict'
         run: npm install --global pnpm@12.23.0
       - name: Make sure Yarn 1 is available
         if: matrix.pm == 'yarn1'
         run: command -v yarn >/dev/null 2>&1 || npm install --global yarn@1.22.22
-      - name: Download the prototype tarballs
+      - name: Download the variant tarballs
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
         with:
-          name: rtdb-standalone-prototype-tarballs
+          name: rtdb-standalone-variant-tarballs
           path: ${{ runner.temp }}/tarballs
-      - name: Install firebase-admin and check RTDB connections
+      - name: Install firebase-admin and firebase, check connections and types
         env:
           PM: ${{ matrix.pm }}
         run: >-
@@ -113,6 +133,7 @@ jobs:
             ${{ runner.temp }}/install-matrix
             !${{ runner.temp }}/install-matrix/**/node_modules/**
             !${{ runner.temp }}/install-matrix/**/.yarn/**
+            !${{ runner.temp }}/install-matrix/**/.pnp.*
             !${{ runner.temp }}/install-matrix/tls/**
           include-hidden-files: true
           if-no-files-found: warn

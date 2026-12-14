@@ -96,6 +96,46 @@ const esmBuilds = [
   }
 ];
 
+// PROTOTYPE (install-matrix experiment): which admin entry to build.
+// - "unbundled" (default, option F): require @firebase/database's app-free
+//   Node entry (@firebase/database/standalone) at runtime.
+// - "external-deps" (option C-ext): inline @firebase/database as #10799 does,
+//   but keep faye-websocket (and everything it loads) external, so admin runs
+//   the copy that's installed and that lockfiles and scanners see. The pack
+//   step adds faye-websocket to this package's dependencies for that variant.
+const standaloneVariant = process.env.RTDB_STANDALONE_VARIANT || 'unbundled';
+if (!['unbundled', 'external-deps'].includes(standaloneVariant)) {
+  throw new Error(`Unknown RTDB_STANDALONE_VARIANT ${standaloneVariant}`);
+}
+
+const standaloneUnbundled = {
+  output: { paths: { '@firebase/database': '@firebase/database/standalone' } },
+  plugins: buildPlugins,
+  external: id => depsOnly.some(dep => id === dep || id.startsWith(`${dep}/`))
+};
+
+const standaloneExternalDeps = {
+  output: {},
+  plugins: [
+    ...buildPlugins,
+    resolveModule({
+      exportConditions: ['standalone'],
+      preferBuiltins: true
+    }),
+    commonjs()
+  ],
+  external: id =>
+    [
+      ...depsOnly.filter(dep => dep !== '@firebase/database'),
+      'faye-websocket'
+    ].some(dep => id === dep || id.startsWith(`${dep}/`))
+};
+
+const standaloneConfig =
+  standaloneVariant === 'external-deps'
+    ? standaloneExternalDeps
+    : standaloneUnbundled;
+
 const cjsBuilds = [
   /**
    * Node.js Build
@@ -119,8 +159,7 @@ const cjsBuilds = [
     onwarn: onWarn
   },
   /**
-   * Standalone Build (used by Admin SDK).
-   * @firebase/database and only @firebase/database is bundled in this build.
+   * Standalone Build (used by Admin SDK). See standaloneVariant above.
    */
   {
     input: 'src/index.standalone.ts',
@@ -130,18 +169,14 @@ const cjsBuilds = [
         format: 'cjs',
         esModule: true,
         sourcemap: true,
-        // PROTOTYPE: load @firebase/database's app-free Node entry at runtime
-        paths: { '@firebase/database': '@firebase/database/standalone' }
+        ...standaloneConfig.output
       }
     ],
-    plugins: buildPlugins,
+    plugins: standaloneConfig.plugins,
     treeshake: {
       moduleSideEffects: false
     },
-    external: id =>
-      // For the standalone bundle, exclude peerDependencies from externals,
-      // so app and app-compat will be bundled.
-      depsOnly.some(dep => id === dep || id.startsWith(`${dep}/`)),
+    external: standaloneConfig.external,
     onwarn: onWarn
   }
 ];
