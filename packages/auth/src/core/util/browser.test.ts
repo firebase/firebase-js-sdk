@@ -140,5 +140,11 @@ describe('core/util/browser', () => {
       });
       expect(_isIframe(restrictedWin as Window)).toBe(true);
     });
+
+    it('uses global window by default and returns false when window is undefined', () => {
+      const expected =
+        typeof window === 'undefined' ? false : window !== window.top;
+      expect(_isIframe()).toBe(expected);
+    });
   });
 });

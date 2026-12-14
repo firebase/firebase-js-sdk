@@ -380,6 +380,10 @@ class PopupOperation extends AbstractPopupRedirectOperation {
   }
 
   private pollUserCancellation(): void {
+    if (!this.authWindow?.window) {
+      return;
+    }
+
     const poll = (): void => {
       if (this.pollStopped || this.graceTimerArmed) {
         return;

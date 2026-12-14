@@ -1050,18 +1050,24 @@ describe('platform_browser/strategies/popup', () => {
       const addDocSpy = vi.spyOn(document, 'addEventListener');
       const removeDocSpy = vi.spyOn(document, 'removeEventListener');
 
-      const focusAdds = (): number =>
-        addWinSpy.mock.calls.filter(([type]) => type === 'focus').length;
-      const focusRemoves = (): number =>
-        removeWinSpy.mock.calls.filter(([type]) => type === 'focus').length;
-      const visAdds = (): number =>
-        addDocSpy.mock.calls.filter(([type]) => type === 'visibilitychange')
-          .length;
-      const visRemoves = (): number =>
-        removeDocSpy.mock.calls.filter(([type]) => type === 'visibilitychange')
-          .length;
+      const focusAdds = (): EventListenerOrEventListenerObject[] =>
+        addWinSpy.mock.calls
+          .filter(([type]) => type === 'focus')
+          .map(([, listener]) => listener);
+      const focusRemoves = (): EventListenerOrEventListenerObject[] =>
+        removeWinSpy.mock.calls
+          .filter(([type]) => type === 'focus')
+          .map(([, listener]) => listener);
+      const visAdds = (): EventListenerOrEventListenerObject[] =>
+        addDocSpy.mock.calls
+          .filter(([type]) => type === 'visibilitychange')
+          .map(([, listener]) => listener);
+      const visRemoves = (): EventListenerOrEventListenerObject[] =>
+        removeDocSpy.mock.calls
+          .filter(([type]) => type === 'visibilitychange')
+          .map(([, listener]) => listener);
 
-      // 1) Matching AuthEvent removes listeners immediately.
+      // 1) Matching AuthEvent removes the exact registered listeners immediately.
       const cred = new UserCredentialImpl({
         user: testUser(auth, 'uid'),
         providerId: ProviderId.GOOGLE,
@@ -1070,37 +1076,39 @@ describe('platform_browser/strategies/popup', () => {
       idpStubs._signIn.mockReturnValue(Promise.resolve(cred));
       const p1 = signInWithPopup(auth, provider, resolver);
       await flushMicrotasks();
-      expect(focusAdds()).toBe(1);
-      expect(visAdds()).toBe(1);
+      expect(focusAdds()).toHaveLength(1);
+      expect(visAdds()).toHaveLength(1);
       eventManager.onEvent({
         ...BASE_AUTH_EVENT,
         eventId: MATCHING_EVENT_ID,
         type: AuthEventType.SIGN_IN_VIA_POPUP
       });
-      expect(focusRemoves()).toBe(1);
-      expect(visRemoves()).toBe(1);
+      expect(focusRemoves()).toEqual(focusAdds());
+      expect(visRemoves()).toEqual(visAdds());
       await expect(p1).resolves.toBe(cred);
 
       // 2) Consecutive signInWithPopup cancellation removes previous operation's listeners.
       const p2 = signInWithPopup(auth, provider, resolver);
       p2.catch(() => {});
       await flushMicrotasks();
-      expect(focusAdds()).toBe(2);
-      expect(visAdds()).toBe(2);
+      const focusAddsForP1AndP2 = focusAdds();
+      const visAddsForP1AndP2 = visAdds();
+      expect(focusAddsForP1AndP2).toHaveLength(2);
+      expect(visAddsForP1AndP2).toHaveLength(2);
       const p3 = signInWithPopup(auth, provider, resolver);
       p3.catch(() => {});
       await expect(p2).rejects.toThrow('auth/cancelled-popup-request');
-      expect(focusRemoves()).toBe(2);
-      expect(visRemoves()).toBe(2);
+      expect(focusRemoves()).toEqual(focusAddsForP1AndP2);
+      expect(visRemoves()).toEqual(visAddsForP1AndP2);
       await flushMicrotasks();
-      expect(focusAdds()).toBe(3);
-      expect(visAdds()).toBe(3);
+      expect(focusAdds()).toHaveLength(3);
+      expect(visAdds()).toHaveLength(3);
 
       // 3) Genuine popup close removes listeners as soon as closure is detected (before grace fires).
       underlyingWindow.closed = true;
       await vi.advanceTimersByTimeAsync(_POLL_WINDOW_CLOSE_TIMEOUT.get());
-      expect(focusRemoves()).toBe(3);
-      expect(visRemoves()).toBe(3);
+      expect(focusRemoves()).toEqual(focusAdds());
+      expect(visRemoves()).toEqual(visAdds());
       await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT);
       await expect(p3).rejects.toThrow('auth/popup-closed-by-user');
 
@@ -1108,10 +1116,64 @@ describe('platform_browser/strategies/popup', () => {
       const p4 = signInWithPopup(auth, provider, resolver);
       p4.catch(() => {});
       await flushMicrotasks();
-      expect(focusAdds()).toBe(3);
-      expect(visAdds()).toBe(3);
+      expect(focusAdds()).toHaveLength(3);
+      expect(visAdds()).toHaveLength(3);
       await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT);
       await expect(p4).rejects.toThrow('auth/popup-closed-by-user');
+
+      // 5) Synchronous rejection before pollUserCancellation (!this.pollStopped)
+      // never registers focus/visibility listeners or timers.
+      underlyingWindow.closed = false;
+      const noStorageResolver = makeMockPopupRedirectResolver(
+        eventManager,
+        authPopup,
+        false
+      );
+      const p5 = signInWithPopup(auth, provider, noStorageResolver);
+      p5.catch(() => {});
+      await expect(p5).rejects.toThrow('auth/web-storage-unsupported');
+      expect(focusAdds()).toHaveLength(3);
+      expect(visAdds()).toHaveLength(3);
+      expect(focusRemoves()).toEqual(focusAdds());
+      expect(visRemoves()).toEqual(visAdds());
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('skips close polling and focus/visibility listeners when AuthPopup has no window handle', async () => {
+      const addWinSpy = vi.spyOn(window, 'addEventListener');
+      const addDocSpy = vi.spyOn(document, 'addEventListener');
+      const nullWindowResolver = makeMockPopupRedirectResolver(
+        eventManager,
+        new AuthPopup(null)
+      );
+      const cred = new UserCredentialImpl({
+        user: testUser(auth, 'uid'),
+        providerId: ProviderId.GOOGLE,
+        operationType: OperationType.SIGN_IN
+      });
+      idpStubs._signIn.mockReturnValue(Promise.resolve(cred));
+
+      const promise = signInWithPopup(auth, provider, nullWindowResolver);
+      await flushMicrotasks();
+
+      expect(
+        addWinSpy.mock.calls.filter(([type]) => type === 'focus')
+      ).toHaveLength(0);
+      expect(
+        addDocSpy.mock.calls.filter(([type]) => type === 'visibilitychange')
+      ).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(vi.getTimerCount()).toBe(0);
+
+      eventManager.onEvent({
+        ...BASE_AUTH_EVENT,
+        eventId: MATCHING_EVENT_ID,
+        type: AuthEventType.SIGN_IN_VIA_POPUP
+      });
+      await expect(promise).resolves.toBe(cred);
     });
 
     it('detects genuine close quickly for linkWithPopup and reauthenticateWithPopup', async () => {
