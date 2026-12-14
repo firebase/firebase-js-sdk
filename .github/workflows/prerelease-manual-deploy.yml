@@ -72,12 +72,22 @@ jobs:
             workload_identity_provider: "projects/305452601764/locations/global/workloadIdentityPools/builders/providers/github"
         - name: Set up Cloud SDK
           uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        # Check out .github/scripts from this workflow's own commit (usually
+        # main), not the target branch being published. Older branches can have
+        # an outdated publish_exit_gate.sh that doesn't emit the outputs
+        # wait-for-npm expects. Done after packing so the repo stays clean.
+        - name: Checkout workflow scripts
+          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+          with:
+            path: _workflow_scripts
+            sparse-checkout: .github/scripts
+            persist-credentials: false
         - name: Stage packages and upload OSS Exit Gate manifest
           id: exit-gate
           shell: bash
           env:
             EXIT_GATE_PACK_DIR: ${{ runner.temp }}/npm-pack
-          run: bash .github/scripts/publish_exit_gate.sh
+          run: bash _workflow_scripts/.github/scripts/publish_exit_gate.sh
 
     wait-for-npm:
         name: Verify npm Publication
@@ -87,9 +97,13 @@ jobs:
           contents: read
 
         steps:
-        - name: Checkout Repo
+        # Omit ref so this checks out the workflow's own commit (matching
+        # publish_exit_gate.sh above) instead of the target branch, which may
+        # be older and lack wait_for_npm.sh.
+        - name: Checkout workflow scripts
           uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
           with:
+            sparse-checkout: .github/scripts
             persist-credentials: false
         - name: Wait for OSS Exit Gate npm publication
           shell: bash
