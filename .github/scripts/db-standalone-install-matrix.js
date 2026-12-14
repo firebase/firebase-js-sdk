@@ -557,6 +557,10 @@ function cmdPack(opts) {
       dbPkg.exports && dbPkg.exports['./standalone'],
       '@firebase/database has no ./standalone export'
     );
+    expect(
+      fs.existsSync(path.join(dbSrc, 'standalone', 'package.json')),
+      '@firebase/database has no standalone/package.json stub'
+    );
   } else if (variant === 'pr10799') {
     expect(wired, 'the admin entry has no setWebSocketImpl call');
     expect(
@@ -604,10 +608,20 @@ function cmdPack(opts) {
       dbManifest.exports = { ...dbManifest.exports };
       delete dbManifest.exports['./standalone'];
     }
+    if (Array.isArray(dbManifest.files)) {
+      dbManifest.files = dbManifest.files.filter(
+        f => f !== 'standalone/package.json'
+      );
+    }
     const faye = dbPkg.dependencies['faye-websocket'];
     compatManifest.dependencies['faye-websocket'] = faye;
     changes.push(
       `@firebase/database-compat declares faye-websocket ${faye}, which its admin entry now requires`
+    );
+  }
+  if (variant === 'pr10799' && Array.isArray(dbManifest.files)) {
+    dbManifest.files = dbManifest.files.filter(
+      f => f !== 'standalone/package.json'
     );
   }
   if (variant === 'c-ext-fixes' || variant === 'f-fixes') {
@@ -639,11 +653,13 @@ function cmdPack(opts) {
 
   fs.mkdirSync(out, { recursive: true });
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'rtdb-pack-'));
+  const dbEntries =
+    variant === 'f' || variant === 'f-fixes' ? ['dist', 'standalone'] : ['dist'];
   try {
     const dbFile = stageAndPack(
       dbSrc,
       dbManifest,
-      ['dist'],
+      dbEntries,
       path.join(staging, 'database'),
       out
     );

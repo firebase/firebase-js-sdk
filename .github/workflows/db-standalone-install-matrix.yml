@@ -32,6 +32,16 @@ on:
   push:
     branches:
       - ch-db-standalone-install-matrix
+  workflow_dispatch:
+    inputs:
+      run_install_matrix:
+        description: 'Run the 18-job Node x package-manager install matrix'
+        type: boolean
+        default: false
+      run_bundler_checks:
+        description: 'Run the server bundler & SSR checks (esbuild, webpack, Next.js, Astro)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -91,6 +101,7 @@ jobs:
   install-matrix:
     name: Node ${{ matrix.node }} / ${{ matrix.pm }}
     needs: pack
+    if: github.event_name == 'workflow_dispatch' && inputs.run_install_matrix
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -140,6 +151,57 @@ jobs:
             !${{ runner.temp }}/install-matrix/**/.yarn/**
             !${{ runner.temp }}/install-matrix/**/.pnp.*
             !${{ runner.temp }}/install-matrix/tls/**
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+  bundler-checks:
+    name: Bundler / ${{ matrix.bundler }}
+    needs: pack
+    if: github.event_name == 'push' || inputs.run_bundler_checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        bundler: [esbuild, webpack, nextjs, astro]
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Set up Node (24.12.0)
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
+        with:
+          node-version: '24.12.0'
+      - name: Install pnpm 12.23.0 (for esbuild pnpm-strict check)
+        if: matrix.bundler == 'esbuild'
+        run: npm install --global pnpm@12.23.0
+      - name: Download the variant tarballs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        with:
+          name: rtdb-standalone-variant-tarballs
+          path: ${{ runner.temp }}/tarballs
+      - name: Run ${{ matrix.bundler }} bundler and runtime checks
+        env:
+          BUNDLER: ${{ matrix.bundler }}
+        run: >-
+          node .github/scripts/db-standalone-bundler-checks.js run
+          --bundler "$BUNDLER"
+          --tarballs "$RUNNER_TEMP/tarballs"
+          --work "$RUNNER_TEMP/bundler-checks"
+      - name: Upload bundler check logs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # ratchet:actions/upload-artifact@v7
+        with:
+          name: bundler-checks-${{ matrix.bundler }}
+          path: |
+            ${{ runner.temp }}/bundler-checks
+            !${{ runner.temp }}/bundler-checks/**/node_modules/**
+            !${{ runner.temp }}/bundler-checks/**/.next/cache/**
+            !${{ runner.temp }}/bundler-checks/**/.next/standalone/**
+            !${{ runner.temp }}/bundler-checks/**/tls/**
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
