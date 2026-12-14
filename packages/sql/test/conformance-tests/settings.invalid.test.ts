@@ -183,4 +183,52 @@ describe('settings.invalid', () => {
       })
     );
   });
+
+  it('s35ng73aty getSql(port=-1) throws', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.port = -1;
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('port', 'i'));
+        expect(error.message, 'message').toMatch(wordRegExp('1'));
+        expect(error.message, 'message').toMatch(wordRegExp('65535'));
+        expect(error.message, 'message').toMatch(wordRegExp('-1'));
+      })
+    );
+  });
+
+  it('s35ng73aty getSql(port=0) throws', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.port = 0;
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('port', 'i'));
+        expect(error.message, 'message').toMatch(wordRegExp('1'));
+        expect(error.message, 'message').toMatch(wordRegExp('65535'));
+        expect(error.message, 'message').toMatch(wordRegExp('0'));
+      })
+    );
+  });
+
+  it('s35ng73aty getSql(port=65536) throws', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(serviceConfigArb(), serviceConfig => {
+        serviceConfig.port = 65536;
+        const error = expectThrowsFirebaseSqlError(() => getSql(serviceConfig));
+        expect(error.code, 'code').toBe('invalid-argument');
+        expect(error.category, 'category').toBe('sql-client');
+        expect(error.message, 'message').toMatch(wordRegExp('port', 'i'));
+        expect(error.message, 'message').toMatch(wordRegExp('1'));
+        expect(error.message, 'message').toMatch(wordRegExp('65535'));
+        expect(error.message, 'message').toMatch(wordRegExp('65536'));
+      })
+    );
+  });
 });

@@ -60,6 +60,20 @@ describe('wordRegExp', () => {
     expect('a..b').not.toMatch(doubleDot);
   });
 
+  it('matches negative numbers with independent left/right boundaries', () => {
+    const re = wordRegExp('-1');
+    expect(
+      'Port must be a valid integer between 1 and 65535 if provided. Received: -1.'
+    ).toMatch(re);
+    expect('-1').toMatch(re);
+    expect("'-1'").toMatch(re);
+    expect('"-1"').toMatch(re);
+    expect('`-1`').toMatch(re);
+    expect('Received: -10.').not.toMatch(re);
+    expect('foo-1').not.toMatch(re);
+    expect('--1').not.toMatch(re);
+  });
+
   it('throws on an empty word', () => {
     expect(() => wordRegExp('')).toThrow();
   });

@@ -26,8 +26,10 @@ export function wordRegExp(word: string, flags?: 'i' | undefined): RegExp {
   if (startsWithWordChar && endsWithWordChar) {
     return new RegExp(`\\b${escaped}\\b`, flags);
   }
+  const leftBoundary = startsWithWordChar ? '\\b' : '(?:^|\\s)';
+  const rightBoundary = endsWithWordChar ? '\\b' : '(?=$|\\s)';
   return new RegExp(
-    `(?:(?:^|\\s)${escaped}(?=$|\\s)|'${escaped}'|"${escaped}"|\`${escaped}\`)`,
+    `(?:${leftBoundary}${escaped}${rightBoundary}|'${escaped}'|"${escaped}"|\`${escaped}\`)`,
     flags
   );
 }
