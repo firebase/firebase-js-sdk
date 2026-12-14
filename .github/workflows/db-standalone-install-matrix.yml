@@ -15,12 +15,15 @@
 # Temporary experiment, not meant to be merged. Installs real firebase-admin
 # (and firebase) from the public npm registry with npm, pnpm (default and
 # hoist=false), Yarn 1, and Yarn 4 (node-modules and Plug'n'Play) on Node 18,
-# 22, and 24.12. Each case runs as published and with four builds swapped in:
-# #10799 as it will ship, option F (unbundled), option C-ext (faye-websocket
-# external), and C-ext plus the option-independent package.json fixes. Each
+# 22, and 24.12. Each case runs as published and with five builds swapped in:
+# #10799 as it will ship, option F (unbundled), F plus the option-independent
+# package.json fixes, option C-ext (faye-websocket external), and C-ext plus
+# the same fixes. Each
 # fixture connects to a local TLS server that checks the RTDB WebSocket
 # upgrade headers, and runs a TypeScript check with skipLibCheck false and
-# true. No emulator, no credentials, no secrets. Details are in
+# true. The default pnpm setup also records what pnpm's own build-script
+# defaults do to the published packages (data only). No emulator, no
+# credentials, no secrets. Details are in
 # .github/scripts/db-standalone-install-matrix.js.
 
 name: RTDB Standalone Install Matrix
@@ -61,8 +64,10 @@ jobs:
           --scope @firebase/app --scope @firebase/app-compat
           --scope @firebase/database --scope @firebase/database-compat
           --include-dependencies
-      - name: Pack option F (this branch's default build)
-        run: node .github/scripts/db-standalone-install-matrix.js pack --variant f --out "$RUNNER_TEMP/tarballs/f"
+      - name: Pack option F and F plus fixes (this branch's default build)
+        run: |
+          node .github/scripts/db-standalone-install-matrix.js pack --variant f --out "$RUNNER_TEMP/tarballs/f"
+          node .github/scripts/db-standalone-install-matrix.js pack --variant f-fixes --out "$RUNNER_TEMP/tarballs/f-fixes"
       - name: Build and pack option C-ext and C-ext plus fixes
         run: |
           (cd packages/database-compat && RTDB_STANDALONE_VARIANT=external-deps yarn build)

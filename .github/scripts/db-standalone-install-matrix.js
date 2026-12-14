@@ -44,6 +44,8 @@
  *     the type packages that @firebase/database-compat's .d.ts files import,
  *     declared as dependencies. Admin-only cases run it too, to show the new
  *     optional peer adds no install warnings for firebase-admin users.
+ *   - "f-fixes": option F plus the same option-independent fixes, the
+ *     combination the investigation report recommends.
  * The variant tarballs (from `pack`) are swapped in through
  * overrides/resolutions. Yarn 1 below Node 24.12 runs the candidate variants
  * with --ignore-engines, which shows whether they work there once the engines
@@ -57,9 +59,15 @@
  *     firebase-admin 14.6.0 alone in its functions/ subfolder)
  *   - firebase alone (firebase-js-sdk#10797)
  *
- * Package manager setups: npm, pnpm (default settings), pnpm with hoist=false,
- * Yarn 1, Yarn 4 with nodeLinker: node-modules, and Yarn 4 with Plug'n'Play
- * (Yarn 4's default linker).
+ * Package manager setups: npm, pnpm (default settings except
+ * strictDepBuilds: false), pnpm with hoist=false, Yarn 1, Yarn 4 with
+ * nodeLinker: node-modules, and Yarn 4 with Plug'n'Play (Yarn 4's default
+ * linker). Both pnpm setups set strictDepBuilds: false, because with pnpm
+ * 12's defaults the install fails until someone approves the build scripts of
+ * @firebase/util and protobufjs. The default pnpm setup also records that
+ * failure: it installs the published packages once more with pnpm's own
+ * build-script defaults (admin-only and firebase-only cases) and reports the
+ * result as data, which never fails the job.
  *
  * Every fixture pins the public registry in its own config files, then records
  * the effective registry, the install result, and the resolved versions. Then:
@@ -79,7 +87,8 @@
  * results.json in the work directory.
  *
  * Commands:
- *   pack --variant <pr10799|f|c-ext|c-ext-fixes> --out <dir> [--repo <dir>]
+ *   pack --variant <pr10799|f|f-fixes|c-ext|c-ext-fixes> --out <dir>
+ *       [--repo <dir>]
  *       Pack the current build of @firebase/database and
  *       @firebase/database-compat as that variant, with a version suffix that
  *       can't collide with a published version. Build the matching variant
@@ -153,6 +162,11 @@ const CANDIDATES = {
   f: {
     label: 'option F (unbundled, loads @firebase/database/standalone)',
     suffix: 'unbundled'
+  },
+  'f-fixes': {
+    label:
+      'F + option-independent fixes (@firebase/app optional peer of @firebase/database; compat declares its type imports)',
+    suffix: 'unbundledfixes'
   },
   'c-ext': {
     label: 'option C-ext (bundled, faye-websocket external and declared)',
@@ -530,7 +544,7 @@ function cmdPack(opts) {
       problems.push(text);
     }
   };
-  if (variant === 'f') {
+  if (variant === 'f' || variant === 'f-fixes') {
     expect(
       compatRequires.has('@firebase/database/standalone'),
       'the admin entry does not load @firebase/database/standalone'
@@ -596,7 +610,7 @@ function cmdPack(opts) {
       `@firebase/database-compat declares faye-websocket ${faye}, which its admin entry now requires`
     );
   }
-  if (variant === 'c-ext-fixes') {
+  if (variant === 'c-ext-fixes' || variant === 'f-fixes') {
     dbManifest.peerDependencies = {
       ...(dbPkg.peerDependencies || {}),
       '@firebase/app': '0.x'
@@ -868,7 +882,10 @@ function overrideEntries(pm, mode, proto) {
   }
 }
 
-function writeFixture(dir, { pm, deps, devDeps, overrides, proto }) {
+function writeFixture(
+  dir,
+  { pm, deps, devDeps, overrides, proto, pnpmBuildDefaults }
+) {
   fs.mkdirSync(dir, { recursive: true });
   const manager = PACKAGE_MANAGERS[pm];
   const pkg = {
@@ -907,8 +924,10 @@ function writeFixture(dir, { pm, deps, devDeps, overrides, proto }) {
       write('.npmrc', `registry=${PUBLIC_REGISTRY}\n`);
       // pnpm 11+ reads install settings from pnpm-workspace.yaml. Without
       // strictDepBuilds: false, pnpm 12 fails the install until someone
-      // approves the build scripts of @firebase/util and protobufjs.
-      const yaml = ['strictDepBuilds: false'];
+      // approves the build scripts of @firebase/util and protobufjs. The
+      // pnpmBuildDefaults probe (runPnpmDefaultsProbes) leaves it out on
+      // purpose, to record that failure.
+      const yaml = pnpmBuildDefaults ? [] : ['strictDepBuilds: false'];
       if (manager.strict) {
         // No hidden node_modules/.pnpm/node_modules folder, so each package
         // can load only what it declares (plus the project's own direct
@@ -921,7 +940,9 @@ function writeFixture(dir, { pm, deps, devDeps, overrides, proto }) {
           yaml.push(`  ${JSON.stringify(key)}: ${JSON.stringify(value)}`);
         }
       }
-      write('pnpm-workspace.yaml', yaml.join('\n') + '\n');
+      if (yaml.length) {
+        write('pnpm-workspace.yaml', yaml.join('\n') + '\n');
+      }
       break;
     }
     case 'yarn1':
@@ -1075,8 +1096,70 @@ function installFixture(pm, dir, variant) {
         )
       )
       .slice(0, 12),
+    // Build-script messages: pnpm 10+ doesn't run dependency install scripts
+    // unless they're approved (see runPnpmDefaultsProbes).
+    buildScriptMessages: lines(log)
+      .filter(line =>
+        /build script|approve-builds|IGNORED_BUILDS|allowBuilds|onlyBuiltDependencies|strictDepBuilds/i.test(
+          line
+        )
+      )
+      .slice(0, 12),
     tail: lines(log).slice(-8)
   };
+}
+
+/**
+ * pnpm's own build-script defaults, as a pnpm user with no settings gets
+ * them: installs the published packages for the admin-only and firebase-only
+ * cases without strictDepBuilds: false, and records whether the install
+ * stops and which build scripts pnpm names. Data only; it never fails the
+ * job.
+ */
+function runPnpmDefaultsProbes(ctx, nodeVersion) {
+  const probes = [];
+  const cases = planCases(nodeVersion).filter(
+    kase => kase.id.startsWith('admin-') || kase.id === 'firebase-only'
+  );
+  for (const kase of cases) {
+    const id = `${kase.id}--pnpm-defaults`;
+    const dir = path.join(ctx.work, 'pnpm-defaults', id);
+    const probe = {
+      id,
+      case: kase.id,
+      label: kase.label,
+      fixture: path.relative(ctx.work, dir),
+      registry: null,
+      registryOk: null,
+      result: null,
+      harnessError: null
+    };
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      writeFixture(dir, {
+        pm: ctx.pm,
+        deps: kase.installs[0].deps,
+        pnpmBuildDefaults: true
+      });
+      if (ctx.queryPm) {
+        probe.registry = capturePm(
+          ctx.pm,
+          PACKAGE_MANAGERS[ctx.pm].registryArgs,
+          dir
+        );
+        probe.registryOk =
+          probe.registry.ok &&
+          sameRegistry(probe.registry.value, PUBLIC_REGISTRY);
+      }
+      if (!ctx.dryRun && probe.registryOk) {
+        probe.result = installFixture(ctx.pm, dir, { id: 'published' });
+      }
+    } catch (err) {
+      probe.harnessError = err.stack || String(err);
+    }
+    probes.push(probe);
+  }
+  return probes;
 }
 
 function makeCert(dir) {
@@ -1206,6 +1289,11 @@ function cmdRun(opts) {
       // Keep what's done so far even if the job dies later.
       writeJson(resultsFile, { meta, records });
     }
+  }
+  if (manager.base === 'pnpm' && !manager.strict) {
+    console.log("== pnpm's own build-script defaults (data only)");
+    meta.pnpmDefaults = runPnpmDefaultsProbes(ctx, nodeVersion);
+    writeJson(resultsFile, { meta, records });
   }
 
   const markdown = renderSummary(meta, records);
@@ -2268,10 +2356,58 @@ function renderSummary(meta, records) {
     );
   }
   out.push('');
+  if (meta.pnpmDefaults) {
+    out.push(...renderPnpmDefaults(meta.pnpmDefaults));
+  }
   for (const record of records) {
     out.push(...renderDetails(record));
   }
   return out.join('\n');
+}
+
+function renderPnpmDefaults(probes) {
+  const out = [];
+  out.push("### pnpm's own build-script defaults (data only)");
+  out.push('');
+  out.push(
+    'The rows above set `strictDepBuilds: false`. These installs of the published packages leave it out, as a pnpm user with no settings would, ' +
+      'to show whether the install stops until build scripts are approved. They never fail the job.'
+  );
+  out.push('');
+  out.push('| Case | Registry | Install | Build-script messages |');
+  out.push('|---|---|---|---|');
+  for (const probe of probes) {
+    let registry = 'not queried in a dry run';
+    if (probe.registry) {
+      registry = probe.registryOk
+        ? ICONS.pass
+        : `${ICONS.fail} ${escapeCell(probe.registry.value || probe.registry.error)}`;
+    }
+    let install = probe.registry ? 'not run' : 'not run (dry run)';
+    if (probe.harnessError) {
+      install = `${ICONS.fail} harness error: ${escapeCell(firstLine(probe.harnessError))}`;
+    } else if (probe.result) {
+      install = probe.result.ok
+        ? `exit 0 in ${probe.result.seconds} s`
+        : `failed (${escapeCell(describeInstallFailure(probe))})`;
+    }
+    const messages =
+      probe.result && probe.result.buildScriptMessages.length
+        ? probe.result.buildScriptMessages
+            .slice(0, 4)
+            .map(line => escapeCell(code(line.trim())))
+            .join('<br>')
+        : probe.result
+          ? 'none'
+          : 'n/a';
+    out.push(
+      ['', escapeCell(probe.label), registry, install, messages, '']
+        .join(' | ')
+        .trim()
+    );
+  }
+  out.push('');
+  return out;
 }
 
 function code(text) {
@@ -2465,6 +2601,7 @@ if (require.main === module) {
     renderSummary,
     resolveSides,
     runCheckChild,
+    runPnpmDefaultsProbes,
     runTypecheck,
     tsErrorPackage,
     typecheckCheck,
