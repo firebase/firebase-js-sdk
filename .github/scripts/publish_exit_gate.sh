@@ -26,6 +26,13 @@ readonly MANIFEST_BUCKET="gs://oss-exit-gate-prod-projects-bucket/firebase-js-sd
 readonly PACK_DIR="${EXIT_GATE_PACK_DIR:-${RUNNER_TEMP:-/tmp}/npm-pack}"
 readonly PLAN_FILE="${PACK_DIR}/publish-plan.json"
 
+write_output() {
+  local packages_json="$1"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    printf 'published_packages=%s\n' "${packages_json}" >> "${GITHUB_OUTPUT}"
+  fi
+}
+
 if [ ! -f "${PLAN_FILE}" ]; then
   echo "Error: publish plan not found at ${PLAN_FILE}" >&2
   exit 1
@@ -37,6 +44,7 @@ readonly PKG_COUNT="$(jq -r '.packages | length' "${PLAN_FILE}")"
 
 if [ "${PKG_COUNT}" -eq 0 ]; then
   echo "No new packages to publish; skipping OSS Exit Gate staging."
+  write_output "[]"
   exit 0
 fi
 
@@ -47,6 +55,7 @@ fi
 
 if [ "${DRY_RUN}" = "true" ]; then
   echo "Dry-run enabled; ${PKG_COUNT} pre-packed package(s) validated for tag '${NPM_TAG}'. Skipping upload."
+  write_output "[]"
   exit 0
 fi
 
@@ -161,33 +170,10 @@ jq --arg tag "${NPM_TAG}" '
 readonly MANIFEST_DEST="${MANIFEST_BUCKET}/manifest-${RUN_ID}-${RUN_ATTEMPT}.json"
 gcloud storage cp --if-generation-match=0 "${MANIFEST_PATH}" "${MANIFEST_DEST}"
 
-# Remove temporary AR credentials and manifest immediately before polling public npm.
+# Remove temporary AR credentials and manifest immediately after upload.
 rm -f "${NPMRC_PATH}" "${MANIFEST_PATH}"
 
+EXPECTED_PACKAGES="$(jq -c '[.packages[] | {name, version}]' "${PLAN_FILE}")"
+write_output "${EXPECTED_PACKAGES}"
+
 echo "Release manifest uploaded (${PKG_COUNT} package(s), tag '${NPM_TAG}') to ${MANIFEST_DEST}."
-echo "Waiting for OSS Exit Gate to publish ${PKG_COUNT} package(s) to npm..."
-
-mapfile -t pending_pkgs < <(jq -r '.packages[] | "\(.name)\t\(.version)"' "${PLAN_FILE}")
-for attempt in $(seq 1 15); do
-  remaining=()
-  for entry in "${pending_pkgs[@]}"; do
-    IFS=$'\t' read -r pkg_name pkg_version <<< "${entry}"
-    published="$(NPM_CONFIG_USERCONFIG=/dev/null npm view "${pkg_name}@${pkg_version}" version --registry=https://registry.npmjs.org 2>/dev/null || true)"
-    if [ "${published}" != "${pkg_version}" ]; then
-      remaining+=("${entry}")
-    fi
-  done
-  if [ "${#remaining[@]}" -eq 0 ]; then
-    echo "Verified all ${PKG_COUNT} package(s) on npm."
-    exit 0
-  fi
-  pending_pkgs=("${remaining[@]}")
-  echo "Waiting on ${#pending_pkgs[@]} package(s) on npm (attempt ${attempt}/15)..."
-  if [ "${attempt}" -lt 15 ]; then
-    sleep 60
-  fi
-done
-
-echo "Error: timed out waiting for npm publication of:" >&2
-printf '  %s\n' "${pending_pkgs[@]//$'\t'/@}" >&2
-exit 1
