@@ -1,5 +1,8 @@
 ## Crashlytics Logs and Breadcrumbs
 
+> [!IMPORTANT]
+> Crashlytics Logs and Breadcrumbs is currently in **Private Preview** and available only for enrolled EAP (Early Access Program) customers. If you are not yet enrolled, please fill out the [sign-up form](https://forms.gle/FYADWGcA2k924Nqt7) to request access before configuring your application.
+
 ### What’s New: Session Breadcrumbs & Logs
 
 While standard Crashlytics captures errors and stack traces, **Session Breadcrumbs & Logs** automatically captures the chronological sequence of events leading up to an error:
