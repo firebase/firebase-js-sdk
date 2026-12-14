@@ -344,9 +344,7 @@ class PopupOperation extends AbstractPopupRedirectOperation {
       typeof window !== 'undefined' &&
       typeof window.addEventListener === 'function'
     ) {
-      this.onWindowFocus = () => {
-        onCheck();
-      };
+      this.onWindowFocus = onCheck;
       window.addEventListener('focus', this.onWindowFocus);
     }
     if (
