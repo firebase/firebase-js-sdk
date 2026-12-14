@@ -28,7 +28,8 @@ const ServerValue = Database.ServerValue;
 
 /**
  * A one off register function which returns a database based on the app and
- * passed database URL. (Used by the Admin SDK)
+ * passed database URL. (Used by the Admin SDK; see ../AGENTS.md for the
+ * firebase-admin runtime contract before changing this entry point.)
  *
  * @param app - A valid FirebaseApp-like object
  * @param url - A valid Firebase databaseURL

@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { FirebaseApp, _isFirebaseServerApp } from '@firebase/app'; // eslint-disable-line import/no-extraneous-dependencies
+import type { FirebaseApp, FirebaseServerApp } from '@firebase/app';
 import {
   AppCheckInternalComponentName,
   AppCheckTokenListener,
@@ -38,8 +38,11 @@ export class AppCheckTokenProvider {
     private appCheckProvider?: Provider<AppCheckInternalComponentName>
   ) {
     this.appName = app.name;
-    if (_isFirebaseServerApp(app) && app.settings.appCheckToken) {
-      this.serverAppAppCheckToken = app.settings.appCheckToken;
+    // Duck-typed FirebaseServerApp check (same test as @firebase/app's
+    // _isFirebaseServerApp) so this module has no runtime @firebase/app import.
+    const settings = (app as FirebaseServerApp).settings;
+    if (settings?.appCheckToken) {
+      this.serverAppAppCheckToken = settings.appCheckToken;
     }
     this.appCheck = appCheckProvider?.getImmediate({ optional: true });
     if (!this.appCheck) {

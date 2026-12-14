@@ -24,10 +24,7 @@ import { emitModulePackageFile } from '../../scripts/build/rollup_emit_module_pa
 import pkg from './package.json' with { type: 'json' };
 import tsconfig from './tsconfig.json' with { type: 'json' };
 
-const deps = [
-  ...Object.keys({ ...pkg.peerDependencies, ...pkg.dependencies }),
-  '@firebase/app'
-];
+const deps = Object.keys({ ...pkg.peerDependencies, ...pkg.dependencies });
 
 function onWarn(warning, defaultWarn) {
   if (warning.code === 'CIRCULAR_DEPENDENCY') {

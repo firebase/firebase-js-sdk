@@ -21,10 +21,16 @@
       },
       "default": "./dist/index.esm.js"
     },
+    "./standalone": {
+      "types": "./dist/public.d.ts",
+      "node": "./dist/index.standalone.js",
+      "default": "./dist/index.standalone.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "standalone/package.json"
   ],
   "scripts": {
     "lint": "eslint --cache --cache-location '../../node_modules/.cache/eslint/' -c .eslintrc.js '**/*.ts' --ignore-path '../../.gitignore'",
@@ -48,7 +54,14 @@
     "test:browser:debug": "vitest --project=browser --browser.headless=false"
   },
   "license": "Apache-2.0",
-  "peerDependencies": {},
+  "peerDependencies": {
+    "@firebase/app": "0.x"
+  },
+  "peerDependenciesMeta": {
+    "@firebase/app": {
+      "optional": true
+    }
+  },
   "dependencies": {
     "@firebase/logger": "0.5.2",
     "@firebase/util": "1.15.4",
