@@ -113,6 +113,16 @@ export function portArb(
   return exclude !== undefined ? arb.filter(port => port !== exclude) : arb;
 }
 
+export function invalidPortArb(): Arbitrary<number> {
+  return fc.oneof(
+    { weight: 5, arbitrary: fc.integer({ max: -2 }) },
+    { weight: 5, arbitrary: fc.integer({ min: 65537 }) },
+    { weight: 1, arbitrary: fc.constant(-1) },
+    { weight: 1, arbitrary: fc.constant(0) },
+    { weight: 1, arbitrary: fc.constant(65536) }
+  );
+}
+
 export type ServiceConfigArbs = {
   [K in keyof Required<ServiceConfig>]: Arbitrary<ServiceConfig[K]>;
 };

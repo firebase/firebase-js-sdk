@@ -21,7 +21,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { hostArb, portArb, schemaNameArb } from './testing/arbs';
+import {
+  hostArb,
+  invalidPortArb,
+  portArb,
+  schemaNameArb
+} from './testing/arbs';
 
 describe('arbs', () => {
   it('c9eqzhmekq host property values include special hosts', () => {
@@ -77,5 +82,15 @@ describe('arbs', () => {
       })
     );
     expect(schemaNames).toEqual(expect.arrayContaining(['public']));
+  });
+
+  it('jrstfzvdh7 invalidPort property values include special invalid ports', () => {
+    const ports: number[] = [];
+    fc.assert(
+      fc.property(invalidPortArb(), invalidPort => {
+        ports.push(invalidPort);
+      })
+    );
+    expect(ports).toEqual(expect.arrayContaining([-1, 0, 65536]));
   });
 });
