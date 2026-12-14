@@ -1,5 +1,13 @@
 # @firebase/auth
 
+## 1.13.13
+
+### Patch Changes
+
+- [`5cced22`](https://github.com/firebase/firebase-js-sdk/commit/5cced22ec950f7d79a935162259c901fcbcefddb) [#10779](https://github.com/firebase/firebase-js-sdk/pull/10779) (fixes [#10407](https://github.com/firebase/firebase-js-sdk/issues/10407)) - Fixed an issue where `signInWithPopup()`, `linkWithPopup()`, and `reauthenticateWithPopup()` could reject with `auth/popup-closed-by-user` and log an unhandled `INTERNAL ASSERTION FAILED: Pending promise was never set` error, even though sign-in succeeded, when sign-in took more than 8 seconds to finish after the popup closed (#10407). When a user closes the popup, `auth/popup-closed-by-user` is now reported about 6 seconds sooner (#8061).
+
+- [`b72f9dc`](https://github.com/firebase/firebase-js-sdk/commit/b72f9dc6a52f473a906926f6a4b39b7e633ded40) [#10780](https://github.com/firebase/firebase-js-sdk/pull/10780) - Fixed an issue where Auth stopped refreshing ID tokens in the background after a temporary server error (HTTP `429` or `5xx`, `auth/too-many-requests`, `auth/quota-exceeded`, or `auth/try-again-later`). Auth now retries these errors with exponential backoff, and background refresh can start again after a permanent error instead of staying off for the rest of the session.
+
 ## 1.13.12
 
 ### Patch Changes

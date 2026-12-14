@@ -1,5 +1,15 @@
 # firebase
 
+## 13.5.1
+
+### Patch Changes
+
+- Updated dependencies [[`5cced22`](https://github.com/firebase/firebase-js-sdk/commit/5cced22ec950f7d79a935162259c901fcbcefddb), [`b72f9dc`](https://github.com/firebase/firebase-js-sdk/commit/b72f9dc6a52f473a906926f6a4b39b7e633ded40), [`8c24768`](https://github.com/firebase/firebase-js-sdk/commit/8c24768cb0d04e7c5880d3bb6800212ab403d454)]:
+  - @firebase/auth@1.13.13
+  - @firebase/database-compat@2.1.10
+  - @firebase/database@1.1.8
+  - @firebase/auth-compat@0.6.18
+
 ## 13.5.0
 
 ### Minor Changes
