@@ -21,5 +21,6 @@ import { setWebSocketImpl } from './realtime/WebSocketConnection';
 
 setWebSocketImpl(Websocket.Client);
 
-// This entry point should only be consumed by Admin SDK
+// Internal runtime-only entry point consumed by @firebase/database-compat/standalone
+// for the Admin SDK. See packages/database-compat/AGENTS.md for the contract.
 export * from './api.standalone';

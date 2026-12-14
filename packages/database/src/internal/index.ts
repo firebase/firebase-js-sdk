@@ -15,11 +15,11 @@
  * limitations under the License.
  */
 
+import type { FirebaseApp } from '@firebase/app';
 import {
   FirebaseAppCheckInternal,
   AppCheckInternalComponentName
 } from '@firebase/app-check-interop-types';
-import { FirebaseApp } from '@firebase/app-types';
 import {
   FirebaseAuthInternal,
   FirebaseAuthInternalName

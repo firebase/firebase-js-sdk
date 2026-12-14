@@ -15,10 +15,10 @@
  * limitations under the License.
  */
 
-import { FirebaseAuthTokenData } from '@firebase/app-types/private';
 import {
   FirebaseAuthInternal,
-  FirebaseAuthInternalName
+  FirebaseAuthInternalName,
+  FirebaseAuthTokenData
 } from '@firebase/auth-interop-types';
 import { Provider } from '@firebase/component';
 

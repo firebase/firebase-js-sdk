@@ -1,0 +1,6 @@
+{
+  "name": "@firebase/database/standalone",
+  "description": "Internal runtime-only entry point for sharing code with database-compat and Admin SDK",
+  "main": "../dist/index.standalone.js",
+  "private": true
+}

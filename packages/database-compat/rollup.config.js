@@ -18,8 +18,6 @@
 import json from '@rollup/plugin-json';
 import typescriptPlugin from 'rollup-plugin-typescript2';
 import typescript from 'typescript';
-import commonjs from '@rollup/plugin-commonjs';
-import resolveModule from '@rollup/plugin-node-resolve';
 
 import pkg from './package.json' with { type: 'json' };
 import standalonePkg from './standalone/package.json' with { type: 'json' };
@@ -37,6 +35,15 @@ function onWarn(warning, defaultWarn) {
     throw new Error(warning);
   }
   defaultWarn(warning);
+}
+
+function onStandaloneWarn(warning, defaultWarn) {
+  if (warning.code === 'UNRESOLVED_IMPORT') {
+    throw new Error(
+      `Unexpected unresolved import in standalone build: ${warning.message}`
+    );
+  }
+  onWarn(warning, defaultWarn);
 }
 
 const buildPlugins = [
@@ -120,7 +127,7 @@ const cjsBuilds = [
   },
   /**
    * Standalone Build (used by Admin SDK).
-   * @firebase/database and only @firebase/database is bundled in this build.
+   * Requires @firebase/database/standalone at runtime instead of bundling it.
    */
   {
     input: 'src/index.standalone.ts',
@@ -129,27 +136,21 @@ const cjsBuilds = [
         file: standalonePkg.main.replace('../', ''),
         format: 'cjs',
         esModule: true,
-        sourcemap: true
+        sourcemap: true,
+        paths: {
+          '@firebase/database': '@firebase/database/standalone'
+        }
       }
     ],
-    plugins: [
-      ...buildPlugins,
-      resolveModule({
-        exportConditions: ['standalone'],
-        preferBuiltins: true
-      }),
-      commonjs()
-    ],
+    plugins: buildPlugins,
     treeshake: {
       moduleSideEffects: false
     },
     external: id =>
-      // For the standalone bundle, exclude peerDependencies from externals,
-      // so app and app-compat will be bundled.
-      depsOnly
-        .filter(dep => dep !== '@firebase/database')
-        .some(dep => id === dep || id.startsWith(`${dep}/`)),
-    onwarn: onWarn
+      // Exclude peerDependencies from externals so any accidental import of
+      // @firebase/app or @firebase/app-compat fails the build via UNRESOLVED_IMPORT.
+      depsOnly.some(dep => id === dep || id.startsWith(`${dep}/`)),
+    onwarn: onStandaloneWarn
   }
 ];
 

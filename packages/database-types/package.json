@@ -13,6 +13,7 @@
   ],
   "dependencies": {
     "@firebase/app-types": "0.9.6",
+    "@firebase/component": "0.7.6",
     "@firebase/util": "1.15.4"
   },
   "repository": {

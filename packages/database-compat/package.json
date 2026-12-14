@@ -52,6 +52,9 @@
     "add-compat-overloads": "ts-node-script ../../scripts/build/create-overloads.ts -i ../database/dist/public.d.ts -o dist/database-compat/src/index.d.ts -a -r Database:types.FirebaseDatabase -r Query:types.Query -r DatabaseReference:types.Reference -r FirebaseApp:FirebaseAppCompat --moduleToEnhance @firebase/database"
   },
   "dependencies": {
+    "@firebase/app-check-interop-types": "0.3.6",
+    "@firebase/app-types": "0.9.6",
+    "@firebase/auth-interop-types": "0.2.6",
     "@firebase/database": "1.1.7",
     "@firebase/database-types": "1.0.23",
     "@firebase/logger": "0.5.2",

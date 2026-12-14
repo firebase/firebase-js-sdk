@@ -185,7 +185,19 @@ export class WebSocketConnection implements Transport {
           options.headers['X-Firebase-AppCheck'] = this.appCheckToken;
         }
 
-        // Plumb appropriate http_proxy environment variable into faye-websocket if it exists.
+        // Why Node uses faye-websocket (or `ws` plus a proxy agent) instead of
+        // Node's built-in WebSocket:
+        // - Node's built-in WebSocket has no `proxy` option. It honors
+        //   HTTPS_PROXY only when the user opts in with NODE_USE_ENV_PROXY=1
+        //   (Node 22.24+ / 24+), which is off by default (nodejs/node#57872);
+        //   requiring that external flag would break proxy users.
+        // - Passing npm undici's ProxyAgent as its dispatcher breaks on Node 26.
+        // - Node 18/20 also lack global WebSocket (older firebase-admin 13.x
+        //   installs still pull 2.x via ^2.0.0 even though 13.x is unsupported).
+        // So don't remove faye-websocket without keeping automatic HTTPS_PROXY
+        // support working.
+        //
+        // Pass the matching proxy environment variable to faye-websocket.
         const env = process['env'];
         const proxy =
           this.connURL.indexOf('wss://') === 0
