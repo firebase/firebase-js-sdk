@@ -1,5 +1,14 @@
 # @firebase/database-compat
 
+## 2.1.10
+
+### Patch Changes
+
+- [`8c24768`](https://github.com/firebase/firebase-js-sdk/commit/8c24768cb0d04e7c5880d3bb6800212ab403d454) [#10799](https://github.com/firebase/firebase-js-sdk/pull/10799) (fixes [#10796](https://github.com/firebase/firebase-js-sdk/issues/10796)) - Fixed a build regression in `@firebase/database-compat/standalone` where `faye-websocket` was omitted from the standalone bundle, causing Admin SDK Realtime Database connections on Node 22+ to fall back to Node's global `WebSocket` (which ignores custom headers such as `Authorization` needed to bypass App Check) and to fail on Node versions without a global `WebSocket`.
+
+- Updated dependencies [[`8c24768`](https://github.com/firebase/firebase-js-sdk/commit/8c24768cb0d04e7c5880d3bb6800212ab403d454)]:
+  - @firebase/database@1.1.8
+
 ## 2.1.9
 
 ### Patch Changes

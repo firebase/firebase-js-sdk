@@ -1,5 +1,12 @@
 # @firebase/auth-compat
 
+## 0.6.18
+
+### Patch Changes
+
+- Updated dependencies [[`5cced22`](https://github.com/firebase/firebase-js-sdk/commit/5cced22ec950f7d79a935162259c901fcbcefddb), [`b72f9dc`](https://github.com/firebase/firebase-js-sdk/commit/b72f9dc6a52f473a906926f6a4b39b7e633ded40)]:
+  - @firebase/auth@1.13.13
+
 ## 0.6.17
 
 ### Patch Changes

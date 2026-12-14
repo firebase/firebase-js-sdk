@@ -151,7 +151,7 @@
   "devDependencies": {
     "@firebase/app": "0.16.8",
     "@firebase/app-compat": "0.5.24",
-    "@firebase/auth": "1.13.12",
+    "@firebase/auth": "1.13.13",
     "@js-temporal/polyfill": "0.5.1",
     "@rollup/plugin-alias": "5.1.1",
     "@rollup/plugin-json": "6.1.0",
