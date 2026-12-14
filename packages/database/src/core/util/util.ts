@@ -26,7 +26,6 @@ import {
 } from '@firebase/util';
 
 import { SessionStorage } from '../storage/storage';
-import { QueryContext } from '../view/EventRegistration';
 
 declare const window: Window;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -466,29 +465,6 @@ export const isWindowsStoreApp = function (): boolean {
   // Check for the presence of a couple WinRT globals
   return typeof Windows === 'object' && typeof Windows.UI === 'object';
 };
-
-/**
- * Converts a server error code to a JavaScript Error
- */
-export function errorForServerCode(code: string, query: QueryContext): Error {
-  let reason = 'Unknown Error';
-  if (code === 'too_big') {
-    reason =
-      'The data requested exceeds the maximum size ' +
-      'that can be accessed with a single request.';
-  } else if (code === 'permission_denied') {
-    reason = "Client doesn't have permission to access the desired data.";
-  } else if (code === 'unavailable') {
-    reason = 'The service is unavailable';
-  }
-
-  const error = new Error(
-    code + ' at ' + query._path.toString() + ': ' + reason
-  );
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (error as any).code = code.toUpperCase();
-  return error;
-}
 
 /**
  * Used to test for integer-looking strings

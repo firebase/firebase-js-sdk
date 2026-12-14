@@ -18,7 +18,41 @@
 const { execSync } = require('child_process');
 const fs = require('fs');
 
-function isChromiumInstalled() {
+const BROWSER_EXECUTABLES = {
+  chromium: ['chromium', 'chromium-headless-shell'],
+  firefox: ['firefox'],
+  webkit: ['webkit']
+};
+
+function getRequiredExecutables() {
+  if (!process.env.BROWSERS) {
+    return BROWSER_EXECUTABLES.chromium;
+  }
+  const browsers = process.env.BROWSERS.split(',')
+    .map(b => b.trim())
+    .filter(Boolean);
+  if (browsers.length === 0) {
+    return BROWSER_EXECUTABLES.chromium;
+  }
+  const unsupported = browsers.filter(
+    b => !Object.hasOwn(BROWSER_EXECUTABLES, b)
+  );
+  if (unsupported.length > 0) {
+    throw new Error(
+      `Unsupported BROWSERS value(s): ${unsupported.join(', ')}. ` +
+        `Supported values are: ${Object.keys(BROWSER_EXECUTABLES).join(', ')}.`
+    );
+  }
+  const executables = new Set();
+  for (const browser of browsers) {
+    for (const exec of BROWSER_EXECUTABLES[browser]) {
+      executables.add(exec);
+    }
+  }
+  return [...executables];
+}
+
+function areExecutablesInstalled(executables) {
   try {
     const coreBundle = require(
       require.resolve('playwright-core/lib/coreBundle', {
@@ -26,7 +60,7 @@ function isChromiumInstalled() {
       })
     );
     const { registry } = coreBundle.registry;
-    return ['chromium', 'chromium-headless-shell'].every(name =>
+    return executables.every(name =>
       fs.existsSync(registry.findExecutable(name).executablePath())
     );
   } catch {
@@ -34,18 +68,24 @@ function isChromiumInstalled() {
   }
 }
 
+function isChromiumInstalled() {
+  return areExecutablesInstalled(['chromium', 'chromium-headless-shell']);
+}
+
 function ensurePlaywright() {
-  if (!isChromiumInstalled()) {
+  const executables = getRequiredExecutables();
+  if (!areExecutablesInstalled(executables)) {
+    const browserList = executables.join(' ');
     console.log(
-      '[ensure_playwright] Playwright Chromium / Headless Shell not found. Installing...'
+      `[ensure_playwright] Playwright browser binaries (${browserList}) not found. Installing...`
     );
     try {
-      execSync('npx playwright install chromium chromium-headless-shell', {
+      execSync(`npx playwright install ${browserList}`, {
         stdio: 'inherit'
       });
     } catch (err) {
       console.error(
-        '[ensure_playwright] Failed to install Playwright Chromium:',
+        `[ensure_playwright] Failed to install Playwright browsers (${browserList}):`,
         err
       );
       process.exit(1);

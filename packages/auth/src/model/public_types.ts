@@ -1024,7 +1024,10 @@ export interface User extends UserInfo {
    *
    * @remarks
    * Returns the current token if it has not expired or if it will not expire in the next five
-   * minutes. Otherwise, this will refresh the token and return a new one.
+   * minutes. Otherwise, this will refresh the token and return a new one. If refreshing the token
+   * fails because the refresh token is missing, revoked, or invalidated (for example, when the
+   * user is deleted or their email or password is changed), this rejects with
+   * `auth/user-token-expired` and signs the user out, requiring re-authentication.
    *
    * @param forceRefresh - Force refresh regardless of token expiration.
    */
@@ -1034,7 +1037,10 @@ export interface User extends UserInfo {
    *
    * @remarks
    * Returns the current token if it has not expired or if it will not expire in the next five
-   * minutes. Otherwise, this will refresh the token and return a new one.
+   * minutes. Otherwise, this will refresh the token and return a new one. If refreshing the token
+   * fails because the refresh token is missing, revoked, or invalidated (for example, when the
+   * user is deleted or their email or password is changed), this rejects with
+   * `auth/user-token-expired` and signs the user out, requiring re-authentication.
    *
    * @param forceRefresh - Force refresh regardless of token expiration.
    */

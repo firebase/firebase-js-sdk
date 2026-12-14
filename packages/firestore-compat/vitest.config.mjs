@@ -76,24 +76,7 @@ config.test.projects = config.test.projects.map(project => {
           isBrowser ? 'test/setup.browser.ts' : 'test/setup.node.ts'
         )
       ],
-      ...(isBrowser
-        ? {
-            browser: {
-              ...project.test.browser,
-              instances: [
-                {
-                  browser:
-                    process.env.BROWSERS === 'WebkitHeadless'
-                      ? 'webkit'
-                      : process.env.BROWSERS === 'Firefox'
-                        ? 'firefox'
-                        : 'chromium'
-                }
-              ]
-            },
-            isolate: false
-          }
-        : {})
+      ...(isBrowser ? { isolate: false } : {})
     }
   };
 });

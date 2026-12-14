@@ -101,19 +101,6 @@ for (const project of config.test.projects) {
     )
   };
 
-  if (project.test.name === 'browser') {
-    project.test.browser.instances = [
-      {
-        browser:
-          process.env.BROWSERS === 'WebkitHeadless'
-            ? 'webkit'
-            : process.env.BROWSERS === 'Firefox'
-              ? 'firefox'
-              : 'chromium'
-      }
-    ];
-  }
-
   if (project.test.name === 'node') {
     // Unit tests in src/ are browser-only; only run integration tests in Node
     project.test.include = ['test/integration/flows/**/*.test.ts'];

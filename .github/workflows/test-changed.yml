@@ -70,7 +70,7 @@ jobs:
       - name: Run tests on changed packages
         run: xvfb-run yarn test:changed core
         env:
-          BROWSERS: 'Firefox'
+          BROWSERS: 'firefox'
           
           
   test-webkit:
@@ -99,4 +99,4 @@ jobs:
       - name: Run tests on changed packages
         run: yarn test:changed core
         env:
-          BROWSERS: 'WebkitHeadless'
+          BROWSERS: 'webkit'

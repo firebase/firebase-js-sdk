@@ -19,7 +19,8 @@ import { spawn, exec } from 'child-process-promise';
 import { projectRoot as root } from '../../utils';
 import { ReleaseType } from './enums';
 import { mapPkgNameToPkgPath } from './workspace';
-import { readFile as _readFile } from 'fs';
+import { mkdirSync, readFile as _readFile, writeFileSync } from 'fs';
+import { join } from 'path';
 import { promisify } from 'util';
 import Listr from 'listr';
 
@@ -44,6 +45,11 @@ export async function publishInCI(
 ) {
   const taskArray = [];
   const tags = [];
+  const packagesToPack: Array<{
+    name: string;
+    version: string;
+    pkgPath: string;
+  }> = [];
   for (const pkg of updatedPkgs) {
     const path = await mapPkgNameToPkgPath(pkg);
 
@@ -87,19 +93,54 @@ export async function publishInCI(
 
     const tag = `${pkg}@${version}`;
     tags.push(tag);
+    packagesToPack.push({ name: pkg, version, pkgPath: path });
     taskArray.push({
       title: `📦  ${tag}`,
       task: () => publishPackageInCI(pkg, npmTag, dryRun)
     });
   }
 
-  const tasks = new Listr(taskArray, {
-    concurrent: false,
-    exitOnError: false
-  });
+  const packDir = process.env.EXIT_GATE_PACK_DIR;
+  if (packDir) {
+    mkdirSync(packDir, { recursive: true });
+    const planPackages: Array<{
+      name: string;
+      version: string;
+      tarball: string;
+    }> = [];
+    for (const { name, version, pkgPath } of packagesToPack) {
+      const { stdout } = await exec(
+        `npm pack --silent --pack-destination "${packDir}"`,
+        { cwd: pkgPath }
+      );
+      const tgzName = stdout.trim().split(/\r?\n/).pop();
+      if (!tgzName) {
+        throw new Error(
+          `npm pack produced no tarball name for ${name}@${version}`
+        );
+      }
+      planPackages.push({
+        name,
+        version,
+        tarball: join(packDir, tgzName)
+      });
+    }
+    writeFileSync(
+      join(packDir, 'publish-plan.json'),
+      JSON.stringify({ npmTag, dryRun, packages: planPackages }, null, 2)
+    );
+    console.log(
+      `\r\nPacked ${planPackages.length} package(s) into ${packDir} for OSS Exit Gate staging.`
+    );
+  } else {
+    const tasks = new Listr(taskArray, {
+      concurrent: false,
+      exitOnError: false
+    });
 
-  console.log('\r\nPublishing Packages to NPM:');
-  await tasks.run();
+    console.log('\r\nPublishing Packages to NPM:');
+    await tasks.run();
+  }
 
   // Create git tags.
   for (const tag of tags) {

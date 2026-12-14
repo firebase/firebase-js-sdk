@@ -37,6 +37,32 @@ function getConcurrency() {
 
 const maxForks = getConcurrency();
 
+const SUPPORTED_BROWSERS = new Set(['chromium', 'firefox', 'webkit']);
+
+function getBrowsers() {
+  if (!process.env.BROWSERS) {
+    return ['chromium'];
+  }
+  const browsers = process.env.BROWSERS.split(',')
+    .map(b => b.trim())
+    .filter(Boolean);
+  if (browsers.length === 0) {
+    return ['chromium'];
+  }
+  const unsupported = browsers.filter(b => !SUPPORTED_BROWSERS.has(b));
+  if (unsupported.length > 0) {
+    throw new Error(
+      `Unsupported BROWSERS value(s): ${unsupported.join(', ')}. ` +
+        `Supported values are: ${[...SUPPORTED_BROWSERS].join(', ')}.`
+    );
+  }
+  return [...new Set(browsers)];
+}
+
+function getBrowserInstances() {
+  return getBrowsers().map(browser => ({ browser }));
+}
+
 /**
  * Wraps the Playwright browser provider so that when a session uses `vi.mock()`,
  * its `BrowserContext` registers a permanent no-op route on the first mock
@@ -51,7 +77,18 @@ function createPlaywrightProvider(options) {
   return {
     ...baseProvider,
     providerFactory(project) {
-      const provider = baseProvider.providerFactory(project);
+      const browserName = project.config.browser.name;
+      const browserOptions =
+        browserName === 'chromium'
+          ? options
+          : {
+              ...options,
+              launchOptions: {
+                ...options?.launchOptions,
+                args: undefined
+              }
+            };
+      const provider = playwright(browserOptions).providerFactory(project);
       if (provider.mocker) {
         const routedSessions = new Set();
         const register = provider.mocker.register.bind(provider.mocker);
@@ -155,11 +192,7 @@ export function applyProjectDefaults(config, defaults = {}, projectNames) {
 }
 
 export function isCoverageEnabled() {
-  const isChromiumOnly =
-    !process.env.BROWSERS ||
-    process.env.BROWSERS.split(',').every(
-      b => b.trim() === 'ChromeHeadless' || b.trim() === 'chromium'
-    );
+  const isChromiumOnly = getBrowsers().every(b => b === 'chromium');
   const hasCoverageFlag = process.argv.some(
     arg =>
       arg === '--coverage' ||
@@ -257,7 +290,7 @@ export function createBaseConfig(
                   args: ['--disk-cache-size=1', '--media-cache-size=1']
                 }
               }),
-              instances: [{ browser: 'chromium' }],
+              instances: getBrowserInstances(),
               headless: true
             },
             isolate: true,
