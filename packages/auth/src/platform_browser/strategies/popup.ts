@@ -31,6 +31,11 @@ import {
   _createError,
   _assertInstanceOf
 } from '../../core/util/assert';
+import {
+  _isFirefox,
+  _isIframe,
+  _isMobileBrowser
+} from '../../core/util/browser';
 import { Delay } from '../../core/util/delay';
 import { _generateEventId } from '../../core/util/event_id';
 import { AuthInternal } from '../../model/auth';
@@ -48,14 +53,29 @@ import { getModularInstance } from '@firebase/util';
 import { _isFirebaseServerApp } from '@firebase/app';
 
 /*
- * The event timeout is the same on mobile and desktop, no need for Delay. Since
- * the cancellation poll stops as soon as the matching AuthEvent arrives, this
- * grace period only needs to cover event delivery after the popup closes.
+ * Since the cancellation poll stops as soon as the matching AuthEvent arrives,
+ * the post-close grace period only needs to cover local event delivery after
+ * the popup closes:
+ * - On Firefox, mobile browsers, and iframe-embedded apps, the OAuth helper
+ *   closes the popup itself right after handing off the AuthEvent, so event
+ *   delivery can still be in flight after window.closed flips to true; keep a
+ *   2000ms grace period.
+ * - On top-level desktop browsers where the OAuth helper leaves the popup
+ *   open for the opener to close (e.g. Chrome, Edge, Safari), window.closed
+ *   only flips early on genuine user cancellation, so a short 300ms grace
+ *   suffices.
  */
 export const enum _Timeout {
-  AUTH_EVENT = 2000
+  AUTH_EVENT = 2000,
+  AUTH_EVENT_SHORT = 300
 }
-export const _POLL_WINDOW_CLOSE_TIMEOUT = new Delay(2000, 10000);
+export const _POLL_WINDOW_CLOSE_TIMEOUT = new Delay(250, 1000);
+
+export function _getAuthEventTimeout(): number {
+  return _isFirefox() || _isMobileBrowser() || _isIframe()
+    ? _Timeout.AUTH_EVENT
+    : _Timeout.AUTH_EVENT_SHORT;
+}
 
 /**
  * Authenticates a Firebase client using a popup-based OAuth authentication flow.
@@ -217,6 +237,9 @@ class PopupOperation extends AbstractPopupRedirectOperation {
   private authWindow: AuthPopup | null = null;
   private pollId: number | null = null;
   private pollStopped = false;
+  private graceTimerArmed = false;
+  private onWindowFocus: (() => void) | null = null;
+  private onVisibilityChange: (() => void) | null = null;
 
   constructor(
     auth: AuthInternal,
@@ -308,23 +331,74 @@ class PopupOperation extends AbstractPopupRedirectOperation {
 
   private stopPolling(): void {
     this.pollStopped = true;
+    this.removeFocusListeners();
     if (this.pollId !== null) {
       window.clearTimeout(this.pollId);
       this.pollId = null;
     }
   }
 
+  private addFocusListeners(onCheck: () => void): void {
+    this.removeFocusListeners();
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.addEventListener === 'function'
+    ) {
+      this.onWindowFocus = () => {
+        onCheck();
+      };
+      window.addEventListener('focus', this.onWindowFocus);
+    }
+    if (
+      typeof document !== 'undefined' &&
+      typeof document.addEventListener === 'function'
+    ) {
+      this.onVisibilityChange = () => {
+        if (document.visibilityState === 'visible') {
+          onCheck();
+        }
+      };
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+  }
+
+  private removeFocusListeners(): void {
+    if (
+      this.onWindowFocus &&
+      typeof window !== 'undefined' &&
+      typeof window.removeEventListener === 'function'
+    ) {
+      window.removeEventListener('focus', this.onWindowFocus);
+    }
+    this.onWindowFocus = null;
+    if (
+      this.onVisibilityChange &&
+      typeof document !== 'undefined' &&
+      typeof document.removeEventListener === 'function'
+    ) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    this.onVisibilityChange = null;
+  }
+
   private pollUserCancellation(): void {
     const poll = (): void => {
-      if (this.pollStopped) {
+      if (this.pollStopped || this.graceTimerArmed) {
         return;
       }
 
+      if (this.pollId !== null) {
+        window.clearTimeout(this.pollId);
+        this.pollId = null;
+      }
+
       if (this.authWindow?.window?.closed) {
-        // Allow a short grace period for an auth event that is already in
-        // transit when the popup closes. This is specifically true for Firefox
-        // or if the opener is in an iframe, in which case the OAuth helper
-        // closes the popup right after posting the event.
+        this.graceTimerArmed = true;
+        this.removeFocusListeners();
+        // Allow a grace period for an auth event that is already in transit
+        // when the popup closes. On Firefox, mobile browsers, and
+        // iframe-embedded apps, the OAuth handler closes the popup itself
+        // right after posting the event.
         this.pollId = window.setTimeout(() => {
           this.pollId = null;
           if (this.pollStopped) {
@@ -333,13 +407,25 @@ class PopupOperation extends AbstractPopupRedirectOperation {
           this.reject(
             _createError(this.auth, AuthErrorCode.POPUP_CLOSED_BY_USER)
           );
-        }, _Timeout.AUTH_EVENT);
+        }, _getAuthEventTimeout());
         return;
       }
 
-      this.pollId = window.setTimeout(poll, _POLL_WINDOW_CLOSE_TIMEOUT.get());
+      this.pollId = window.setTimeout(
+        runPoll,
+        _POLL_WINDOW_CLOSE_TIMEOUT.get()
+      );
+    };
+
+    const runPoll = (): void => {
+      this.pollId = null;
+      poll();
     };
 
     poll();
+
+    if (!this.pollStopped && !this.graceTimerArmed) {
+      this.addFocusListeners(poll);
+    }
   }
 }

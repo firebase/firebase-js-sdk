@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { _getBrowserName, BrowserName, _isIOS } from './browser';
+import { _getBrowserName, BrowserName, _isIframe, _isIOS } from './browser';
 
 describe('core/util/browser', () => {
   describe('_getBrowserName', () => {
@@ -115,6 +115,30 @@ describe('core/util/browser', () => {
       const userAgent =
         'Mozilla/5.0 (Linux; U; Android 4.0.3; ko-kr; LG-L160L Build/IML74K) AppleWebkit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Chrome/534.30';
       expect(_isIOS(userAgent)).toBe(false);
+    });
+  });
+
+  describe('_isIframe', () => {
+    it('returns false for a top-level window', () => {
+      const win = {} as Window;
+      (win as unknown as { top: Window }).top = win;
+      expect(_isIframe(win)).toBe(false);
+    });
+
+    it('returns true when window differs from window.top', () => {
+      const topWin = {} as Window;
+      const iframeWin = { top: topWin } as Window;
+      expect(_isIframe(iframeWin)).toBe(true);
+    });
+
+    it('returns true when accessing window.top throws', () => {
+      const restrictedWin = {};
+      Object.defineProperty(restrictedWin, 'top', {
+        get() {
+          throw new Error('SecurityError');
+        }
+      });
+      expect(_isIframe(restrictedWin as Window)).toBe(true);
     });
   });
 });
