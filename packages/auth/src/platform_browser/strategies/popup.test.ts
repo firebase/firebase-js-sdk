@@ -1121,8 +1121,8 @@ describe('platform_browser/strategies/popup', () => {
       await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT);
       await expect(p4).rejects.toThrow('auth/popup-closed-by-user');
 
-      // 5) Synchronous rejection before pollUserCancellation (!this.pollStopped)
-      // never registers focus/visibility listeners or timers.
+      // 5) Synchronous rejection before pollUserCancellation never registers
+      // focus/visibility listeners or timers.
       underlyingWindow.closed = false;
       const noStorageResolver = makeMockPopupRedirectResolver(
         eventManager,
