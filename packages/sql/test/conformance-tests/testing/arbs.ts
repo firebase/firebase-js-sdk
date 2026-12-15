@@ -97,35 +97,238 @@ export function hostArb(): Arbitrary<Host> {
   );
 }
 
-export function invalidHostArb(): Arbitrary<string> {
+const INVALID_HOST_CHARS = [
+  '/',
+  '?',
+  '#',
+  '@',
+  '\\',
+  '%',
+  ' ',
+  '\t',
+  '\n',
+  '\r',
+  '\x00',
+  '<',
+  '>',
+  '|',
+  '^'
+] as const;
+
+const INVALID_IPV6_CHARS = [
+  'g',
+  'z',
+  ' ',
+  '/',
+  '?',
+  '#',
+  '@',
+  '%',
+  '!'
+] as const;
+
+const ASCII_WHITESPACE_CHARS = [' ', '\t', '\n', '\r'] as const;
+
+type HostTransform = (host: string) => Arbitrary<string>;
+
+function injectInvalidChars(host: string): Arbitrary<string> {
+  const charArb = fc.constantFrom(...INVALID_HOST_CHARS);
+  const maxEdits = Math.max(1, host.length);
+  return fc.oneof(
+    fc
+      .tuple(
+        fc.shuffledSubarray(
+          Array.from({ length: host.length }, (_, i) => i),
+          { minLength: 1 }
+        ),
+        fc.array(charArb, { minLength: maxEdits, maxLength: maxEdits })
+      )
+      .map(([indices, chars]) => {
+        const out = [...host];
+        for (let i = 0; i < indices.length; i++) {
+          out[indices[i]] = chars[i];
+        }
+        return out.join('');
+      }),
+    fc
+      .array(fc.tuple(fc.integer({ min: 0, max: host.length }), charArb), {
+        minLength: 1,
+        maxLength: maxEdits
+      })
+      .map(insertions => {
+        const sorted = [...insertions].sort((a, b) => b[0] - a[0]);
+        const out = [...host];
+        for (const [idx, ch] of sorted) {
+          out.splice(idx, 0, ch);
+        }
+        return out.join('');
+      })
+  );
+}
+
+function injectConsecutiveDots(host: string): Arbitrary<string> {
+  const dotIndices: number[] = [];
+  for (let i = 0; i < host.length; i++) {
+    if (host[i] === '.') {
+      dotIndices.push(i);
+    }
+  }
+
+  const leadingDotArb = fc.oneof(
+    fc.constant(`.${host}`),
+    fc
+      .integer({ min: 1, max: host.length })
+      .map(count => '.'.repeat(count) + host.slice(count))
+  );
+
+  const consecutiveDotArb =
+    dotIndices.length > 0
+      ? fc.constantFrom(...dotIndices).chain(dotIdx => {
+          const maxAfter = Math.max(1, host.length - dotIdx - 1);
+          return fc.oneof(
+            fc
+              .integer({ min: 1, max: 3 })
+              .map(
+                extra =>
+                  host.slice(0, dotIdx) +
+                  '.'.repeat(extra + 1) +
+                  host.slice(dotIdx + 1)
+              ),
+            fc.integer({ min: 1, max: maxAfter }).map(count => {
+              const start = Math.min(dotIdx + 1, host.length);
+              const end = Math.min(start + count, host.length);
+              return (
+                host.slice(0, start) +
+                '.'.repeat(Math.max(1, end - start)) +
+                host.slice(end)
+              );
+            })
+          );
+        })
+      : fc
+          .integer({ min: 2, max: Math.max(2, host.length) })
+          .map(count => '.'.repeat(count) + host.slice(count));
+
+  return fc.oneof(
+    { weight: 1, arbitrary: leadingDotArb },
+    { weight: 1, arbitrary: consecutiveDotArb }
+  );
+}
+
+function prependSchemeOrUserinfo(host: string): Arbitrary<string> {
+  const schemeArb = fc.oneof(
+    { weight: 2, arbitrary: fc.constant('http://') },
+    { weight: 2, arbitrary: fc.constant('https://') },
+    { weight: 1, arbitrary: fc.constant('ftp://') }
+  );
+  const userinfoArb = fc.constantFrom('user@', 'user:pass@');
+  return fc.oneof(
+    { weight: 2, arbitrary: schemeArb.map(scheme => `${scheme}${host}`) },
+    { weight: 2, arbitrary: userinfoArb.map(userinfo => `${userinfo}${host}`) },
+    {
+      weight: 2,
+      arbitrary: fc
+        .tuple(schemeArb, userinfoArb)
+        .map(([scheme, userinfo]) => `${scheme}${userinfo}${host}`)
+    }
+  );
+}
+
+function appendPortOrPath(host: string): Arbitrary<string> {
+  const suffixArb = fc.oneof(
+    fc.constant('/path'),
+    fc.constant('?query=1'),
+    fc.constant('#fragment'),
+    fc.constant('/path?query=1'),
+    fc.constant('/path#fragment'),
+    fc.constant('?query=1#fragment'),
+    fc.constant('/path?query=1#fragment')
+  );
+  return fc.oneof(
+    { weight: 2, arbitrary: portArb().map(port => `${host}:${port}`) },
+    { weight: 2, arbitrary: suffixArb.map(suffix => `${host}${suffix}`) },
+    {
+      weight: 1,
+      arbitrary: fc
+        .tuple(portArb(), suffixArb)
+        .map(([port, suffix]) => `${host}:${port}${suffix}`)
+    }
+  );
+}
+
+function malformedIpv6Arb(): Arbitrary<string> {
+  return fc.oneof(
+    fc.ipV6(),
+    fc.ipV6().map(ip => `${ip}]`),
+    fc.ipV6().map(ip => `[${ip}`),
+    fc
+      .tuple(fc.ipV6(), fc.constantFrom(...INVALID_IPV6_CHARS))
+      .chain(([ip, badChar]) =>
+        fc
+          .integer({ min: 0, max: ip.length })
+          .map(idx => `[${ip.slice(0, idx)}${badChar}${ip.slice(idx)}]`)
+      )
+  );
+}
+
+function emptyOrWhitespaceArb(): Arbitrary<string> {
   return fc.oneof(
     { weight: 1, arbitrary: fc.constant('') },
-    { weight: 1, arbitrary: fc.constant('   ') },
-    { weight: 1, arbitrary: fc.constant('bad host') },
-    { weight: 1, arbitrary: fc.constant('http://example.com') },
-    { weight: 1, arbitrary: fc.constant('example.com:8080') },
-    { weight: 1, arbitrary: fc.constant('user@example.com') },
-    { weight: 1, arbitrary: fc.constant('::1') },
-    { weight: 1, arbitrary: fc.constant('[::1') },
     {
       weight: 1,
       arbitrary: fc
-        .tuple(fc.domain(), portArb())
-        .map(([domain, port]) => `${domain}:${port}`)
-    },
-    {
-      weight: 1,
-      arbitrary: fc
-        .tuple(fc.constantFrom('http://', 'https://'), fc.domain())
-        .map(([scheme, domain]) => `${scheme}${domain}`)
-    },
-    {
-      weight: 1,
-      arbitrary: fc.oneof(
-        fc.ipV6(),
-        fc.tuple(fc.domain(), fc.domain()).map(([a, b]) => `${a} ${b}`)
-      )
+        .array(fc.constantFrom(...ASCII_WHITESPACE_CHARS), {
+          minLength: 1,
+          maxLength: 8
+        })
+        .map(chars => chars.join(''))
     }
+  );
+}
+
+const ALL_HOST_TRANSFORMS: readonly HostTransform[] = [
+  injectInvalidChars,
+  injectConsecutiveDots,
+  prependSchemeOrUserinfo,
+  appendPortOrPath
+];
+
+function validNonIpv6BaseHostArb(): Arbitrary<string> {
+  return fc.oneof(
+    { weight: 3, arbitrary: fc.domain() },
+    { weight: 1, arbitrary: fc.ipV4() }
+  );
+}
+
+function validBaseHostArb(): Arbitrary<string> {
+  return fc.oneof(
+    { weight: 5, arbitrary: fc.domain() },
+    { weight: 2, arbitrary: fc.ipV4() },
+    { weight: 2, arbitrary: fc.ipV6().map(ip => `[${ip}]`) }
+  );
+}
+
+function mutatedHostArb(): Arbitrary<string> {
+  return fc
+    .shuffledSubarray([...ALL_HOST_TRANSFORMS], { minLength: 1 })
+    .chain(transforms => {
+      const baseArb = transforms.includes(injectConsecutiveDots)
+        ? validNonIpv6BaseHostArb()
+        : validBaseHostArb();
+      return baseArb.chain(base =>
+        transforms.reduce<Arbitrary<string>>(
+          (acc, transform) => acc.chain(transform),
+          fc.constant(base)
+        )
+      );
+    });
+}
+
+export function invalidHostArb(): Arbitrary<string> {
+  return fc.oneof(
+    { weight: 7, arbitrary: mutatedHostArb() },
+    { weight: 2, arbitrary: emptyOrWhitespaceArb() },
+    { weight: 1, arbitrary: malformedIpv6Arb() }
   );
 }
 

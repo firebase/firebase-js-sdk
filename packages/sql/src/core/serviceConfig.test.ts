@@ -17,6 +17,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { Code, FirebaseSqlError, FirebaseSqlErrorCategory } from './error';
 import {
   copyServiceConfig,
   ServiceConfig,
@@ -76,6 +77,59 @@ describe('ServiceConfig', () => {
 
       input.schemaName = 'mutated';
       expect(validated.schemaName).toBe('app_data');
+    });
+
+    it.each([
+      'localhost',
+      '127.0.0.1',
+      '[::1]',
+      'placeholder.invalid',
+      'firebasedataconnect.googleapis.com'
+    ])('accepts valid host %j', host => {
+      const validated = validateServiceConfig({
+        ...baseServiceConfig,
+        host
+      });
+      expect(validated.host).toBe(host);
+    });
+
+    it.each([
+      ['empty string', ''],
+      ['spaces only', '   '],
+      ['tab character', 'exa\tmple.com'],
+      ['newline character', 'exa\nmple.com'],
+      ['carriage return', 'exa\rmple.com'],
+      ['NUL control character', 'exa\x00mple.com'],
+      ['DEL control character', 'exa\x7fmple.com'],
+      ['path delimiter', 'example.com/path'],
+      ['query delimiter', 'example.com?a=1'],
+      ['fragment delimiter', 'example.com#x'],
+      ['backslash delimiter', 'example.com\\path'],
+      ['userinfo delimiter', 'user@example.com'],
+      ['percent-encoded dot', 'example%2ecom'],
+      ['percent-encoded slash', 'example%2Fcom'],
+      ['leading dot', '.example.com'],
+      ['consecutive dots', 'example..com'],
+      ['embedded port', 'example.com:8080'],
+      ['scheme prefix', 'http://example.com'],
+      ['unbracketed IPv6', '::1'],
+      ['unclosed IPv6 bracket', '[::1'],
+      ['forbidden host code point', 'example<>.com']
+    ])('rejects invalid host (%s: %j)', (_label, host) => {
+      let caught: unknown;
+      try {
+        validateServiceConfig({
+          ...baseServiceConfig,
+          host
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(FirebaseSqlError);
+      expect((caught as FirebaseSqlError).code).toBe(Code.INVALID_ARGUMENT);
+      expect((caught as FirebaseSqlError).category).toBe(
+        FirebaseSqlErrorCategory.SQL_CLIENT
+      );
     });
   });
 });

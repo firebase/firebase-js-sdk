@@ -100,9 +100,12 @@ export interface ServiceConfig {
    * Custom endpoint hostname (without protocol, port, or path) overriding the default Firebase SQL service host.
    *
    * @remarks
-   * Defaults to `'firebasedataconnect.googleapis.com'`. Must be a bare hostname (for example,
-   * `'localhost'`, `'127.0.0.1'`, `'[::1]'`, or `'example.com'`) with no scheme, port, userinfo,
-   * or path; invalid hostnames cause {@link (getSql:1) | getSql()} to throw
+   * Defaults to `'firebasedataconnect.googleapis.com'`. Must be a non-empty bare hostname (for
+   * example, `'localhost'`, `'127.0.0.1'`, `'[::1]'`, or `'example.com'`). Hostnames containing
+   * schemes, embedded ports, userinfo, paths/queries/fragments, ASCII whitespace or control
+   * characters, URL syntax characters (`/`, `?`, `#`, `@`, `\`, `%`), leading or consecutive dots
+   * (`.example.com`, `example..com`), unbracketed or malformed IPv6 addresses, or other invalid
+   * host code points cause {@link (getSql:1) | getSql()} to throw
    * {@link FirebaseSqlError} (`invalid-argument`).
    */
   host?: string | undefined;
@@ -177,6 +180,12 @@ export function validateRequiredPathSegment(
   }
 }
 
+// ASCII control/whitespace characters (`\x00`-`\x20`, `\x7f`) and URL syntax
+// delimiters (`/`, `?`, `#`, `@`, `\`, `%`) that are never valid in a bare
+// hostname.
+// eslint-disable-next-line no-control-regex
+const INVALID_HOST_CHARS_REGEX = /[\x00-\x20\x7f/?#@\\%]/;
+
 /**
  * Validates that the provided host is a valid hostname.
  *
@@ -186,14 +195,41 @@ function validateHost(host: unknown): void {
   if (host === undefined) {
     return;
   }
+
+  // Per the WHATWG URL standard, delegating solely to `url.hostname = host` is
+  // too permissive for validating a bare hostname:
+  // - `/`, `?`, `#`, and `\` silently truncate the remainder of the string
+  //   (e.g., `example.com/path` becomes `example.com`).
+  // - ASCII tabs and newlines (`\t`, `\n`, `\r`) are silently stripped before
+  //   parsing (e.g., `exa\tmple.com` becomes `example.com`).
+  // - Leading dots (`.example.com`) and consecutive dots (`example..com`) are
+  //   accepted as valid hostnames.
+  // - Percent-encoded sequences like `%2e` are decoded rather than rejected.
+  // Reject non-strings, empty strings, ASCII control/whitespace characters,
+  // URL delimiters/syntax characters (`/`, `?`, `#`, `@`, `\`, `%`), and empty
+  // DNS labels explicitly before delegating the remaining hostname checks
+  // (embedded ports like `example.com:8080`, unbracketed/malformed IPv6 like
+  // `::1` or `[::1`, and forbidden host code points like `<`, `>`, `|`, `^`) to
+  // `URL.hostname`.
+  if (
+    typeof host !== 'string' ||
+    host.length === 0 ||
+    INVALID_HOST_CHARS_REGEX.test(host) ||
+    (!host.startsWith('[') && (host.startsWith('.') || host.includes('..')))
+  ) {
+    throw new FirebaseSqlError(
+      Code.INVALID_ARGUMENT,
+      `Invalid host: "${String(host)}".`,
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+
   const placeholder =
     host === 'placeholder.invalid'
       ? 'placeholder2.invalid'
       : 'placeholder.invalid';
   const url = new URL(`https://${placeholder}`);
-  if (typeof host === 'string') {
-    url.hostname = host;
-  }
+  url.hostname = host;
   if (url.hostname === placeholder || url.hostname === '') {
     throw new FirebaseSqlError(
       Code.INVALID_ARGUMENT,

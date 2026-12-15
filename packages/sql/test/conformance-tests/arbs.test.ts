@@ -136,24 +136,60 @@ describe('arbs', () => {
     );
   });
 
-  it('wrn2hzbf6e invalidHost property values include special invalid hosts', () => {
+  it('wrn2hzbf6e invalidHost property values cover all invalid host categories', () => {
     const hosts: string[] = [];
     fc.assert(
       fc.property(invalidHostArb(), invalidHost => {
         hosts.push(invalidHost);
       })
     );
-    expect(hosts).toEqual(
-      expect.arrayContaining([
-        '',
-        '   ',
-        'bad host',
-        'http://example.com',
-        'example.com:8080',
-        'user@example.com',
-        '::1',
-        '[::1'
-      ])
-    );
+    expect(
+      hosts.some(item => /^$/.test(item)),
+      'hosts matches /^$/'
+    ).toBe(true);
+    expect(
+      hosts.some(item => /^\s+$/.test(item)),
+      'hosts matches /^\\s+$/'
+    ).toBe(true);
+    expect(
+      hosts.some(item => item.includes('..')),
+      'hosts contains ".."'
+    ).toBe(true);
+    expect(
+      hosts.some(item => /^\./.test(item)),
+      'hosts matches /^\\./'
+    ).toBe(true);
+    expect(
+      hosts.some(item => /^https?:\/\//.test(item)),
+      'hosts matches /^https?:\\/\\//'
+    ).toBe(true);
+    expect(
+      hosts.some(item => item.includes('@')),
+      'hosts contains "@"'
+    ).toBe(true);
+    expect(
+      hosts.some(item => /:\d+$/.test(item)),
+      'hosts matches /:\\d+$/'
+    ).toBe(true);
+    expect(
+      hosts.some(item => item.includes('/')),
+      'hosts contains "/"'
+    ).toBe(true);
+    expect(
+      hosts.some(item => item.includes('?')),
+      'hosts contains "?"'
+    ).toBe(true);
+    expect(
+      hosts.some(item => item.includes('#')),
+      'hosts contains "#"'
+    ).toBe(true);
+    expect(
+      hosts.some(item => item.includes('%')),
+      'hosts contains "%"'
+    ).toBe(true);
+    expect(
+      hosts.some(item => item.includes(' ')),
+      'hosts contains " "'
+    ).toBe(true);
   });
 });
