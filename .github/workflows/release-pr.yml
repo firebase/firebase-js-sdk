@@ -69,7 +69,7 @@ jobs:
           git config --global user.email "firebase-oss-bot@google.com"
 
       - name: Create Release Pull Request
-        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # ratchet:changesets/action@v1
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # ratchet:changesets/action@v2.2.0
         with:
           # changesets action can automatically set up a git user
           # but it will be google-actions[bot] which causes CLA problems
