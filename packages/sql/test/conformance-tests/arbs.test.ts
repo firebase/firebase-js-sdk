@@ -23,6 +23,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   hostArb,
+  invalidHostArb,
   invalidPortArb,
   locationArb,
   portArb,
@@ -132,6 +133,27 @@ describe('arbs', () => {
     );
     expect(locations).toEqual(
       expect.arrayContaining(['%2e', '%2E', '%2e%2e', '%2E%2E'])
+    );
+  });
+
+  it('wrn2hzbf6e invalidHost property values include special invalid hosts', () => {
+    const hosts: string[] = [];
+    fc.assert(
+      fc.property(invalidHostArb(), invalidHost => {
+        hosts.push(invalidHost);
+      })
+    );
+    expect(hosts).toEqual(
+      expect.arrayContaining([
+        '',
+        '   ',
+        'bad host',
+        'http://example.com',
+        'example.com:8080',
+        'user@example.com',
+        '::1',
+        '[::1'
+      ])
     );
   });
 });

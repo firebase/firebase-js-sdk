@@ -788,9 +788,7 @@ export class FirebaseSql {
  * `schemaName` return the shared cached instance, including its {@link FirebaseSql.isMutable} and
  * {@link FirebaseSql.setHeaders} state—if the cached instance has already been used, `isMutable` is
  * `false`; use {@link Builder.setHeader} for per-request headers or call {@link terminate} first
- * to obtain a fresh mutable client. Note that if `serviceConfig.host` contains a scheme or path (such
- * as `'http://example.com'`), it does not throw—it resolves to the unintended hostname `'http'` and
- * overwrites the path, so always pass a bare hostname.
+ * to obtain a fresh mutable client.
  *
  * @param serviceConfig - Required service connection configuration (`serviceId` and `location` are mandatory). See {@link ServiceConfig}.
  * @returns The cached or newly created {@link FirebaseSql} client instance.
@@ -800,13 +798,9 @@ export class FirebaseSql {
  * before calling `getSql(serviceConfig)`.
  * @throws {@link FirebaseSqlError} (`invalid-argument`, category `'sql-client'`)
  * Thrown when `serviceConfig` is missing or not an object, `serviceId`, `location`, or
- * `app.options.projectId` is missing, empty, `'.'`, or `'..'`, or `port` is outside `1..65535` or
- * non-integer. Supply valid non-empty `projectId`, `serviceId`, and `location`, and an integer
- * `port` in `1..65535`.
- * @throws `TypeError`
- * Thrown synchronously (before cache lookup) when `serviceConfig.host` cannot be parsed as a valid URL
- * host by `new URL(...)` (such as `''`). Note that a scheme or path in `serviceConfig.host` is not
- * rejected by `URL` and silently produces a wrong endpoint.
+ * `app.options.projectId` is missing, empty, `'.'`, or `'..'`, `host` is not a valid hostname, or
+ * `port` is outside `1..65535` or non-integer. Supply valid non-empty `projectId`, `serviceId`,
+ * and `location`, a valid bare `host` (if provided), and an integer `port` in `1..65535`.
  *
  * @example
  * Initialize Firebase SQL using the default schema:
@@ -859,9 +853,7 @@ export function getSql(serviceConfig: ServiceConfig): FirebaseSql;
  * `schemaName` return the shared cached instance, sharing its {@link FirebaseSql.isMutable} and
  * {@link FirebaseSql.setHeaders} state—if the cached instance has already been used, `isMutable` is
  * `false`; use {@link Builder.setHeader} for per-operation headers, or call {@link terminate} to
- * evict the cached instance and obtain a fresh mutable client. Note that passing a scheme or path
- * in `serviceConfig.host` does not throw and silently produces a wrong endpoint (for example,
- * `'http://example.com'` resolves to hostname `'http'`).
+ * evict the cached instance and obtain a fresh mutable client.
  *
  * @param app - The {@link @firebase/app#FirebaseApp} instance whose `projectId`, Auth, and App Check providers will be used.
  * @param serviceConfig - Required service connection configuration (`serviceId` and `location` are mandatory). See {@link ServiceConfig}.
@@ -871,12 +863,8 @@ export function getSql(serviceConfig: ServiceConfig): FirebaseSql;
  * Thrown when `app` is not an object with an `options` property (note that passing `undefined` as
  * `app` falls back to the default app via `getApp()`, which throws `FirebaseError` `app/no-app` if
  * no default app exists), `serviceConfig` is null or not an object, `app.options.projectId`,
- * `serviceId`, or `location` is missing, empty, `'.'`, or `'..'`, or `port` is not an integer in
- * `1..65535`.
- * @throws `TypeError`
- * Thrown synchronously (before cache lookup) when `serviceConfig.host` cannot be parsed as a valid URL
- * host by `new URL(...)` (such as `''`). Note that a scheme or path in `serviceConfig.host` is not
- * rejected by `URL` and silently produces a wrong endpoint.
+ * `serviceId`, or `location` is missing, empty, `'.'`, or `'..'`, `host` is not a valid hostname,
+ * or `port` is not an integer in `1..65535`.
  *
  * @example
  * Initialize Firebase SQL with an explicit `FirebaseApp` using the default schema:

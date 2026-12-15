@@ -97,6 +97,50 @@ export function hostArb(): Arbitrary<Host> {
   );
 }
 
+function isInvalidHost(host: string): boolean {
+  const placeholder =
+    host === 'placeholder.invalid'
+      ? 'placeholder2.invalid'
+      : 'placeholder.invalid';
+  const url = new URL(`https://${placeholder}`);
+  url.hostname = host;
+  return url.hostname === placeholder || url.hostname === '';
+}
+
+export function invalidHostArb(): Arbitrary<string> {
+  return fc
+    .oneof(
+      { weight: 1, arbitrary: fc.constant('') },
+      { weight: 1, arbitrary: fc.constant('   ') },
+      { weight: 1, arbitrary: fc.constant('bad host') },
+      { weight: 1, arbitrary: fc.constant('http://example.com') },
+      { weight: 1, arbitrary: fc.constant('example.com:8080') },
+      { weight: 1, arbitrary: fc.constant('user@example.com') },
+      { weight: 1, arbitrary: fc.constant('::1') },
+      { weight: 1, arbitrary: fc.constant('[::1') },
+      {
+        weight: 1,
+        arbitrary: fc
+          .tuple(fc.domain(), portArb())
+          .map(([domain, port]) => `${domain}:${port}`)
+      },
+      {
+        weight: 1,
+        arbitrary: fc
+          .tuple(fc.constantFrom('http://', 'https://'), fc.domain())
+          .map(([scheme, domain]) => `${scheme}${domain}`)
+      },
+      {
+        weight: 1,
+        arbitrary: fc.oneof(
+          fc.ipV6(),
+          fc.tuple(fc.domain(), fc.domain()).map(([a, b]) => `${a} ${b}`)
+        )
+      }
+    )
+    .filter(isInvalidHost);
+}
+
 export interface PortArbParameters {
   exclude: number | undefined;
 }

@@ -22,7 +22,7 @@ import { FirebaseSqlErrorCategory, Code, FirebaseSqlError } from './error';
  * initialized via {@link (getSql:1) | getSql()}.
  *
  * @remarks
- * Passed to {@link (getSql:1) | getSql()}, which validates `serviceId`, `location`, and `port`,
+ * Passed to {@link (getSql:1) | getSql()}, which validates `serviceId`, `location`, `host`, and `port`,
  * creates a shallow frozen copy, and resolves the PostgREST endpoint URL as
  * `{http|https}://{host}[:{port}]/v1/projects/{projectId}/locations/{location}/services/{serviceId}/postgrest`.
  *
@@ -97,15 +97,13 @@ export interface ServiceConfig {
   location: string;
 
   /**
-   * Custom endpoint hostname (without protocol or path) overriding the default Firebase SQL service host.
+   * Custom endpoint hostname (without protocol, port, or path) overriding the default Firebase SQL service host.
    *
    * @remarks
-   * Defaults to `'firebasedataconnect.googleapis.com'`. Must be a bare hostname (optionally
-   * `host:port`) with no scheme or path. Only values rejected by the WHATWG `URL` parser when
-   * prefixed with `https://` (such as `''`) cause {@link (getSql:1) | getSql()} to throw a
-   * `TypeError`; passing a scheme or path is not rejected and silently produces a wrong endpoint
-   * (for example, `'http://example.com'` resolves to hostname `'http'`, and any path segment is
-   * overwritten).
+   * Defaults to `'firebasedataconnect.googleapis.com'`. Must be a bare hostname (for example,
+   * `'localhost'`, `'127.0.0.1'`, `'[::1]'`, or `'example.com'`) with no scheme, port, userinfo,
+   * or path; invalid hostnames cause {@link (getSql:1) | getSql()} to throw
+   * {@link FirebaseSqlError} (`invalid-argument`).
    */
   host?: string | undefined;
 
@@ -180,6 +178,32 @@ export function validateRequiredPathSegment(
 }
 
 /**
+ * Validates that the provided host is a valid hostname.
+ *
+ * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and `FirebaseSqlErrorCategory.SQL_CLIENT` if host is invalid.
+ */
+function validateHost(host: unknown): void {
+  if (host === undefined) {
+    return;
+  }
+  const placeholder =
+    host === 'placeholder.invalid'
+      ? 'placeholder2.invalid'
+      : 'placeholder.invalid';
+  const url = new URL(`https://${placeholder}`);
+  if (typeof host === 'string') {
+    url.hostname = host;
+  }
+  if (url.hostname === placeholder || url.hostname === '') {
+    throw new FirebaseSqlError(
+      Code.INVALID_ARGUMENT,
+      `Invalid host: "${String(host)}".`,
+      FirebaseSqlErrorCategory.SQL_CLIENT
+    );
+  }
+}
+
+/**
  * Validates that the provided port is a valid TCP port number.
  *
  * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and `FirebaseSqlErrorCategory.SQL_CLIENT` if port is invalid.
@@ -204,8 +228,8 @@ function validatePort(port: unknown): void {
 
 /**
  * Copies the given `ServiceConfig` via {@link copyServiceConfig}, freezes the copy in
- * place, validates required fields (`serviceId`, `location`) and optional `port`, and returns the
- * frozen copy.
+ * place, validates required fields (`serviceId`, `location`) and optional `host` and `port`, and
+ * returns the frozen copy.
  *
  * @returns a frozen shallow copy of the ServiceConfig.
  * @throws `FirebaseSqlError` with `Code.INVALID_ARGUMENT` and `FirebaseSqlErrorCategory.SQL_CLIENT` if `serviceConfig` is missing or any validated field is invalid.
@@ -227,6 +251,7 @@ export function validateServiceConfig(
 
   validateRequiredPathSegment('serviceId', serviceConfig.serviceId);
   validateRequiredPathSegment('location', serviceConfig.location);
+  validateHost(serviceConfig.host);
   validatePort(serviceConfig.port);
 
   return serviceConfig;

@@ -25,7 +25,11 @@ import { beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { getSql } from '../../src/api/FirebaseSql';
 import { registerSql } from '../../src/register';
 
-import { invalidPortArb, serviceConfigArb } from './testing/arbs';
+import {
+  invalidHostArb,
+  invalidPortArb,
+  serviceConfigArb
+} from './testing/arbs';
 import { expectThrowsFirebaseSqlError } from './testing/errors';
 import { deleteAllApps } from './testing/firebase_app_management';
 import { wordRegExp } from './testing/word_regexp';
@@ -201,6 +205,29 @@ describe('settings.invalid', () => {
           expect(error.message, 'message').toMatch(wordRegExp('1'));
           expect(error.message, 'message').toMatch(wordRegExp('65535'));
           expect(error.message, 'message').toMatch(wordRegExp(`${port}`));
+        }
+      )
+    );
+  });
+
+  it('pzmh367t8q getSql(invalid host) throws', () => {
+    initializeApp({ projectId: 'test-project' });
+    fc.assert(
+      fc.property(
+        invalidHostArb(),
+        serviceConfigArb(),
+        (host, serviceConfig) => {
+          serviceConfig.host = host;
+          const error = expectThrowsFirebaseSqlError(() =>
+            getSql(serviceConfig)
+          );
+          expect(error.code, 'code').toBe('invalid-argument');
+          expect(error.category, 'category').toBe('sql-client');
+          expect(error.message, 'message').toMatch(wordRegExp('host', 'i'));
+          expect(error.message, 'message').toMatch(wordRegExp('invalid', 'i'));
+          expect(error.message, 'message').toMatch(
+            wordRegExp(host, { onEmpty: 'skip' })
+          );
         }
       )
     );

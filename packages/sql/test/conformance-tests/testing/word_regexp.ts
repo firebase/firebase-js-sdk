@@ -15,8 +15,21 @@
  * limitations under the License.
  */
 
-export function wordRegExp(word: string, flags?: 'i' | undefined): RegExp {
+export interface WordRegExpOptions {
+  flags?: 'i' | undefined;
+  onEmpty?: 'skip' | undefined;
+}
+
+export function wordRegExp(
+  word: string,
+  options?: 'i' | Readonly<WordRegExpOptions> | undefined
+): RegExp {
+  const flags = typeof options === 'string' ? options : options?.flags;
+  const onEmpty = typeof options === 'string' ? undefined : options?.onEmpty;
   if (word.length === 0) {
+    if (onEmpty === 'skip') {
+      return /.*/;
+    }
     throw new Error('word must not be empty');
   }
   // @ts-expect-error -- RegExp.escape is available at runtime but missing from TypeScript 5.5 lib types.

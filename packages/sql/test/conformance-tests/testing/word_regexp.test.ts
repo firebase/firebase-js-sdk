@@ -75,6 +75,23 @@ describe('wordRegExp', () => {
   });
 
   it('throws on an empty word', () => {
-    expect(() => wordRegExp('')).toThrow();
+    expect(() => wordRegExp('')).toThrow('word must not be empty');
+  });
+
+  it("matches any string on an empty word when onEmpty is 'skip'", () => {
+    const re = wordRegExp('', { onEmpty: 'skip' });
+    expect('Invalid host: "".').toMatch(re);
+    expect('').toMatch(re);
+
+    const reCaseInsensitive = wordRegExp('', { flags: 'i', onEmpty: 'skip' });
+    expect('Invalid host: "".').toMatch(reCaseInsensitive);
+    expect('').toMatch(reCaseInsensitive);
+  });
+
+  it("still applies word boundaries and flags when onEmpty is 'skip' and word is non-empty", () => {
+    const re = wordRegExp('host', { flags: 'i', onEmpty: 'skip' });
+    expect('Host').toMatch(re);
+    expect('Invalid Host value').toMatch(re);
+    expect('hosted').not.toMatch(re);
   });
 });
