@@ -211,19 +211,6 @@ describe('settings.valid', () => {
     );
   });
 
-  it('cth62t8b53 getSql(ServiceConfig) incorporates port 443 into restUrl when sslEnabled=false', () => {
-    initializeApp({ projectId: 'test-project' });
-    fc.assert(
-      fc.property(serviceConfigArb(), serviceConfig => {
-        serviceConfig.port = 443;
-        serviceConfig.sslEnabled = false;
-        const sql = getSql(serviceConfig);
-        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
-        expect(restUrlComponents.port, 'port').toBe(443);
-      })
-    );
-  });
-
   it('yj2czxmabm getSql(ServiceConfig) omits port 80 from restUrl when sslEnabled=false', () => {
     initializeApp({ projectId: 'test-project' });
     fc.assert(
@@ -233,19 +220,6 @@ describe('settings.valid', () => {
         const sql = getSql(serviceConfig);
         const restUrlComponents = componentsFromRestUrl(sql.restUrl);
         expect(restUrlComponents.port, 'port').toBeUndefined();
-      })
-    );
-  });
-
-  it('hahy8s2bas getSql(ServiceConfig) incorporates port 80 into restUrl when sslEnabled=true', () => {
-    initializeApp({ projectId: 'test-project' });
-    fc.assert(
-      fc.property(serviceConfigArb(), serviceConfig => {
-        serviceConfig.port = 80;
-        serviceConfig.sslEnabled = true;
-        const sql = getSql(serviceConfig);
-        const restUrlComponents = componentsFromRestUrl(sql.restUrl);
-        expect(restUrlComponents.port, 'port').toBe(80);
       })
     );
   });

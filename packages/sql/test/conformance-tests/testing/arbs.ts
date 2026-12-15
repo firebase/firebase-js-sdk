@@ -106,12 +106,11 @@ export function portArb(
 ): Arbitrary<number> {
   const exclude = parameters?.exclude;
   const weightedArbs: Array<{ weight: number; arbitrary: Arbitrary<number> }> =
-    [{ weight: 10, arbitrary: fc.integer({ min: 1, max: 65535 }) }];
-  if (exclude !== 80) {
-    weightedArbs.push({ weight: 1, arbitrary: fc.constant(80) });
-  }
-  if (exclude !== 443) {
-    weightedArbs.push({ weight: 1, arbitrary: fc.constant(443) });
+    [{ weight: 6, arbitrary: fc.integer({ min: 1, max: 65535 }) }];
+  for (const specialPort of [1, 80, 443, 65535]) {
+    if (exclude !== specialPort) {
+      weightedArbs.push({ weight: 1, arbitrary: fc.constant(specialPort) });
+    }
   }
   const arb = fc.oneof(...weightedArbs);
   return exclude !== undefined ? arb.filter(port => port !== exclude) : arb;

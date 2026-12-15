@@ -54,10 +54,10 @@ describe('arbs', () => {
         ports.push(port);
       })
     );
-    expect(ports).toEqual(expect.arrayContaining([80, 443]));
+    expect(ports).toEqual(expect.arrayContaining([1, 80, 443, 65535]));
   });
 
-  it('qngk6rrwe7 port(exclude=80) property values excludes 80', () => {
+  it('qngk6rrwe7 port(exclude=80) property values excludes 80 and includes special ports', () => {
     const ports: number[] = [];
     fc.assert(
       fc.property(portArb({ exclude: 80 }), port => {
@@ -65,9 +65,10 @@ describe('arbs', () => {
       })
     );
     expect(ports).not.toContain(80);
+    expect(ports).toEqual(expect.arrayContaining([1, 443, 65535]));
   });
 
-  it('hn8rgs26fy port(exclude=443) property values excludes 443', () => {
+  it('hn8rgs26fy port(exclude=443) property values excludes 443 and includes special ports', () => {
     const ports: number[] = [];
     fc.assert(
       fc.property(portArb({ exclude: 443 }), port => {
@@ -75,6 +76,7 @@ describe('arbs', () => {
       })
     );
     expect(ports).not.toContain(443);
+    expect(ports).toEqual(expect.arrayContaining([1, 80, 65535]));
   });
 
   it('xp26by3wyj schemaName property values include special schema names', () => {
