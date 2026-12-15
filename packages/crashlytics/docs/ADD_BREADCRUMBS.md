@@ -18,7 +18,7 @@ Internally, network traces and session logs are stored in **Cloud Trace** and **
 
 ### Prerequisites
 
-1. You are a current member of the Crashlytics for Web Private Preview
+1. You are a current member of the Crashlytics Logs and Breadcrumbs Private Preview
 2. You have onboarded your web application with Crashlytics for Web
 
 If you have not completed these steps, follow the [general onboarding instructions](../README.md) before continuing with Logs and Breadcrumbs setup.

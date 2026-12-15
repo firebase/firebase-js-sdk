@@ -96,7 +96,7 @@ Update your `build` script in `package.json` to upload and delete source maps au
 
 ## Framework-Specific Best Practices & Gotchas
 
-To ensure smooth integration during the private preview, review these essential best practices:
+To ensure smooth integration during the public preview, review these essential best practices:
 
 ### TypeScript: `verbatimModuleSyntax` Resolution
 
