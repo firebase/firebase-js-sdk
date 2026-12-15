@@ -24,8 +24,11 @@ import { describe, expect, it } from 'vitest';
 import {
   hostArb,
   invalidPortArb,
+  locationArb,
   portArb,
-  schemaNameArb
+  projectIdArb,
+  schemaNameArb,
+  serviceIdArb
 } from './testing/arbs';
 
 describe('arbs', () => {
@@ -92,5 +95,41 @@ describe('arbs', () => {
       })
     );
     expect(ports).toEqual(expect.arrayContaining([-1, 0, 65536]));
+  });
+
+  it('aj3drgyvty projectId property values include percent-encoded dots', () => {
+    const projectIds: string[] = [];
+    fc.assert(
+      fc.property(projectIdArb(), projectId => {
+        projectIds.push(projectId);
+      })
+    );
+    expect(projectIds).toEqual(
+      expect.arrayContaining(['%2e', '%2E', '%2e%2e', '%2E%2E'])
+    );
+  });
+
+  it('za6248p93z serviceId property values include percent-encoded dots', () => {
+    const serviceIds: string[] = [];
+    fc.assert(
+      fc.property(serviceIdArb(), serviceId => {
+        serviceIds.push(serviceId);
+      })
+    );
+    expect(serviceIds).toEqual(
+      expect.arrayContaining(['%2e', '%2E', '%2e%2e', '%2E%2E'])
+    );
+  });
+
+  it('fdky7x2khk location property values include percent-encoded dots', () => {
+    const locations: string[] = [];
+    fc.assert(
+      fc.property(locationArb(), location => {
+        locations.push(location);
+      })
+    );
+    expect(locations).toEqual(
+      expect.arrayContaining(['%2e', '%2E', '%2e%2e', '%2E%2E'])
+    );
   });
 });

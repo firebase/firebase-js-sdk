@@ -22,8 +22,12 @@ import type { ServiceConfig } from '../../../src/core/serviceConfig';
 export function pathSegmentArb(): Arbitrary<string> {
   return fc
     .oneof(
-      fc.string({ minLength: 1 }),
-      fc.string({ minLength: 1, unit: 'grapheme' })
+      { weight: 3, arbitrary: fc.string({ minLength: 1 }) },
+      { weight: 3, arbitrary: fc.string({ minLength: 1, unit: 'grapheme' }) },
+      { weight: 1, arbitrary: fc.constant('%2e') },
+      { weight: 1, arbitrary: fc.constant('%2E') },
+      { weight: 1, arbitrary: fc.constant('%2e%2e') },
+      { weight: 1, arbitrary: fc.constant('%2E%2E') }
     )
     .filter(s => s !== '.' && s !== '..');
 }
