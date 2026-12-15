@@ -226,7 +226,7 @@ describe('settings.invalid', () => {
           expect(error.message, 'message').toMatch(wordRegExp('host', 'i'));
           expect(error.message, 'message').toMatch(wordRegExp('invalid', 'i'));
           expect(error.message, 'message').toMatch(
-            wordRegExp(host, { onEmpty: 'skip' })
+            wordRegExp(`${host}`, { onEmpty: 'skip' })
           );
         }
       )
