@@ -18,16 +18,16 @@ Internally, network traces and session logs are stored in **Cloud Trace** and **
 
 ### Prerequisites
 
-1. You are a current member of the Crashlytics for Web Private Preview
+1. You are a current member of the Crashlytics Logs and Breadcrumbs Private Preview
 2. You have onboarded your web application with Crashlytics for Web
 
-If you have not completed these steps, follow the [general onboarding instructions](../README.md) before continuing with Logs and Breadcrumbs setup.
+If you have not completed these steps, follow the [Crashlytics for Web getting started guide](https://firebase.google.com/docs/crashlytics/web/get-started) before continuing with Logs and Breadcrumbs setup.
 
 **Don't want to do this manually?** Try pointing your agent at this doc to enable logs and breadcrumbs.
 
 ### Step 1: Enable Crashlytics Logs and Breadcrumbs
 
-Run the following command using **Firebase CLI v15.34.2 or later**:
+Run the following command using **Firebase CLI v15.35.0 or later**:
 
 ```sh
 # Enable the logs breadcrumbs experiment and APIs
@@ -152,6 +152,6 @@ As a private preview customer, your feedback directly shapes this feature before
 
 - ✉️ **Email us**: [crashlytics-web@google.com](mailto:crashlytics-web@google.com)
 - 📝 **Feedback Form**: [Submit Feedback](https://forms.gle/Us8GM4YuYcYZyRNK9)
-- 📚 **GitHub Documentation**:
-  - [Advanced Usage Guide](https://github.com/firebase/firebase-js-sdk/blob/crashlytics2/packages/crashlytics/docs/ADVANCED_USAGE.md)
-  - [Configuration Guide](https://github.com/firebase/firebase-js-sdk/blob/crashlytics2/packages/crashlytics/docs/CONFIGURATION.md)
+- 📚 **Documentation**:
+  - [Get started with Crashlytics for Web](https://firebase.google.com/docs/crashlytics/web/get-started)
+  - [Customize crash reports for Web](https://firebase.google.com/docs/crashlytics/web/customize-crash-reports)
