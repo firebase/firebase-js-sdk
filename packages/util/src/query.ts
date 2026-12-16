@@ -49,7 +49,7 @@ export function querystringDecode(querystring: string): Record<string, string> {
   tokens.forEach(token => {
     if (token) {
       const [key, value] = token.split('=');
-      obj[safeDecodeURIComponent(key)] = safeDecodeURIComponent(value);
+      obj[safeDecodeURIComponent(key)] = safeDecodeURIComponent(value ?? '');
     }
   });
   return obj;
