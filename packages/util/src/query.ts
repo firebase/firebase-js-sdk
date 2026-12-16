@@ -49,10 +49,20 @@ export function querystringDecode(querystring: string): Record<string, string> {
   tokens.forEach(token => {
     if (token) {
       const [key, value] = token.split('=');
-      obj[decodeURIComponent(key)] = decodeURIComponent(value);
+      obj[safeDecodeURIComponent(key)] = safeDecodeURIComponent(value);
     }
   });
   return obj;
+}
+
+// A malformed escape such as a lone `%` makes decodeURIComponent throw. Keep
+// such text as it is, so one bad parameter does not break the whole decode.
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 /**
