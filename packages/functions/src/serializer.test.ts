@@ -157,12 +157,16 @@ describe('Serializer', () => {
     expect(() => encode(NaN)).toThrow();
   });
 
-  it('fails to decode unknown type', () => {
-    expect(() =>
+  it('decodes an object with an unknown @type as a plain object', () => {
+    expect(
       decode({
-        '@type': 'unknown',
-        value: 'should be ignored'
+        '@type': 'Person',
+        name: 'Ada',
+        id: {
+          '@type': 'type.googleapis.com/google.protobuf.Int64Value',
+          value: '1099511627776'
+        }
       })
-    ).toThrow();
+    ).toEqual({ '@type': 'Person', name: 'Ada', id: 1099511627776 });
   });
 });
