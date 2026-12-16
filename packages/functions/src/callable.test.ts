@@ -338,6 +338,22 @@ describe('Firebase Functions > Call', () => {
     mockFetch.mockRestore();
   });
 
+  it('returns a result object with an unknown @type key', async () => {
+    const functions = createTestService(app, region);
+    const result = { '@type': 'Person', name: 'Ada' };
+    const mockFetch = vi.spyOn(functions, 'fetchImpl' as any).mockResolvedValue(
+      new Response(JSON.stringify({ result }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+
+    const func = httpsCallable(functions, 'jsonLd');
+    expect((await func({})).data).toEqual(result);
+
+    mockFetch.mockRestore();
+  });
+
   it('aborts in-flight call when AbortSignal is triggered', async () => {
     const functions = createTestService(app, region);
     const controller = new AbortController();
