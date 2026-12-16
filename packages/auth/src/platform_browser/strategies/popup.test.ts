@@ -35,10 +35,12 @@ import { AuthEventManager } from '../../core/auth/auth_event_manager';
 import { AuthErrorCode } from '../../core/errors';
 import { OAuthProvider } from '../../core/providers/oauth';
 import { UserCredentialImpl } from '../../core/user/user_credential_impl';
+import * as browser from '../../core/util/browser';
 import * as eid from '../../core/util/event_id';
 import { AuthPopup } from '../util/popup';
 import * as idpTasks from '../../core/strategies/idp';
 import {
+  _getAuthEventTimeout,
   _Timeout,
   _POLL_WINDOW_CLOSE_TIMEOUT,
   linkWithPopup,
@@ -48,6 +50,7 @@ import {
 import { _getInstance } from '../../core/util/instantiator';
 import { _createError } from '../../core/util/assert';
 
+vi.mock('../../core/util/browser', { spy: true });
 vi.mock('../../core/util/event_id', { spy: true });
 vi.mock('../../core/strategies/idp', { spy: true });
 const MATCHING_EVENT_ID = 'matching-event-id';
@@ -210,7 +213,7 @@ describe('platform_browser/strategies/popup', () => {
       delay(() => {
         underlyingWindow.closed = true;
         pendingTimeouts[_POLL_WINDOW_CLOSE_TIMEOUT.get()]();
-        pendingTimeouts[_Timeout.AUTH_EVENT]();
+        pendingTimeouts[_getAuthEventTimeout()]();
       });
       iframeEvent({
         type: AuthEventType.SIGN_IN_VIA_POPUP
@@ -383,7 +386,7 @@ describe('platform_browser/strategies/popup', () => {
       delay(() => {
         underlyingWindow.closed = true;
         pendingTimeouts[_POLL_WINDOW_CLOSE_TIMEOUT.get()]();
-        pendingTimeouts[_Timeout.AUTH_EVENT]();
+        pendingTimeouts[_getAuthEventTimeout()]();
       });
       iframeEvent({
         type: AuthEventType.LINK_VIA_POPUP
@@ -563,7 +566,7 @@ describe('platform_browser/strategies/popup', () => {
       delay(() => {
         underlyingWindow.closed = true;
         pendingTimeouts[_POLL_WINDOW_CLOSE_TIMEOUT.get()]();
-        pendingTimeouts[_Timeout.AUTH_EVENT]();
+        pendingTimeouts[_getAuthEventTimeout()]();
       });
       iframeEvent({
         type: AuthEventType.REAUTH_VIA_POPUP
@@ -612,6 +615,10 @@ describe('platform_browser/strategies/popup', () => {
       vi.mocked(window.setTimeout).mockRestore();
       vi.mocked(window.clearTimeout).mockRestore();
       vi.useFakeTimers();
+      // Default to top-level desktop Chrome/Edge/Safari (Vitest browser tests run in an iframe).
+      vi.spyOn(browser, '_isFirefox').mockReturnValue(false);
+      vi.spyOn(browser, '_isMobileBrowser').mockReturnValue(false);
+      vi.spyOn(browser, '_isIframe').mockReturnValue(false);
     });
 
     afterEach(() => {
@@ -690,7 +697,8 @@ describe('platform_browser/strategies/popup', () => {
       );
       await flushMicrotasks();
 
-      // Popup closes before event arrives; poll detects closure and arms AUTH_EVENT grace timer.
+      // Popup closes before event arrives; poll detects closure and arms grace timer.
+      vi.spyOn(browser, '_isFirefox').mockReturnValue(true);
       underlyingWindow.closed = true;
       await vi.advanceTimersByTimeAsync(_POLL_WINDOW_CLOSE_TIMEOUT.get());
       await vi.advanceTimersByTimeAsync(500);
@@ -778,8 +786,11 @@ describe('platform_browser/strategies/popup', () => {
       await expect(reauthPromise).resolves.toBe(reauthCred);
     });
 
-    it('rejects genuine popup close after a 2000ms AUTH_EVENT grace period', async () => {
+    it('rejects genuine popup close quickly on top-level desktop browsers', async () => {
+      expect(_POLL_WINDOW_CLOSE_TIMEOUT.get()).toBe(250);
+      expect(_Timeout.AUTH_EVENT_SHORT).toBe(300);
       expect(_Timeout.AUTH_EVENT).toBe(2000);
+      expect(_getAuthEventTimeout()).toBe(_Timeout.AUTH_EVENT_SHORT);
 
       let settled: string | Error | null = null;
       const promise = signInWithPopup(auth, provider, resolver);
@@ -794,13 +805,396 @@ describe('platform_browser/strategies/popup', () => {
       await flushMicrotasks();
 
       underlyingWindow.closed = true;
-      // Poll detects closure at _POLL_WINDOW_CLOSE_TIMEOUT (2000ms) and arms 2000ms grace.
+      // Poll detects closure at 250ms and arms the 300ms short grace timer.
       await vi.advanceTimersByTimeAsync(_POLL_WINDOW_CLOSE_TIMEOUT.get());
-      await vi.advanceTimersByTimeAsync(1999);
+      await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT - 1);
       expect(settled).toBeNull();
 
       await vi.advanceTimersByTimeAsync(1);
       await expect(promise).rejects.toThrow('auth/popup-closed-by-user');
+    });
+
+    it('allows matching auth event inside the 300ms short grace window on top-level desktop', async () => {
+      const cred = new UserCredentialImpl({
+        user: testUser(auth, 'uid'),
+        providerId: ProviderId.GOOGLE,
+        operationType: OperationType.SIGN_IN
+      });
+      let resolveSignIn!: (c: UserCredentialImpl) => void;
+      idpStubs._signIn.mockReturnValue(
+        new Promise<UserCredentialImpl>(resolve => {
+          resolveSignIn = resolve;
+        })
+      );
+
+      let settled: string | Error | null = null;
+      const promise = signInWithPopup(auth, provider, resolver);
+      promise.then(
+        () => {
+          settled = 'resolved';
+        },
+        err => {
+          settled = err as Error;
+        }
+      );
+      await flushMicrotasks();
+
+      underlyingWindow.closed = true;
+      await vi.advanceTimersByTimeAsync(_POLL_WINDOW_CLOSE_TIMEOUT.get());
+      await vi.advanceTimersByTimeAsync(200);
+      expect(settled).toBeNull();
+
+      eventManager.onEvent({
+        ...BASE_AUTH_EVENT,
+        eventId: MATCHING_EVENT_ID,
+        type: AuthEventType.SIGN_IN_VIA_POPUP
+      });
+      expect(vi.getTimerCount()).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(settled).toBeNull();
+
+      resolveSignIn(cred);
+      await expect(promise).resolves.toBe(cred);
+    });
+
+    it.each([
+      ['Firefox desktop', '_isFirefox' as const],
+      ['mobile browser', '_isMobileBrowser' as const],
+      ['iframe-embedded app', '_isIframe' as const]
+    ])(
+      'keeps 2000ms AUTH_EVENT grace period on %s for genuine close and delayed auth events',
+      async (_label, envHelper) => {
+        vi.spyOn(browser, envHelper).mockReturnValue(true);
+        expect(_getAuthEventTimeout()).toBe(_Timeout.AUTH_EVENT);
+
+        // 1) Genuine close waits full 2000ms grace after closure is detected.
+        let settled: string | Error | null = null;
+        const closePromise = signInWithPopup(auth, provider, resolver);
+        closePromise.then(
+          () => {
+            settled = 'resolved';
+          },
+          err => {
+            settled = err as Error;
+          }
+        );
+        await flushMicrotasks();
+
+        underlyingWindow.closed = true;
+        await vi.advanceTimersByTimeAsync(_POLL_WINDOW_CLOSE_TIMEOUT.get());
+        await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT - 1);
+        expect(settled).toBeNull();
+
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(closePromise).rejects.toThrow('auth/popup-closed-by-user');
+
+        // 2) Delayed auth event arriving at 1500ms after popup close still succeeds.
+        underlyingWindow.closed = false;
+        const cred = new UserCredentialImpl({
+          user: testUser(auth, 'uid'),
+          providerId: ProviderId.GOOGLE,
+          operationType: OperationType.SIGN_IN
+        });
+        let resolveSignIn!: (c: UserCredentialImpl) => void;
+        idpStubs._signIn.mockReturnValue(
+          new Promise<UserCredentialImpl>(resolve => {
+            resolveSignIn = resolve;
+          })
+        );
+
+        let delayedSettled: string | Error | null = null;
+        const delayedPromise = signInWithPopup(auth, provider, resolver);
+        delayedPromise.then(
+          () => {
+            delayedSettled = 'resolved';
+          },
+          err => {
+            delayedSettled = err as Error;
+          }
+        );
+        await flushMicrotasks();
+
+        underlyingWindow.closed = true;
+        await vi.advanceTimersByTimeAsync(_POLL_WINDOW_CLOSE_TIMEOUT.get());
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(delayedSettled).toBeNull();
+
+        eventManager.onEvent({
+          ...BASE_AUTH_EVENT,
+          eventId: MATCHING_EVENT_ID,
+          type: AuthEventType.SIGN_IN_VIA_POPUP
+        });
+        expect(vi.getTimerCount()).toBe(0);
+
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(delayedSettled).toBeNull();
+
+        resolveSignIn(cred);
+        await expect(delayedPromise).resolves.toBe(cred);
+      }
+    );
+
+    it('detects popup close immediately on opener window focus without waiting for poll interval', async () => {
+      let settled: string | Error | null = null;
+      const promise = signInWithPopup(auth, provider, resolver);
+      promise.then(
+        () => {
+          settled = 'resolved';
+        },
+        err => {
+          settled = err as Error;
+        }
+      );
+      await flushMicrotasks();
+      expect(vi.getTimerCount()).toBe(1);
+
+      // User closes popup and focus immediately returns to opener window.
+      underlyingWindow.closed = true;
+      window.dispatchEvent(new Event('focus'));
+
+      // Poll timer replaced by single short grace timer.
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT - 1);
+      expect(settled).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(promise).rejects.toThrow('auth/popup-closed-by-user');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('detects popup close on document visibilitychange to visible, and ignores hidden', async () => {
+      let visibilityState: DocumentVisibilityState = 'hidden';
+      const visibilitySpy = vi
+        .spyOn(document, 'visibilityState', 'get')
+        .mockImplementation(() => visibilityState);
+
+      try {
+        let settled: string | Error | null = null;
+        const promise = signInWithPopup(auth, provider, resolver);
+        promise.then(
+          () => {
+            settled = 'resolved';
+          },
+          err => {
+            settled = err as Error;
+          }
+        );
+        await flushMicrotasks();
+
+        // Transition to hidden must not trigger closure detection early.
+        underlyingWindow.closed = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(vi.getTimerCount()).toBe(1);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(settled).toBeNull();
+
+        // Transition back to visible detects closure immediately and arms 300ms grace.
+        visibilityState = 'visible';
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(vi.getTimerCount()).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT - 1);
+        expect(settled).toBeNull();
+
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(promise).rejects.toThrow('auth/popup-closed-by-user');
+      } finally {
+        visibilitySpy.mockRestore();
+      }
+    });
+
+    it('does not leak timers on focus while popup is open, and does not reset grace timer on repeated focus', async () => {
+      let settled: string | Error | null = null;
+      const promise = signInWithPopup(auth, provider, resolver);
+      promise.then(
+        () => {
+          settled = 'resolved';
+        },
+        err => {
+          settled = err as Error;
+        }
+      );
+      await flushMicrotasks();
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Focusing opener while popup is still open must keep exactly one poll timer.
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('focus'));
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(settled).toBeNull();
+
+      // Now close popup and arm grace timer via focus.
+      underlyingWindow.closed = true;
+      window.dispatchEvent(new Event('focus'));
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Advance partway through grace and fire repeated focus/visibilitychange events;
+      // grace timer must NOT reset or double-arm.
+      await vi.advanceTimersByTimeAsync(200);
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(vi.getTimerCount()).toBe(1);
+      expect(settled).toBeNull();
+
+      // Remaining 100ms completes the original 300ms grace deadline.
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(promise).rejects.toThrow('auth/popup-closed-by-user');
+    });
+
+    it('cleans up focus and visibilitychange listeners on all exit paths and skips them if already closed', async () => {
+      const addWinSpy = vi.spyOn(window, 'addEventListener');
+      const removeWinSpy = vi.spyOn(window, 'removeEventListener');
+      const addDocSpy = vi.spyOn(document, 'addEventListener');
+      const removeDocSpy = vi.spyOn(document, 'removeEventListener');
+
+      const focusAdds = (): EventListenerOrEventListenerObject[] =>
+        addWinSpy.mock.calls
+          .filter(([type]) => type === 'focus')
+          .map(([, listener]) => listener);
+      const focusRemoves = (): EventListenerOrEventListenerObject[] =>
+        removeWinSpy.mock.calls
+          .filter(([type]) => type === 'focus')
+          .map(([, listener]) => listener);
+      const visAdds = (): EventListenerOrEventListenerObject[] =>
+        addDocSpy.mock.calls
+          .filter(([type]) => type === 'visibilitychange')
+          .map(([, listener]) => listener);
+      const visRemoves = (): EventListenerOrEventListenerObject[] =>
+        removeDocSpy.mock.calls
+          .filter(([type]) => type === 'visibilitychange')
+          .map(([, listener]) => listener);
+
+      // 1) Matching AuthEvent removes the exact registered listeners immediately.
+      const cred = new UserCredentialImpl({
+        user: testUser(auth, 'uid'),
+        providerId: ProviderId.GOOGLE,
+        operationType: OperationType.SIGN_IN
+      });
+      idpStubs._signIn.mockReturnValue(Promise.resolve(cred));
+      const p1 = signInWithPopup(auth, provider, resolver);
+      await flushMicrotasks();
+      expect(focusAdds()).toHaveLength(1);
+      expect(visAdds()).toHaveLength(1);
+      eventManager.onEvent({
+        ...BASE_AUTH_EVENT,
+        eventId: MATCHING_EVENT_ID,
+        type: AuthEventType.SIGN_IN_VIA_POPUP
+      });
+      expect(focusRemoves()).toEqual(focusAdds());
+      expect(visRemoves()).toEqual(visAdds());
+      await expect(p1).resolves.toBe(cred);
+
+      // 2) Consecutive signInWithPopup cancellation removes previous operation's listeners.
+      const p2 = signInWithPopup(auth, provider, resolver);
+      p2.catch(() => {});
+      await flushMicrotasks();
+      const focusAddsForP1AndP2 = focusAdds();
+      const visAddsForP1AndP2 = visAdds();
+      expect(focusAddsForP1AndP2).toHaveLength(2);
+      expect(visAddsForP1AndP2).toHaveLength(2);
+      const p3 = signInWithPopup(auth, provider, resolver);
+      p3.catch(() => {});
+      await expect(p2).rejects.toThrow('auth/cancelled-popup-request');
+      expect(focusRemoves()).toEqual(focusAddsForP1AndP2);
+      expect(visRemoves()).toEqual(visAddsForP1AndP2);
+      await flushMicrotasks();
+      expect(focusAdds()).toHaveLength(3);
+      expect(visAdds()).toHaveLength(3);
+
+      // 3) Genuine popup close removes listeners as soon as closure is detected (before grace fires).
+      underlyingWindow.closed = true;
+      await vi.advanceTimersByTimeAsync(_POLL_WINDOW_CLOSE_TIMEOUT.get());
+      expect(focusRemoves()).toEqual(focusAdds());
+      expect(visRemoves()).toEqual(visAdds());
+      await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT);
+      await expect(p3).rejects.toThrow('auth/popup-closed-by-user');
+
+      // 4) Popup already closed on initial check never registers focus/visibility listeners.
+      const p4 = signInWithPopup(auth, provider, resolver);
+      p4.catch(() => {});
+      await flushMicrotasks();
+      expect(focusAdds()).toHaveLength(3);
+      expect(visAdds()).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT);
+      await expect(p4).rejects.toThrow('auth/popup-closed-by-user');
+
+      // 5) Synchronous rejection before pollUserCancellation never registers
+      // focus/visibility listeners or timers.
+      underlyingWindow.closed = false;
+      const noStorageResolver = makeMockPopupRedirectResolver(
+        eventManager,
+        authPopup,
+        false
+      );
+      const p5 = signInWithPopup(auth, provider, noStorageResolver);
+      p5.catch(() => {});
+      await expect(p5).rejects.toThrow('auth/web-storage-unsupported');
+      expect(focusAdds()).toHaveLength(3);
+      expect(visAdds()).toHaveLength(3);
+      expect(focusRemoves()).toEqual(focusAdds());
+      expect(visRemoves()).toEqual(visAdds());
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('skips close polling and focus/visibility listeners when AuthPopup has no window handle', async () => {
+      const addWinSpy = vi.spyOn(window, 'addEventListener');
+      const addDocSpy = vi.spyOn(document, 'addEventListener');
+      const nullWindowResolver = makeMockPopupRedirectResolver(
+        eventManager,
+        new AuthPopup(null)
+      );
+      const cred = new UserCredentialImpl({
+        user: testUser(auth, 'uid'),
+        providerId: ProviderId.GOOGLE,
+        operationType: OperationType.SIGN_IN
+      });
+      idpStubs._signIn.mockReturnValue(Promise.resolve(cred));
+
+      const promise = signInWithPopup(auth, provider, nullWindowResolver);
+      await flushMicrotasks();
+
+      expect(
+        addWinSpy.mock.calls.filter(([type]) => type === 'focus')
+      ).toHaveLength(0);
+      expect(
+        addDocSpy.mock.calls.filter(([type]) => type === 'visibilitychange')
+      ).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(vi.getTimerCount()).toBe(0);
+
+      eventManager.onEvent({
+        ...BASE_AUTH_EVENT,
+        eventId: MATCHING_EVENT_ID,
+        type: AuthEventType.SIGN_IN_VIA_POPUP
+      });
+      await expect(promise).resolves.toBe(cred);
+    });
+
+    it('detects genuine close quickly for linkWithPopup and reauthenticateWithPopup', async () => {
+      const user = testUser(auth, 'uid');
+
+      const linkPromise = linkWithPopup(user, provider, resolver);
+      linkPromise.catch(() => {});
+      await flushMicrotasks();
+      underlyingWindow.closed = true;
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT);
+      await expect(linkPromise).rejects.toThrow('auth/popup-closed-by-user');
+
+      underlyingWindow.closed = false;
+      const reauthPromise = reauthenticateWithPopup(user, provider, resolver);
+      reauthPromise.catch(() => {});
+      await flushMicrotasks();
+      underlyingWindow.closed = true;
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(_Timeout.AUTH_EVENT_SHORT);
+      await expect(reauthPromise).rejects.toThrow('auth/popup-closed-by-user');
     });
 
     it('does not stop cancellation poll on non-matching auth events', async () => {
@@ -816,7 +1210,7 @@ describe('platform_browser/strategies/popup', () => {
       underlyingWindow.closed = true;
 
       await vi.advanceTimersByTimeAsync(
-        _POLL_WINDOW_CLOSE_TIMEOUT.get() + _Timeout.AUTH_EVENT
+        _POLL_WINDOW_CLOSE_TIMEOUT.get() + _getAuthEventTimeout()
       );
       await expect(promise).rejects.toThrow('auth/popup-closed-by-user');
     });
