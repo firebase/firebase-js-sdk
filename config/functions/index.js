@@ -137,7 +137,7 @@ exports.callTestv2 = onCall(request => {
   return { word: 'hellooo' };
 });
 
-const TEST_EMAIL_PATTERN = /^test\.email\.[^@]+@test\.com$/;
+const TEST_EMAIL_PATTERN = /^test\.email\.[^@]+@test\.com$/i;
 
 function getAdminAuth() {
   if (!getApps().length) {
