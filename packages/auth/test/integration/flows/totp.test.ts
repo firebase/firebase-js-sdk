@@ -18,122 +18,121 @@
 // eslint-disable-next-line import/no-extraneous-dependencies
 import {
   Auth,
+  createUserWithEmailAndPassword,
+  FactorId,
+  getMultiFactorResolver,
   multiFactor,
-  MultiFactorUser,
+  MultiFactorError,
   signInWithEmailAndPassword,
-  getMultiFactorResolver
-} from '@firebase/auth';
-import { FirebaseError } from '@firebase/app';
-import {
-  cleanUpTestInstance,
-  getTestInstance,
-  getTotpCode,
-  email,
-  password,
-  incorrectTotpCode
-} from '../../helpers/integration/helpers';
-
-import {
   TotpMultiFactorGenerator,
   TotpSecret
-} from '../../../src/mfa/assertions/totp';
+} from '@firebase/auth';
+import { FirebaseError } from '@firebase/util';
+import {
+  cleanUpTestInstance,
+  createVerifiedEmailPasswordUser,
+  generateValidPassword,
+  getTestInstance,
+  getTotpCode,
+  incorrectTotpCode,
+  randomEmail
+} from '../../helpers/integration/helpers';
 import { getEmulatorUrl } from '../../helpers/integration/settings';
-let auth: Auth;
-let totpSecret: TotpSecret;
-let displayName: string;
-let totpTimestamp: Date;
-let emulatorUrl: string | null;
-let mfaUser: MultiFactorUser | null;
 
-/**
- * TOTP tests disabled until they can be rewritten without requiring a
- * permanent account.
- */
+const TOTP_DISPLAY_NAME = 'totp-integration-test';
 
-// eslint-disable-next-line no-restricted-properties
-describe.skip(' Integration tests: Mfa enrollment using totp', () => {
-  beforeEach(async () => {
-    emulatorUrl = getEmulatorUrl();
-    if (!emulatorUrl) {
-      mfaUser = null;
+describe.runIf(!getEmulatorUrl())(
+  'Integration tests: Mfa enrollment using totp',
+  () => {
+    let auth: Auth;
+
+    beforeEach(() => {
       auth = getTestInstance();
-      displayName = 'totp-integration-test';
-    }
-  });
+    });
 
-  afterEach(async () => {
-    if (!emulatorUrl) {
-      if (mfaUser && mfaUser.enrolledFactors.length > 0) {
-        for (let i = 0; i < mfaUser.enrolledFactors.length; i++) {
-          await mfaUser.unenroll(mfaUser.enrolledFactors[i]);
-        }
-      }
+    afterEach(async () => {
       await cleanUpTestInstance(auth);
-    }
-  });
+    });
 
-  it('should not enroll if incorrect totp supplied', async ctx => {
-    if (emulatorUrl) {
-      ctx.skip();
-    }
+    it('should not enroll if email is not verified', async () => {
+      const email = randomEmail();
+      const password = await generateValidPassword(auth);
+      const { user } = await createUserWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
+      const mfaUser = multiFactor(user);
+      const session = await mfaUser.getSession();
 
-    const cr = await signInWithEmailAndPassword(auth, email, password);
-    mfaUser = multiFactor(cr.user);
-    const session = await mfaUser.getSession();
-    totpSecret = await TotpMultiFactorGenerator.generateSecret(session);
+      await expect(
+        TotpMultiFactorGenerator.generateSecret(session)
+      ).rejects.toThrow('auth/unverified-email');
+    });
 
-    const multiFactorAssertion =
-      TotpMultiFactorGenerator.assertionForEnrollment(
-        totpSecret,
-        incorrectTotpCode
+    it('should not enroll if incorrect totp supplied', async () => {
+      const { user } = await createVerifiedEmailPasswordUser(auth);
+      const mfaUser = multiFactor(user);
+      const session = await mfaUser.getSession();
+      const totpSecret = await TotpMultiFactorGenerator.generateSecret(session);
+
+      const multiFactorAssertion =
+        TotpMultiFactorGenerator.assertionForEnrollment(
+          totpSecret,
+          incorrectTotpCode
+        );
+
+      await expect(
+        mfaUser.enroll(multiFactorAssertion, TOTP_DISPLAY_NAME)
+      ).rejects.toThrow('auth/invalid-verification-code');
+    });
+
+    it('should enroll using correct otp', async () => {
+      const { user } = await createVerifiedEmailPasswordUser(auth);
+      const mfaUser = multiFactor(user);
+      const session = await mfaUser.getSession();
+      const totpSecret = await TotpMultiFactorGenerator.generateSecret(session);
+      const totpVerificationCode = getTotpCode(
+        totpSecret.secretKey,
+        totpSecret.codeIntervalSeconds,
+        totpSecret.codeLength,
+        new Date()
       );
 
-    await expect(
-      mfaUser.enroll(multiFactorAssertion, displayName)
-    ).rejects.toThrow('auth/invalid-verification-code');
-  });
+      const multiFactorAssertion =
+        TotpMultiFactorGenerator.assertionForEnrollment(
+          totpSecret,
+          totpVerificationCode
+        );
 
-  it('should enroll using correct otp', async ctx => {
-    if (emulatorUrl) {
-      ctx.skip();
-    }
+      await expect(
+        mfaUser.enroll(multiFactorAssertion, TOTP_DISPLAY_NAME)
+      ).resolves.toBeUndefined();
+      expect(mfaUser.enrolledFactors).toHaveLength(1);
+      expect(mfaUser.enrolledFactors[0].factorId).toBe(FactorId.TOTP);
+      expect(mfaUser.enrolledFactors[0].displayName).toBe(TOTP_DISPLAY_NAME);
+    });
+  }
+);
 
-    const cr = await signInWithEmailAndPassword(auth, email, password);
-    mfaUser = multiFactor(cr.user);
-    const session = await mfaUser.getSession();
-    totpSecret = await TotpMultiFactorGenerator.generateSecret(session);
-    totpTimestamp = new Date();
-    const totpVerificationCode = getTotpCode(
-      totpSecret.secretKey,
-      totpSecret.codeIntervalSeconds,
-      totpSecret.codeLength,
-      totpTimestamp
-    );
+describe.runIf(!getEmulatorUrl())(
+  'Integration tests: sign-in for mfa-enrolled users',
+  () => {
+    let auth: Auth;
+    let email: string;
+    let password: string;
+    let enrolledUserUid: string;
+    let totpSecret: TotpSecret;
+    let totpTimestamp: Date;
 
-    const multiFactorAssertion =
-      TotpMultiFactorGenerator.assertionForEnrollment(
-        totpSecret,
-        totpVerificationCode
-      );
-
-    await expect(
-      mfaUser.enroll(multiFactorAssertion, displayName)
-    ).resolves.toBeUndefined();
-  });
-});
-
-// eslint-disable-next-line no-restricted-properties
-describe.skip('Integration tests: sign-in for mfa-enrolled users', () => {
-  beforeEach(async () => {
-    emulatorUrl = getEmulatorUrl();
-    mfaUser = null;
-
-    if (!emulatorUrl) {
+    beforeEach(async () => {
       auth = getTestInstance();
-      displayName = 'totp-integration-test';
+      const created = await createVerifiedEmailPasswordUser(auth);
+      email = created.email;
+      password = created.password;
+      enrolledUserUid = created.user.uid;
 
-      const cr = await signInWithEmailAndPassword(auth, email, password);
-      mfaUser = multiFactor(cr.user);
+      const mfaUser = multiFactor(created.user);
       const session = await mfaUser.getSession();
       totpSecret = await TotpMultiFactorGenerator.generateSecret(session);
       totpTimestamp = new Date();
@@ -150,36 +149,33 @@ describe.skip('Integration tests: sign-in for mfa-enrolled users', () => {
           totpVerificationCode
         );
 
-      await mfaUser.enroll(multiFactorAssertion, displayName);
-    }
-  });
+      await mfaUser.enroll(multiFactorAssertion, TOTP_DISPLAY_NAME);
+      await auth.signOut();
+    });
 
-  afterEach(async () => {
-    if (!emulatorUrl) {
-      if (mfaUser && mfaUser.enrolledFactors.length > 0) {
-        for (let i = 0; i < mfaUser.enrolledFactors.length; i++) {
-          await mfaUser.unenroll(mfaUser.enrolledFactors[i]);
-        }
-      }
+    afterEach(async () => {
       await cleanUpTestInstance(auth);
-    }
-  });
+    });
 
-  it('should not allow sign-in with incorrect totp', async ctx => {
-    let resolver: any;
-    if (emulatorUrl) {
-      ctx.skip();
-    }
-    try {
-      await signInWithEmailAndPassword(auth, email, password);
+    it('should not allow sign-in with incorrect totp', async () => {
+      let mfaError: unknown;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (error) {
+        mfaError = error;
+      }
 
-      throw new Error('Signin should not have been successful');
-    } catch (error) {
-      expect(error).toBeInstanceOf(FirebaseError);
-      expect((error as any).code).toEqual('auth/multi-factor-auth-required');
+      expect(mfaError).toBeInstanceOf(FirebaseError);
+      expect((mfaError as FirebaseError).code).toEqual(
+        'auth/multi-factor-auth-required'
+      );
 
-      resolver = getMultiFactorResolver(auth, error as any);
+      const resolver = getMultiFactorResolver(
+        auth,
+        mfaError as MultiFactorError
+      );
       expect(resolver.hints).toHaveLength(1);
+      expect(resolver.hints[0].factorId).toBe(FactorId.TOTP);
 
       const assertion = TotpMultiFactorGenerator.assertionForSignIn(
         resolver.hints[0].uid,
@@ -189,32 +185,39 @@ describe.skip('Integration tests: sign-in for mfa-enrolled users', () => {
       await expect(resolver.resolveSignIn(assertion)).rejects.toThrow(
         'auth/invalid-verification-code'
       );
-    }
-  });
+    });
 
-  it('should allow sign-in with for correct totp and unenroll successfully', async ctx => {
-    let resolver: any;
-    if (emulatorUrl) {
-      ctx.skip();
-    }
-    try {
-      await signInWithEmailAndPassword(auth, email, password);
+    it('should allow sign-in with correct totp and unenroll successfully', async () => {
+      let mfaError: unknown;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (error) {
+        mfaError = error;
+      }
 
-      throw new Error('Signin should not have been successful');
-    } catch (error) {
-      expect(error).toBeInstanceOf(FirebaseError);
-      expect((error as any).code).toEqual('auth/multi-factor-auth-required');
+      expect(mfaError).toBeInstanceOf(FirebaseError);
+      expect((mfaError as FirebaseError).code).toEqual(
+        'auth/multi-factor-auth-required'
+      );
 
-      resolver = getMultiFactorResolver(auth, error as any);
+      const resolver = getMultiFactorResolver(
+        auth,
+        mfaError as MultiFactorError
+      );
       expect(resolver.hints).toHaveLength(1);
+      expect(resolver.hints[0].factorId).toBe(FactorId.TOTP);
 
-      totpTimestamp.setSeconds(totpTimestamp.getSeconds() + 30);
-
+      // Advance by one TOTP interval so the sign-in OTP differs from the
+      // enrollment OTP (avoiding replay rejection) while staying within
+      // server clock-skew tolerance.
+      const signInTimestamp = new Date(
+        totpTimestamp.getTime() + totpSecret.codeIntervalSeconds * 1000
+      );
       const totpVerificationCode = getTotpCode(
         totpSecret.secretKey,
         totpSecret.codeIntervalSeconds,
         totpSecret.codeLength,
-        totpTimestamp
+        signInTimestamp
       );
 
       const assertion = TotpMultiFactorGenerator.assertionForSignIn(
@@ -222,14 +225,21 @@ describe.skip('Integration tests: sign-in for mfa-enrolled users', () => {
         totpVerificationCode
       );
       const userCredential = await resolver.resolveSignIn(assertion);
-      mfaUser = multiFactor(userCredential.user);
+      expect(userCredential.user.uid).toBe(enrolledUserUid);
 
+      const mfaUser = multiFactor(userCredential.user);
       await expect(
         mfaUser.unenroll(resolver.hints[0].uid)
       ).resolves.toBeUndefined();
-      await expect(
-        signInWithEmailAndPassword(auth, email, password)
-      ).resolves.toBeDefined();
-    }
-  });
-});
+      expect(mfaUser.enrolledFactors).toHaveLength(0);
+
+      await auth.signOut();
+      const postUnenrollCredential = await signInWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
+      expect(postUnenrollCredential.user.uid).toBe(enrolledUserUid);
+    });
+  }
+);
