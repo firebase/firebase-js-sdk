@@ -16,6 +16,8 @@
  */
 
 const assert = require('assert');
+const { getApps, initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
 const { onRequest, onCall } = require('firebase-functions/v2/https');
 
 /*
@@ -134,3 +136,82 @@ exports.timeoutTestv2 = onRequest({ cors: true }, (request, response) => {
 exports.callTestv2 = onCall(request => {
   return { word: 'hellooo' };
 });
+
+const TEST_EMAIL_PATTERN = /^test\.email\.[^@]+@test\.com$/;
+
+function getAdminAuth() {
+  if (!getApps().length) {
+    initializeApp();
+  }
+  return getAuth();
+}
+
+// Marks an ephemeral Auth integration test account's email as verified.
+// Scoped to the caller's own UID and to test.email.*@test.com addresses.
+exports.verifyTestUserEmail = onRequest(
+  {
+    cors: true,
+    maxInstances: 2,
+    concurrency: 20,
+    timeoutSeconds: 10,
+    memory: '256MiB'
+  },
+  async (request, response) => {
+    if (request.method !== 'POST') {
+      response.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+
+    const authHeader = request.get('Authorization') || '';
+    const match = authHeader.match(/^Bearer\s+(\S+)$/i);
+    if (!match) {
+      response.status(401).json({ error: 'Missing Bearer ID token' });
+      return;
+    }
+
+    const auth = getAdminAuth();
+    let decodedToken;
+    try {
+      decodedToken = await auth.verifyIdToken(match[1]);
+    } catch {
+      response.status(401).json({ error: 'Invalid ID token' });
+      return;
+    }
+
+    let userRecord;
+    try {
+      userRecord = await auth.getUser(decodedToken.uid);
+    } catch (err) {
+      if (err && err.code === 'auth/user-not-found') {
+        response.status(404).json({ error: 'User not found' });
+        return;
+      }
+      console.error('Failed to look up user:', err);
+      response.status(500).json({ error: 'Internal error' });
+      return;
+    }
+
+    if (
+      !userRecord.email ||
+      userRecord.email !== decodedToken.email ||
+      !TEST_EMAIL_PATTERN.test(userRecord.email)
+    ) {
+      response
+        .status(403)
+        .json({ error: 'Email not eligible for test verification' });
+      return;
+    }
+
+    try {
+      if (!userRecord.emailVerified) {
+        await auth.updateUser(userRecord.uid, { emailVerified: true });
+      }
+    } catch (err) {
+      console.error('Failed to verify user email:', err);
+      response.status(500).json({ error: 'Internal error' });
+      return;
+    }
+
+    response.status(200).json({ verified: true });
+  }
+);

@@ -7,6 +7,6 @@
     "indexes": "firestore.indexes.json"
   },
   "functions": {
-    "runtime": "nodejs20"
+    "runtime": "nodejs24"
   }
 }
