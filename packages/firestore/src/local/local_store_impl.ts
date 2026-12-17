@@ -17,7 +17,11 @@
 
 import { User } from '../auth/user';
 import { BundleConverter, BundledDocuments, NamedQuery } from '../core/bundle';
-import { CorePipeline, getPipelineDocuments } from '../core/pipeline';
+import {
+  CorePipeline,
+  getPipelineCollectionId,
+  getPipelineDocuments
+} from '../core/pipeline';
 import {
   canonifyTargetOrPipeline,
   isPipeline,
@@ -25,7 +29,11 @@ import {
   TargetOrPipeline,
   targetOrPipelineEqual
 } from '../core/pipeline-util';
-import { newQueryForPath, queryToTarget } from '../core/query';
+import {
+  newQueryForPath,
+  queryCollectionGroup,
+  queryToTarget
+} from '../core/query';
 import { SnapshotVersion } from '../core/snapshot_version';
 import { Target } from '../core/target';
 import { BatchId, TargetId } from '../core/types';
@@ -1124,9 +1132,22 @@ export function localStoreExecuteQuery(
           )
         )
         .next(documents => {
-          // TODO(pipeline): this needs to be adapted to support other pipeline flavors.
-          // For now, only 'exact' flavor is supported and it is enough.
-          setMaxReadTime(localStoreImpl, documents);
+          // Only the first query seeds the collection group's read time, even
+          // if it returns no documents. Later queries can see writes from the
+          // primary before existing listeners have processed the changes.
+          const collectionGroup = isPipeline(query)
+            ? getPipelineCollectionId(query)
+            : queryCollectionGroup(query);
+          if (
+            collectionGroup !== undefined &&
+            !localStoreImpl.collectionGroupReadTime.has(collectionGroup)
+          ) {
+            localStoreImpl.collectionGroupReadTime.set(
+              collectionGroup,
+              SnapshotVersion.min()
+            );
+            setMaxReadTime(localStoreImpl, documents);
+          }
 
           return { documents, remoteKeys };
         });

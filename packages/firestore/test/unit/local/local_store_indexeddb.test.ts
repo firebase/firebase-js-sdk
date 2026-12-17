@@ -50,6 +50,7 @@ import {
   localStoreConfigureFieldIndexes,
   localStoreDeleteAllFieldIndexes,
   localStoreExecuteQuery,
+  localStoreGetNewDocumentChanges,
   localStoreSetIndexAutoCreationEnabled,
   localStoreWriteLocally,
   newLocalStore,
@@ -273,6 +274,47 @@ describe.skipIf(!isIndexedDBAvailable())(
     afterEach(async () => {
       await persistence?.shutdown();
       await persistenceHelpers.clearTestPersistence();
+    });
+
+    it('keeps pending collection changes when a document query reads them first', async () => {
+      const collection = query('coll');
+      const targetId = await test.allocateQuery(collection);
+      await test.applyRemoteEvent(
+        docAddedRemoteEvent(doc('coll/a', 10, { n: 1 }), [targetId])
+      );
+      await test.executeQuery(collection);
+      const getChanges = (): Promise<DocumentMap> =>
+        localStoreGetNewDocumentChanges(test.localStore, 'coll');
+      expect((await getChanges()).size).toBe(0);
+
+      // The primary has updated IndexedDB, but the secondary has not yet
+      // processed the target notification when getDoc() runs.
+      await test.applyRemoteEvent(
+        docUpdateRemoteEvent(doc('coll/a', 20, { n: 2 }), [
+          targetId
+        ] as RemoteTargetId[])
+      );
+      await test.executeQuery(query('coll/a'));
+
+      const changes = await getChanges();
+      expect(changes.get(key('coll/a'))?.version).toEqual(version(20));
+      expect((await getChanges()).size).toBe(0);
+    });
+
+    it('keeps additions pending for an initially empty collection', async () => {
+      const collection = query('coll');
+      const targetId = await test.allocateQuery(collection);
+      await test.executeQuery(collection);
+      await test.applyRemoteEvent(
+        docAddedRemoteEvent(doc('coll/a', 10, { n: 1 }), [targetId])
+      );
+      await test.executeQuery(query('coll/a'));
+
+      const changes = await localStoreGetNewDocumentChanges(
+        test.localStore,
+        'coll'
+      );
+      expect(changes.get(key('coll/a'))?.version).toEqual(version(10));
     });
 
     it('Adds Indexes', async () => {
