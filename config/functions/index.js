@@ -173,7 +173,8 @@ exports.verifyTestUserEmail = onRequest(
     let decodedToken;
     try {
       decodedToken = await auth.verifyIdToken(match[1]);
-    } catch {
+    } catch (err) {
+      console.error('Failed to verify ID token:', err);
       response.status(401).json({ error: 'Invalid ID token' });
       return;
     }
