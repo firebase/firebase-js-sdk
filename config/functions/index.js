@@ -193,7 +193,8 @@ exports.verifyTestUserEmail = onRequest(
 
     if (
       !userRecord.email ||
-      userRecord.email !== decodedToken.email ||
+      !decodedToken.email ||
+      userRecord.email.toLowerCase() !== decodedToken.email.toLowerCase() ||
       !TEST_EMAIL_PATTERN.test(userRecord.email)
     ) {
       response
