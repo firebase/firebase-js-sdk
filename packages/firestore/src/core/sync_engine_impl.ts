@@ -61,6 +61,7 @@ import {
   fillWritePipeline,
   RemoteStore,
   remoteStoreApplyPrimaryState,
+  remoteStoreGetRemoteTargetId,
   remoteStoreListen,
   remoteStoreUnlisten
 } from '../remote/remote_store';
@@ -83,6 +84,7 @@ import {
 } from './bundle_impl';
 import {
   EventManager,
+  eventManagerHasListeners,
   eventManagerOnOnlineStateChange,
   eventManagerOnWatchChange,
   eventManagerOnWatchError
@@ -315,7 +317,10 @@ export async function syncEngineListen(
     // behalf of another tab and the user of the primary also starts listening
     // to the query. EventManager will not have an assigned target ID in this
     // case and calls `listen` to obtain this ID.
-    syncEngineImpl.sharedClientState.addLocalQueryTarget(queryView.targetId);
+    syncEngineImpl.sharedClientState.addLocalQueryTarget(
+      queryView.targetId,
+      shouldListenToRemote
+    );
     viewSnapshot = queryView.view.computeInitialSnapshot();
   } else {
     viewSnapshot = await allocateTargetAndMaybeListen(
@@ -1335,6 +1340,33 @@ export async function syncEngineApplyBatchState(
   await syncEngineEmitNewSnapsAndNotifyLocalStore(syncEngineImpl, documents);
 }
 
+/**
+ * Shared client state only tracks watches. When we stop listening on behalf
+ * of other tabs, keep views with local listeners, including cache-only ones.
+ * If none remain, the caller releases the entire target.
+ */
+function retainLocalQueryViews(
+  syncEngineImpl: SyncEngineImpl,
+  targetId: TargetId
+): boolean {
+  const queries = syncEngineImpl.queriesByTarget.get(targetId)!;
+  const localQueries = queries.filter(query =>
+    eventManagerHasListeners(syncEngineImpl.eventManager, query)
+  );
+  if (localQueries.length === 0) {
+    return false;
+  }
+  if (localQueries.length !== queries.length) {
+    for (const query of queries) {
+      if (!localQueries.includes(query)) {
+        syncEngineImpl.queryViewsByQuery.delete(query);
+      }
+    }
+    syncEngineImpl.queriesByTarget.set(targetId, localQueries);
+  }
+  return true;
+}
+
 /** Applies a query target change from a different tab. */
 // PORTING NOTE: Multi-Tab only.
 export async function syncEngineApplyPrimaryState(
@@ -1368,7 +1400,7 @@ export async function syncEngineApplyPrimaryState(
 
     let p = Promise.resolve();
     syncEngineImpl.queriesByTarget.forEach((_, targetId) => {
-      if (syncEngineImpl.sharedClientState.isLocalQueryTarget(targetId)) {
+      if (retainLocalQueryViews(syncEngineImpl, targetId)) {
         activeTargets.push(targetId);
       } else {
         p = p.then(() => {
@@ -1380,7 +1412,12 @@ export async function syncEngineApplyPrimaryState(
           );
         });
       }
-      remoteStoreUnlisten(syncEngineImpl.remoteStore, targetId);
+      if (
+        remoteStoreGetRemoteTargetId(syncEngineImpl.remoteStore, targetId) !==
+        undefined
+      ) {
+        remoteStoreUnlisten(syncEngineImpl.remoteStore, targetId);
+      }
     });
     await p;
 
@@ -1636,13 +1673,16 @@ export async function syncEngineApplyActiveTargetsChange(
       syncEngineImpl.localStore,
       target
     );
-    await initializeViewAndComputeSnapshot(
-      syncEngineImpl,
-      synthesizeTargetToQuery(target),
-      targetData.targetId,
-      /*current=*/ false,
-      targetData.resumeToken
-    );
+    // A local cache listener may already have a view for this target.
+    if (!syncEngineImpl.queriesByTarget.has(targetId)) {
+      await initializeViewAndComputeSnapshot(
+        syncEngineImpl,
+        synthesizeTargetToQuery(target),
+        targetData.targetId,
+        /*current=*/ false,
+        targetData.resumeToken
+      );
+    }
     remoteStoreListen(syncEngineImpl.remoteStore, targetData);
   }
 
@@ -1653,7 +1693,11 @@ export async function syncEngineApplyActiveTargetsChange(
       continue;
     }
 
-    // Release queries that are still active.
+    if (retainLocalQueryViews(syncEngineImpl, targetId)) {
+      remoteStoreUnlisten(syncEngineImpl.remoteStore, targetId);
+      continue;
+    }
+
     await localStoreReleaseTarget(
       syncEngineImpl.localStore,
       targetId,
