@@ -138,6 +138,29 @@ exports.callTestv2 = onCall(request => {
 });
 
 const TEST_EMAIL_PATTERN = /^test\.email\.[^@]+@test\.com$/i;
+const INVALID_TOKEN_ERROR_CODES = new Set([
+  'auth/argument-error',
+  'auth/id-token-expired',
+  'auth/invalid-id-token',
+  'auth/id-token-revoked',
+  'auth/user-disabled',
+  'auth/user-not-found'
+]);
+const KEY_FETCH_ERROR_PATTERN =
+  /^Error (fetching public keys|while making request)/;
+
+function isClientTokenError(err) {
+  if (!err || !INVALID_TOKEN_ERROR_CODES.has(err.code)) {
+    return false;
+  }
+  if (
+    err.code === 'auth/argument-error' &&
+    KEY_FETCH_ERROR_PATTERN.test(err.message || '')
+  ) {
+    return false;
+  }
+  return true;
+}
 
 function getAdminAuth() {
   if (!getApps().length) {
@@ -174,8 +197,13 @@ exports.verifyTestUserEmail = onRequest(
     try {
       decodedToken = await auth.verifyIdToken(match[1]);
     } catch (err) {
+      if (isClientTokenError(err)) {
+        console.warn('Rejected ID token:', err.code, err.message);
+        response.status(401).json({ error: 'Invalid ID token' });
+        return;
+      }
       console.error('Failed to verify ID token:', err);
-      response.status(401).json({ error: 'Invalid ID token' });
+      response.status(500).json({ error: 'Internal error' });
       return;
     }
 
@@ -206,7 +234,10 @@ exports.verifyTestUserEmail = onRequest(
 
     try {
       if (!userRecord.emailVerified) {
-        await auth.updateUser(userRecord.uid, { emailVerified: true });
+        await auth.updateUser(userRecord.uid, {
+          email: userRecord.email,
+          emailVerified: true
+        });
       }
     } catch (err) {
       console.error('Failed to verify user email:', err);
