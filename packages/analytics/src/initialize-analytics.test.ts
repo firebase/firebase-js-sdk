@@ -87,6 +87,49 @@ describe('initializeAnalytics()', () => {
       }
     );
   });
+  it('configures gtag without a FID when Installations is offline', async () => {
+    stubFetch();
+    vi.spyOn(fakeInstallations, 'getId').mockRejectedValue(
+      Object.assign(new Error('Application offline'), {
+        code: 'installations/app-offline'
+      })
+    );
+    await expect(
+      _initializeAnalytics(
+        app,
+        dynamicPromisesList,
+        measurementIdToAppId,
+        fakeInstallations,
+        gtagStub,
+        'dataLayer'
+      )
+    ).resolves.toBe(fakeMeasurementId);
+    expect(gtagStub).toHaveBeenCalledWith(
+      GtagCommand.CONFIG,
+      fakeMeasurementId,
+      { origin: 'firebase', update: true }
+    );
+  });
+
+  it('propagates other errors from Installations', async () => {
+    stubFetch();
+    const error = Object.assign(new Error('Installation request failed'), {
+      code: 'installations/request-failed'
+    });
+    vi.spyOn(fakeInstallations, 'getId').mockRejectedValue(error);
+    await expect(
+      _initializeAnalytics(
+        app,
+        dynamicPromisesList,
+        measurementIdToAppId,
+        fakeInstallations,
+        gtagStub,
+        'dataLayer'
+      )
+    ).rejects.toBe(error);
+    expect(gtagStub).not.toHaveBeenCalled();
+  });
+
   it('calls gtag config with options if provided', async () => {
     stubFetch();
     await _initializeAnalytics(
