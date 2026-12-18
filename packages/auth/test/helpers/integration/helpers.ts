@@ -194,17 +194,13 @@ export async function verifyUserEmail(user: User): Promise<void> {
  * its email address as verified.
  */
 export async function createVerifiedEmailPasswordUser(
-  auth: Auth,
-  userPassword = randomPassword()
+  auth: Auth
 ): Promise<{ user: User; email: string; password: string }> {
-  const userEmail = randomEmail();
-  const { user } = await createUserWithEmailAndPassword(
-    auth,
-    userEmail,
-    userPassword
-  );
+  const email = randomEmail();
+  const password = randomPassword();
+  const { user } = await createUserWithEmailAndPassword(auth, email, password);
   await verifyUserEmail(user);
-  return { user, email: userEmail, password: userPassword };
+  return { user, email, password };
 }
 
 /**
