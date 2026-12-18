@@ -55,19 +55,12 @@ Running against the backend also makes it a more reliable end-to-end test.
 
 #### TOTP
 
-The TOTP tests require the following email/password combination to exist in the project, so if you are running this test against your test project, please create this user:
+The TOTP tests create ephemeral `test.email.*@test.com` accounts and mark their email addresses as verified using the `verifyTestUserEmail` Cloud Function defined in `config/functions/index.js`.
 
-'totpuser-donotdelete@test.com', 'password'
+If you are running these tests against your own test project:
 
-You also need to verify this email address, in order to use MFA. This can be done with a curl command like this:
-
-```
-curl   -H "Authorization: Bearer $(gcloud auth print-access-token)"   -H "Content-Type: application/json"   -H "X-Goog-User-Project: ${PROJECT_ID}"   -X POST https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode   -d     '{
-      "email": "totpuser-donotdelete@test.com",
-      "requestType": "VERIFY_EMAIL",
-      "returnOobLink": true,
-    }'
-```
+1. Enable TOTP multi-factor authentication in Identity Platform / Firebase Auth for your project.
+2. Deploy the test functions (including `verifyTestUserEmail`) via `yarn test:setup` from the repository root (or `firebase deploy --only functions:verifyTestUserEmail` from `config/`).
 
 #### Password policy
 
