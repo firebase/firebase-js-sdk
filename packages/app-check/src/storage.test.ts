@@ -68,7 +68,8 @@ describe('Storage', () => {
     const transaction = vi
       .spyOn(IDBDatabase.prototype, 'transaction')
       .mockImplementation(() => {
-        throw new DOMException('Cannot start transaction', name);
+        // A DOMException from another realm doesn't share our prototype.
+        throw Object.assign(new Error('Cannot start transaction'), { name });
       });
     await expect(indexeddb.readTokenFromIndexedDB(app)).rejects.toMatchObject({
       name

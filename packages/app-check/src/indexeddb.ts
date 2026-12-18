@@ -101,7 +101,7 @@ async function openTransaction(
   try {
     return db.transaction(STORE_NAME, mode);
   } catch (e) {
-    if (!(e instanceof DOMException) || e.name !== 'InvalidStateError') {
+    if ((e as Error | null)?.name !== 'InvalidStateError') {
       throw e;
     }
     // The browser may close a cached connection while the page is suspended.
