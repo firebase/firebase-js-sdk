@@ -301,7 +301,22 @@ jobs:
         env:
           FIRESTORE_ACCESS_TOKEN: ${{ steps.nightly-auth.outputs.access_token }}
         run: |
-          curl -s -X POST "https://oauth2.googleapis.com/revoke" -d "token=${FIRESTORE_ACCESS_TOKEN}" >/dev/null || true
+          python3 - << 'PYEOF'
+          import os, subprocess, urllib.parse
+
+          token = os.environ.get("FIRESTORE_ACCESS_TOKEN", "")
+          if token:
+              body = urllib.parse.urlencode({"token": token}).encode("ascii")
+              subprocess.run(
+                  ["curl", "-s", "-X", "POST", "https://oauth2.googleapis.com/revoke",
+                   "-H", "Content-Type: application/x-www-form-urlencoded",
+                   "--data-binary", "@-"],
+                  input=body,
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+                  check=False,
+              )
+          PYEOF
 
 
   compat-test-firefox:
