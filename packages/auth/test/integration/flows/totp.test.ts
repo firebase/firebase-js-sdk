@@ -31,11 +31,11 @@ import { FirebaseError } from '@firebase/util';
 import {
   cleanUpTestInstance,
   createVerifiedEmailPasswordUser,
-  generateValidPassword,
   getTestInstance,
   getTotpCode,
   incorrectTotpCode,
-  randomEmail
+  randomEmail,
+  randomPassword
 } from '../../helpers/integration/helpers';
 import { getEmulatorUrl } from '../../helpers/integration/settings';
 
@@ -56,7 +56,7 @@ describe.runIf(!getEmulatorUrl())(
 
     it('should not enroll if email is not verified', async () => {
       const email = randomEmail();
-      const password = await generateValidPassword(auth);
+      const password = randomPassword();
       const { user } = await createUserWithEmailAndPassword(
         auth,
         email,

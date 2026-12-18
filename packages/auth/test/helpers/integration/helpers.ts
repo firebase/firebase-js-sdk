@@ -40,6 +40,10 @@ export function randomEmail(): string {
   return `${_generateEventId('test.email.')}@test.com`;
 }
 
+export function randomPassword(): string {
+  return _generateEventId('aA0!');
+}
+
 export function getTestInstance(requireEmulator = false): Auth {
   const app = initializeApp(getAppConfig());
 
@@ -191,17 +195,16 @@ export async function verifyUserEmail(user: User): Promise<void> {
  */
 export async function createVerifiedEmailPasswordUser(
   auth: Auth,
-  userPassword?: string
+  userPassword = randomPassword()
 ): Promise<{ user: User; email: string; password: string }> {
   const userEmail = randomEmail();
-  const resolvedPassword = userPassword ?? (await generateValidPassword(auth));
   const { user } = await createUserWithEmailAndPassword(
     auth,
     userEmail,
-    resolvedPassword
+    userPassword
   );
   await verifyUserEmail(user);
-  return { user, email: userEmail, password: resolvedPassword };
+  return { user, email: userEmail, password: userPassword };
 }
 
 /**
