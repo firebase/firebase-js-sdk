@@ -50,8 +50,10 @@ import {
   localStoreConfigureFieldIndexes,
   localStoreDeleteAllFieldIndexes,
   localStoreExecuteQuery,
+  localStoreGetLastRemoteSnapshotVersion,
   localStoreGetNewDocumentChanges,
   localStoreSetIndexAutoCreationEnabled,
+  localStoreVerifyWriteAccess,
   localStoreWriteLocally,
   newLocalStore,
   TestingHooks as LocalStoreTestingHooks
@@ -315,6 +317,34 @@ describe.skipIf(!isIndexedDBAvailable())(
         'coll'
       );
       expect(changes.get(key('coll/a'))?.version).toEqual(version(10));
+    });
+
+    it('Verifies write access with a write', async () => {
+      // Simulate an origin that is over its storage quota: read-write
+      // transactions fail, while readonly transactions still succeed.
+      const transaction = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (
+        this: IDBDatabase,
+        storeNames: string | string[],
+        mode?: IDBTransactionMode,
+        options?: IDBTransactionOptions
+      ): IDBTransaction {
+        if (mode === 'readwrite') {
+          throw new DOMException('Simulated failure', 'QuotaExceededError');
+        }
+        return transaction.call(this, storeNames, mode, options);
+      };
+
+      try {
+        await localStoreGetLastRemoteSnapshotVersion(test.localStore);
+        await expect(
+          localStoreVerifyWriteAccess(test.localStore)
+        ).rejects.toMatchObject({ name: 'IndexedDbTransactionError' });
+      } finally {
+        IDBDatabase.prototype.transaction = transaction;
+      }
+
+      await localStoreVerifyWriteAccess(test.localStore);
     });
 
     it('Adds Indexes', async () => {

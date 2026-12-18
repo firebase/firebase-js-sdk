@@ -79,6 +79,12 @@ export const enum TimerId {
   AsyncQueueRetry = 'async_queue_retry',
 
   /**
+   * A timer used in remote_store.ts to back off attempts to re-enable the
+   * network after an IndexedDB failure.
+   */
+  IndexedDbRecoveryBackoff = 'indexeddb_recovery_backoff',
+
+  /**
    *  A timer used to periodically attempt index backfill.
    */
   IndexBackfill = 'index_backfill'
