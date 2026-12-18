@@ -37,6 +37,45 @@ describe('Storage', () => {
     expect(await readTokenFromStorage(app)).toEqual(fakeToken);
   });
 
+  it('saves a refreshed token after the database connection closes', async () => {
+    const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    await writeTokenToStorage(app, fakeToken);
+    transaction.mock.results[0].value.db.close();
+
+    const refreshed = { ...fakeToken, token: 'refreshed' };
+    await writeTokenToStorage(app, refreshed);
+    expect(await readTokenFromStorage(app)).toEqual(refreshed);
+  });
+
+  it('shares a reopened connection across concurrent reads', async () => {
+    const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    await writeTokenToStorage(app, fakeToken);
+    transaction.mock.results[0].value.db.close();
+
+    const open = vi.spyOn(indexedDB, 'open');
+    const tokens = await Promise.all([
+      readTokenFromStorage(app),
+      readTokenFromStorage(app)
+    ]);
+    expect(tokens).toEqual([fakeToken, fakeToken]);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['InvalidStateError', 2],
+    ['NotFoundError', 1]
+  ] as const)('limits transaction attempts for %s', async (name, attempts) => {
+    const transaction = vi
+      .spyOn(IDBDatabase.prototype, 'transaction')
+      .mockImplementation(() => {
+        throw new DOMException('Cannot start transaction', name);
+      });
+    await expect(indexeddb.readTokenFromIndexedDB(app)).rejects.toMatchObject({
+      name
+    });
+    expect(transaction).toHaveBeenCalledTimes(attempts);
+  });
+
   it('no op for writeTokenToStorage() if indexeddb is not available', async () => {
     vi.spyOn(util, 'isIndexedDBAvailable').mockReturnValue(false);
     await writeTokenToStorage(app, fakeToken);

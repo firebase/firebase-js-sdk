@@ -93,10 +93,29 @@ export function readDebugTokenFromIndexedDB(): Promise<string | undefined> {
   return read(DEBUG_TOKEN_KEY) as Promise<string | undefined>;
 }
 
-async function write(key: string, value: unknown): Promise<void> {
-  const db = await getDBPromise();
+async function openTransaction(
+  mode: IDBTransactionMode
+): Promise<IDBTransaction> {
+  const connection = getDBPromise();
+  const db = await connection;
+  try {
+    return db.transaction(STORE_NAME, mode);
+  } catch (e) {
+    if (!(e instanceof DOMException) || e.name !== 'InvalidStateError') {
+      throw e;
+    }
+    // The browser may close a cached connection while the page is suspended.
+    // Reuse a concurrent caller's replacement and retry only transaction creation.
+    if (dbPromise === connection) {
+      dbPromise = null;
+    }
+    const reopened = await getDBPromise();
+    return reopened.transaction(STORE_NAME, mode);
+  }
+}
 
-  const transaction = db.transaction(STORE_NAME, 'readwrite');
+async function write(key: string, value: unknown): Promise<void> {
+  const transaction = await openTransaction('readwrite');
   const store = transaction.objectStore(STORE_NAME);
   const request = store.put({
     compositeKey: key,
@@ -122,9 +141,7 @@ async function write(key: string, value: unknown): Promise<void> {
 }
 
 async function read(key: string): Promise<unknown> {
-  const db = await getDBPromise();
-
-  const transaction = db.transaction(STORE_NAME, 'readonly');
+  const transaction = await openTransaction('readonly');
   const store = transaction.objectStore(STORE_NAME);
   const request = store.get(key);
 
