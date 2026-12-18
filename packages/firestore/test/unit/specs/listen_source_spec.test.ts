@@ -16,6 +16,7 @@
  */
 
 import { LimitType, queryWithLimit } from '../../../src/core/query';
+import { TimerId } from '../../../src/util/async_queue';
 import { doc, filter, orderBy, query } from '../../util/helpers';
 
 import { bundleWithDocumentAndQuery } from './bundle_spec.test';
@@ -442,6 +443,84 @@ describeSpec('Listens source options:', [], () => {
   );
 
   specTest(
+    'Cache listener survives loss of the primary lease',
+    ['multi-client'],
+    () => {
+      const query1 = query('collection');
+      const docA = doc('collection/a', 0, { key: 'a' }).setHasLocalMutations();
+
+      return client(0)
+        .expectPrimaryState(true)
+        .userListensToCache(query1)
+        .expectEvents(query1, { added: [], fromCache: true })
+        .client(1)
+        .stealPrimaryLease()
+        .expectActiveTargets()
+        .client(0)
+        .runTimer(TimerId.ClientMetadataRefresh)
+        .expectPrimaryState(false)
+        .userSets('collection/a', { key: 'a' })
+        .expectEvents(query1, {
+          added: [docA],
+          fromCache: true,
+          hasPendingWrites: true
+        })
+        .userUnlistensToCache(query1);
+    }
+  );
+
+  specTest(
+    'Cache listener survives another client removing the last watch',
+    ['multi-client'],
+    () => {
+      const query1 = query('collection');
+      const docA = doc('collection/a', 0, { key: 'a' }).setHasLocalMutations();
+
+      return client(0)
+        .becomeVisible()
+        .userListensToCache(query1)
+        .expectEvents(query1, { added: [], fromCache: true })
+        .client(1)
+        .userListens(query1)
+        .client(0)
+        .expectListen(query1)
+        .client(1)
+        .userUnlistens(query1)
+        .client(0)
+        .expectUnlisten(query1)
+        .userSets('collection/a', { key: 'a' })
+        .expectEvents(query1, {
+          added: [docA],
+          fromCache: true,
+          hasPendingWrites: true
+        })
+        .userUnlistensToCache(query1);
+    }
+  );
+
+  specTest(
+    'Joining an existing watch from cache does not keep the watch active',
+    ['multi-client'],
+    () => {
+      const query1 = query('collection');
+
+      return client(0)
+        .becomeVisible()
+        .client(1)
+        .userListens(query1)
+        .client(0)
+        .expectListen(query1)
+        .userListensToCache(query1)
+        .expectEvents(query1, { added: [], fromCache: true })
+        .client(1)
+        .userUnlistens(query1)
+        .client(0)
+        .expectUnlisten(query1)
+        .userUnlistensToCache(query1);
+    }
+  );
+
+  specTest(
     'Local mutations notifies listeners sourced from cache in all tabs',
     ['multi-client'],
     () => {
@@ -805,6 +884,10 @@ describeSpec('Listens source options:', [], () => {
           .expectEvents(limitToLast, { added: [docC], removed: [docB] })
           .client(1)
           .expectEvents(limit, { added: [docC], removed: [docB] })
+          .userUnlistens(limit)
+          .client(0)
+          .expectUnlisten(limit)
+          .userUnlistensToCache(limitToLast)
       );
     }
   );
