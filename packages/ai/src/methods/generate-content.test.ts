@@ -643,9 +643,9 @@ describe('generateContent()', () => {
   });
   it('generateContent on-device', async () => {
     const chromeAdapter = fakeChromeAdapter;
-    const isAvailableStub = vi
-      .spyOn(chromeAdapter, 'isAvailable')
-      .mockResolvedValue(true);
+    const getOnDeviceStatusStub = vi
+      .spyOn(chromeAdapter, 'getOnDeviceStatus')
+      .mockResolvedValue('available');
     const mockResponse = getMockResponse(
       'vertexAI',
       'unary-success-basic-reply-short.json'
@@ -661,14 +661,14 @@ describe('generateContent()', () => {
     );
     expect(result.response.text()).to.include('Mountain View, California');
     expect(result.response.inferenceSource).to.equal(InferenceSource.ON_DEVICE);
-    expect(isAvailableStub).toHaveBeenCalled();
+    expect(getOnDeviceStatusStub).toHaveBeenCalled();
     expect(generateContentStub).toHaveBeenCalledWith(fakeRequestParams);
   });
   it('generateContentStream on-device', async () => {
     const chromeAdapter = fakeChromeAdapter;
-    const isAvailableStub = vi
-      .spyOn(chromeAdapter, 'isAvailable')
-      .mockResolvedValue(true);
+    const getOnDeviceStatusStub = vi
+      .spyOn(chromeAdapter, 'getOnDeviceStatus')
+      .mockResolvedValue('available');
     const mockResponse = getMockResponseStreaming(
       'vertexAI',
       'streaming-success-basic-reply-short.txt'
@@ -687,7 +687,7 @@ describe('generateContent()', () => {
     expect(aggregatedResponse.inferenceSource).to.equal(
       InferenceSource.ON_DEVICE
     );
-    expect(isAvailableStub).toHaveBeenCalled();
+    expect(getOnDeviceStatusStub).toHaveBeenCalled();
     expect(generateContentStreamStub).toHaveBeenCalledWith(fakeRequestParams);
   });
 });
