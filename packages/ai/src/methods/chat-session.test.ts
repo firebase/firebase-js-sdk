@@ -156,6 +156,80 @@ describe('ChatSession', () => {
         expect.anything()
       );
     });
+    it('a failed sendMessage does not block later calls on the session', async () => {
+      const fakeResponse = {
+        candidates: [
+          {
+            index: 0,
+            content: {
+              role: 'model',
+              parts: [{ type: 'text', text: 'hi there' }]
+            }
+          }
+        ]
+      };
+      const generateContentStub = vi
+        .spyOn(mockGenerateContent, 'generateContent')
+        .mockRejectedValueOnce(new Error('first send failed'))
+        .mockResolvedValue({
+          // @ts-ignore
+          response: fakeResponse
+        });
+      const generateContentStreamStub = vi
+        .spyOn(mockGenerateContent, 'generateContentStream')
+        .mockResolvedValue({
+          stream: (async function* () {})(),
+          // @ts-ignore
+          response: Promise.resolve(fakeResponse)
+        });
+      const chatSession = new ChatSessionImpl(fakeApiSettings, 'a-model');
+      await expect(chatSession.sendMessage('hello')).rejects.toThrow(
+        'first send failed'
+      );
+      // The failed turn leaves nothing in history, and doesn't poison it.
+      expect(await chatSession.getHistory()).to.deep.equal([]);
+      const result = await chatSession.sendMessage('hello again');
+      // @ts-ignore
+      expect(result.response).to.equal(fakeResponse);
+      expect(generateContentStub).toHaveBeenCalledTimes(2);
+      // The second request carries only its own turn.
+      expect(generateContentStub.mock.calls[1][2].contents.length).to.equal(1);
+      await chatSession.sendMessageStream('stream after failure');
+      expect(generateContentStreamStub).toHaveBeenCalledTimes(1);
+      const history = await chatSession.getHistory();
+      expect(history.map(content => content.role)).to.deep.equal([
+        'user',
+        'model',
+        'user',
+        'model'
+      ]);
+      expect((history[0].parts[0] as TextPart).text).to.equal('hello again');
+    });
+    it('a queued sendMessage runs after the one before it fails', async () => {
+      const fakeResponse = {
+        candidates: [
+          {
+            index: 0,
+            content: { role: 'model', parts: [{ type: 'text', text: 'ok' }] }
+          }
+        ]
+      };
+      vi.spyOn(mockGenerateContent, 'generateContent')
+        .mockRejectedValueOnce(new Error('first send failed'))
+        .mockResolvedValue({
+          // @ts-ignore
+          response: fakeResponse
+        });
+      const chatSession = new ChatSessionImpl(fakeApiSettings, 'a-model');
+      const first = chatSession.sendMessage('first');
+      const second = chatSession.sendMessage('second');
+      await expect(first).rejects.toThrow('first send failed');
+      // @ts-ignore
+      expect((await second).response).to.equal(fakeResponse);
+      const history = await chatSession.getHistory();
+      expect(history.length).to.equal(2);
+      expect((history[0].parts[0] as TextPart).text).to.equal('second');
+    });
     it('singleRequestOptions overrides requestOptions', async () => {
       const generateContentStub = vi
         .spyOn(mockGenerateContent, 'generateContent')
