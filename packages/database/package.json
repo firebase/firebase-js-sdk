@@ -48,7 +48,9 @@
     "test:browser:debug": "vitest --project=browser --browser.headless=false"
   },
   "license": "Apache-2.0",
-  "peerDependencies": {},
+  "peerDependencies": {
+    "@firebase/app": "0.x"
+  },
   "dependencies": {
     "@firebase/logger": "0.5.2",
     "@firebase/util": "1.15.4",
