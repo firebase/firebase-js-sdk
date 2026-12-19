@@ -1266,7 +1266,53 @@ export interface Dependencies {
    * Which {@link AuthErrorMap} to use.
    */
   errorMap?: AuthErrorMap;
+  /**
+   * Whether initialization waits for the backend to validate a user restored
+   * from {@link Persistence}. Defaults to `{ mode: 'blocking' }`, which is
+   * also what {@link getAuth} uses.
+   */
+  persistedUserValidation?: PersistedUserValidation;
 }
+
+/**
+ * Controls how long {@link Auth} initialization waits for the backend to
+ * validate a user restored from {@link Persistence}.
+ *
+ * @remarks
+ *
+ * When `Auth` restores a persisted user, it refreshes the user's ID token if
+ * it has expired and reloads the user's profile. Until that request
+ * completes, {@link Auth.authStateReady}, {@link Auth.onAuthStateChanged}
+ * and {@link Auth.onIdTokenChanged} wait, as do products that depend on
+ * `Auth`, such as Firestore reading from its offline cache. On slow networks
+ * this can delay the app start-up by several seconds.
+ *
+ * - `{ mode: 'blocking' }` (default): initialization waits for the request.
+ *   A user that the backend has disabled or deleted is never exposed.
+ *
+ * - `{ mode: 'timeout', timeoutMs }`: initialization waits for the request
+ *   for at most `timeoutMs` milliseconds, then restores the persisted user and
+ *   lets the request finish in the background. `timeoutMs` must be between `0`
+ *   and `2147483647`.
+ *
+ * - `{ mode: 'background' }`: initialization restores the persisted user
+ *   immediately and the request runs in the background.
+ *
+ * While the request runs in the background, the user's profile, such as
+ * `emailVerified` and `providerData`, is the persisted copy. When the request
+ * completes, a valid user's refreshed profile is persisted and
+ * {@link Auth.onIdTokenChanged} observers are notified again. A disabled or
+ * deleted user is signed out, which notifies {@link Auth.onAuthStateChanged}
+ * observers with `null`. As with any sign-out, this runs the
+ * {@link Auth.beforeAuthStateChanged} callbacks, and the user stays signed in
+ * if one of them rejects.
+ *
+ * @public
+ */
+export type PersistedUserValidation =
+  | { mode: 'blocking' }
+  | { mode: 'timeout'; timeoutMs: number }
+  | { mode: 'background' };
 
 /**
  * The class for asserting ownership of a TOTP second factor. Provided by
