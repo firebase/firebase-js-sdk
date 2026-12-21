@@ -22,13 +22,26 @@ import {
   arrayValueContains,
   canonicalId,
   isArray,
+  isNanValue,
   isReferenceValue,
   typeOrder,
   valueCompare,
-  valueEquals
+  valueEquals,
+  EqualOptions
 } from '../model/values';
 import { Value as ProtoValue } from '../protos/firestore_proto_api';
 import { debugAssert, fail } from '../util/assert';
+
+/**
+ * Equality options used by the value-list filters. The backend compares
+ * integers and doubles numerically and treats -0 and 0 as equal, but a NaN
+ * never equals another value.
+ */
+const FILTER_EQUALITY_OPTIONS: EqualOptions = {
+  nanEqual: false,
+  mixIntegerDouble: true,
+  semanticsEqual: true
+};
 
 // The operator of a FieldFilter
 export const enum Operator {
@@ -150,8 +163,24 @@ export class FieldFilter extends Filter {
     return (
       other !== null &&
       typeOrder(this.value) === typeOrder(other) &&
+      !this.isNanRangeComparison(other) &&
       this.matchesComparison(valueCompare(other, this.value))
     );
+  }
+
+  /**
+   * Returns true if this filter uses a range operator and either operand is
+   * NaN. `valueCompare()` sorts NaN before every number, but the backend
+   * never matches NaN in range filters.
+   */
+  private isNanRangeComparison(other: ProtoValue): boolean {
+    const isRangeFilter =
+      this.op === Operator.LESS_THAN ||
+      this.op === Operator.LESS_THAN_OR_EQUAL ||
+      this.op === Operator.GREATER_THAN ||
+      this.op === Operator.GREATER_THAN_OR_EQUAL;
+
+    return isRangeFilter && (isNanValue(this.value) || isNanValue(other));
   }
 
   protected matchesComparison(comparison: number): boolean {
@@ -467,7 +496,10 @@ export class ArrayContainsFilter extends FieldFilter {
 
   matches(doc: Document): boolean {
     const other = doc.data.field(this.field);
-    return isArray(other) && arrayValueContains(other.arrayValue, this.value);
+    return (
+      isArray(other) &&
+      arrayValueContains(other.arrayValue, this.value, FILTER_EQUALITY_OPTIONS)
+    );
   }
 }
 
@@ -480,7 +512,10 @@ export class InFilter extends FieldFilter {
 
   matches(doc: Document): boolean {
     const other = doc.data.field(this.field);
-    return other !== null && arrayValueContains(this.value.arrayValue!, other);
+    return (
+      other !== null &&
+      arrayValueContains(this.value.arrayValue!, other, FILTER_EQUALITY_OPTIONS)
+    );
   }
 }
 
@@ -501,7 +536,11 @@ export class NotInFilter extends FieldFilter {
     return (
       other !== null &&
       other.nullValue === undefined &&
-      !arrayValueContains(this.value.arrayValue!, other)
+      !arrayValueContains(
+        this.value.arrayValue!,
+        other,
+        FILTER_EQUALITY_OPTIONS
+      )
     );
   }
 }
@@ -519,7 +558,7 @@ export class ArrayContainsAnyFilter extends FieldFilter {
       return false;
     }
     return other.arrayValue.values.some(val =>
-      arrayValueContains(this.value.arrayValue!, val)
+      arrayValueContains(this.value.arrayValue!, val, FILTER_EQUALITY_OPTIONS)
     );
   }
 }
