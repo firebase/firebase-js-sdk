@@ -71,6 +71,7 @@ import { MutationBatch } from '../../../src/model/mutation_batch';
 import { RemoteEvent } from '../../../src/remote/remote_event';
 import { SortedSet } from '../../../src/util/sorted_set';
 import {
+  byteStringFromString,
   deletedDoc,
   deleteMutation,
   doc,
@@ -79,6 +80,7 @@ import {
   fieldIndex,
   filter,
   key,
+  noChangeEvent,
   orderBy,
   orFilter,
   query,
@@ -275,6 +277,42 @@ describe.skipIf(!isIndexedDBAvailable())(
     afterEach(async () => {
       await persistence?.shutdown();
       await persistenceHelpers.clearTestPersistence();
+    });
+
+    it('persists the resume token when the transaction is retried', async () => {
+      const minute = 60 * 1e6;
+      const q = query('collection');
+      const targetId = (await test.allocateQuery(q)) as RemoteTargetId;
+      const snapshot = (time: number): RemoteEvent =>
+        noChangeEvent(
+          targetId,
+          time * minute,
+          byteStringFromString('t' + time)
+        );
+      await test.applyRemoteEvents(snapshot(1), snapshot(4));
+
+      const cache = persistence.getTargetCache();
+      const update = cache.updateTargetData.bind(cache);
+      const spy = vi
+        .spyOn(cache, 'updateTargetData')
+        .mockImplementationOnce((txn, data) =>
+          update(txn, data).next<void>(() => {
+            throw new Error('Abort after writing the token');
+          })
+        );
+      try {
+        await test.applyRemoteEvent(snapshot(6));
+        expect(spy).toHaveBeenCalledTimes(2);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const saved = await persistence.runTransaction(
+        'getTargetData',
+        'readonly',
+        txn => cache.getTargetData(txn, queryToTarget(q))
+      );
+      expect(saved!.snapshotVersion.isEqual(version(6 * minute))).toBe(true);
     });
 
     it('Verifies write access with a write', async () => {
