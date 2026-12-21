@@ -171,6 +171,10 @@ class LocalStoreImpl implements LocalStore {
    */
   targetDataByTarget = new SortedMap<TargetId, TargetData>(primitiveComparator);
 
+  // A target's in-memory resume token can advance on every watch snapshot.
+  // Track the last version available to another tab separately.
+  readonly persistedTargetVersions = new Map<TargetId, SnapshotVersion>();
+
   /** Maps a target to its targetID. */
   // TODO(wuandy): Evaluate if TargetId can be part of Target.
   targetIdByTarget = new ObjectMap<TargetOrPipeline, TargetId>(
@@ -662,10 +666,15 @@ export function localStoreApplyRemoteEventToLocalCache(
 
         // Update the target data if there are target changes (or if
         // sufficient time has passed since the last update).
-        if (shouldPersistTargetData(oldTargetData, newTargetData, change)) {
-          promises.push(
-            localStoreImpl.targetCache.updateTargetData(txn, newTargetData)
-          );
+        if (
+          shouldPersistTargetData(
+            oldTargetData,
+            newTargetData,
+            change,
+            localStoreImpl.persistedTargetVersions.get(targetId)
+          )
+        ) {
+          promises.push(updateTargetData(localStoreImpl, txn, newTargetData));
         }
       });
 
@@ -802,6 +811,21 @@ function populateDocumentChangeBuffer(
   });
 }
 
+function updateTargetData(
+  localStore: LocalStoreImpl,
+  txn: PersistenceTransaction,
+  targetData: TargetData
+): PersistencePromise<void> {
+  // An aborted or retried transaction must not postpone the next write.
+  txn.addOnCommittedListener(() => {
+    localStore.persistedTargetVersions.set(
+      targetData.targetId,
+      targetData.snapshotVersion
+    );
+  });
+  return localStore.targetCache.updateTargetData(txn, targetData);
+}
+
 /**
  * Returns true if the newTargetData should be persisted during an update of
  * an active target. TargetData should always be persisted when a target is
@@ -816,7 +840,8 @@ function populateDocumentChangeBuffer(
 function shouldPersistTargetData(
   oldTargetData: TargetData,
   newTargetData: TargetData,
-  change: TargetChange
+  change: TargetChange,
+  persistedVersion: SnapshotVersion = oldTargetData.snapshotVersion
 ): boolean {
   // Always persist target data if we don't already have a resume token.
   if (oldTargetData.resumeToken.approximateByteSize() === 0) {
@@ -830,8 +855,11 @@ function shouldPersistTargetData(
   // closing.
   const timeDelta =
     newTargetData.snapshotVersion.toMicroseconds() -
-    oldTargetData.snapshotVersion.toMicroseconds();
-  if (timeDelta >= RESUME_TOKEN_MAX_AGE_MICROS) {
+    persistedVersion.toMicroseconds();
+  if (
+    timeDelta >= RESUME_TOKEN_MAX_AGE_MICROS &&
+    change.resumeToken.approximateByteSize() > 0
+  ) {
     return true;
   }
 
@@ -1009,6 +1037,12 @@ export function localStoreAllocateTarget(
         });
     })
     .then(targetData => {
+      // On a primary lease change, another tab may have updated the cache.
+      // Refresh the persisted version even if our in-memory token is newer.
+      localStoreImpl.persistedTargetVersions.set(
+        targetData.targetId,
+        targetData.snapshotVersion
+      );
       // If Multi-Tab is enabled, the existing target data may be newer than
       // the in-memory data
       const cachedTargetData = localStoreImpl.targetDataByTarget.get(
@@ -1105,6 +1139,7 @@ export async function localStoreReleaseTarget(
 
   localStoreImpl.targetDataByTarget =
     localStoreImpl.targetDataByTarget.remove(targetId);
+  localStoreImpl.persistedTargetVersions.delete(targetId);
   // TODO(pipeline): This needs to handle pipeline properly.
   localStoreImpl.targetIdByTarget.delete(targetData!.target);
 }
@@ -1535,8 +1570,7 @@ export async function localStoreSaveNamedQuery(
           newTargetData.targetId,
           newTargetData
         );
-      return localStoreImpl.targetCache
-        .updateTargetData(transaction, newTargetData)
+      return updateTargetData(localStoreImpl, transaction, newTargetData)
         .next(() =>
           localStoreImpl.targetCache.removeMatchingKeysForTargetId(
             transaction,
