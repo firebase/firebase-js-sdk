@@ -16,7 +16,9 @@
  */
 
 import { Pipeline } from '../api/pipeline';
+import { toEvaluable } from '../core/expressions';
 import { firestoreClientExecutePipeline } from '../core/firestore_client';
+import { registerExpressionEvaluator } from '../core/pipeline_run';
 import {
   StructuredPipeline,
   StructuredPipelineOptions
@@ -230,6 +232,7 @@ Firestore.prototype.pipeline = function (): PipelineSource<Pipeline> {
 
 /** @internal */
 export function _enableRealtimePipeline(firestore: Firestore): void {
+  registerExpressionEvaluator(toEvaluable);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (firestore as any).realtimePipeline =
     function (): PipelineSource<RealtimePipeline> {

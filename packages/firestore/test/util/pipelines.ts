@@ -34,6 +34,7 @@ import {
 import { RealtimePipelineSnapshot } from '../../src/api/snapshot';
 import { ExpUserDataWriter } from '../../src/api/user_data_writer';
 import { ListenerDataSource } from '../../src/core/event_manager';
+import { toEvaluable } from '../../src/core/expressions';
 import { firestoreClientListen } from '../../src/core/firestore_client';
 import {
   canonifyPipeline as canonifyCorePipeline,
@@ -42,6 +43,7 @@ import {
 } from '../../src/core/pipeline-util';
 import {
   PipelineInputOutput,
+  registerExpressionEvaluator,
   runPipeline as runCorePipeline
 } from '../../src/core/pipeline_run';
 import { ViewSnapshot } from '../../src/core/view_snapshot';
@@ -57,6 +59,8 @@ import { cast } from '../../src/util/input_validation';
 
 import { firestore } from './api_helpers';
 import { testUserDataReader } from './helpers';
+
+registerExpressionEvaluator(toEvaluable);
 
 export function canonifyPipeline(p: LitePipeline): string {
   return canonifyCorePipeline(toCorePipeline(p));
