@@ -55,7 +55,8 @@ const STRIPPED_RES_HEADERS = new Set([
 
 /**
  * Same-origin Vite dev server proxy for `https://*.sandbox.googleapis.com`
- * used by browser tests when `FIRESTORE_ACCESS_TOKEN` is set (nightly CI).
+ * used by browser tests when `FIRESTORE_TARGET_BACKEND === 'nightly'`
+ * and `FIRESTORE_ACCESS_TOKEN` is set (nightly CI).
  * Attaches the `Authorization: Bearer` header server-side in Node so browser
  * requests avoid unauthenticated cross-origin CORS preflights.
  */
@@ -250,6 +251,11 @@ const hasExplicitSuiteArg = process.argv.some(
   arg => arg.includes('test/integration') || arg.includes('test/lite')
 );
 
+const nightlyAccessToken =
+  process.env.FIRESTORE_TARGET_BACKEND === 'nightly'
+    ? process.env.FIRESTORE_ACCESS_TOKEN
+    : undefined;
+
 config.test.projects = config.test.projects.map(project => {
   const isBrowser = project.test?.name === 'browser';
   const platformDir = isLite ? `${project.test.name}_lite` : project.test.name;
@@ -260,7 +266,7 @@ config.test.projects = config.test.projects.map(project => {
       path.resolve(__dirname, 'test/util/node_persistence.ts')
     );
   }
-  if (isBrowser && process.env.FIRESTORE_ACCESS_TOKEN) {
+  if (isBrowser && nightlyAccessToken) {
     setupFiles.unshift(
       path.resolve(__dirname, 'test/util/browser_sandbox_auth.ts')
     );
@@ -289,7 +295,7 @@ config.test.projects = config.test.projects.map(project => {
               FIRESTORE_TARGET_DB_ID: process.env.FIRESTORE_TARGET_DB_ID,
               RUN_ENTERPRISE_TESTS: process.env.RUN_ENTERPRISE_TESTS,
               FIRESTORE_TARGET_BACKEND: process.env.FIRESTORE_TARGET_BACKEND,
-              FIRESTORE_ACCESS_TOKEN: process.env.FIRESTORE_ACCESS_TOKEN,
+              FIRESTORE_ACCESS_TOKEN: nightlyAccessToken,
               FIRESTORE_EMULATOR_PORT: process.env.FIRESTORE_EMULATOR_PORT,
               FIRESTORE_EMULATOR_PROJECT_ID:
                 process.env.FIRESTORE_EMULATOR_PROJECT_ID,
@@ -318,8 +324,8 @@ config.test.projects = config.test.projects.map(project => {
       ...(project.plugins || []),
       platformBase64Plugin(isBrowser),
       ...(isBrowser ? [stripTypeExportsPlugin()] : []),
-      ...(isBrowser && process.env.FIRESTORE_ACCESS_TOKEN
-        ? [sandboxAuthProxyPlugin(process.env.FIRESTORE_ACCESS_TOKEN)]
+      ...(isBrowser && nightlyAccessToken
+        ? [sandboxAuthProxyPlugin(nightlyAccessToken)]
         : [])
     ],
     resolve: {

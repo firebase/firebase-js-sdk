@@ -34,6 +34,7 @@ import { AsyncQueueImpl } from '../../../src/util/async_queue_impl';
 import { TestBundleBuilder } from '../../unit/util/bundle_data';
 import { collectionReference } from '../../util/api_helpers';
 import { key } from '../../util/helpers';
+import { getNightlyAccessToken } from '../../util/test_auth';
 
 import {
   Firestore,
@@ -71,17 +72,15 @@ export function getDefaultDatabaseInfo(): DatabaseInfo {
 
 /**
  * Test-only CredentialsProvider that attaches an OAuth2 Bearer token from
- * `process.env.FIRESTORE_ACCESS_TOKEN` when configured (e.g., nightly CI
- * against protected sandbox endpoints), falling back to unauthenticated
- * requests when unset.
+ * `process.env.FIRESTORE_ACCESS_TOKEN` when targeting the `'nightly'` backend
+ * (protected sandbox endpoints), falling back to unauthenticated requests
+ * otherwise.
  */
 export class TestAuthCredentialsProvider extends EmptyAuthCredentialsProvider {
   protected readonly accessToken: string | undefined;
   protected currentUser: User;
 
-  constructor(
-    accessToken: string | undefined = process.env.FIRESTORE_ACCESS_TOKEN
-  ) {
+  constructor(accessToken: string | undefined = getNightlyAccessToken()) {
     super();
     this.accessToken = accessToken || undefined;
     this.currentUser = this.accessToken

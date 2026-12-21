@@ -55,7 +55,10 @@ function rewriteSandboxUrl(input: string | URL): string | null {
   }
 }
 
-const accessToken = process.env.FIRESTORE_ACCESS_TOKEN;
+const accessToken =
+  process.env.FIRESTORE_TARGET_BACKEND === 'nightly'
+    ? process.env.FIRESTORE_ACCESS_TOKEN
+    : undefined;
 const globalRecord = globalThis as Record<symbol, unknown>;
 
 if (accessToken && !globalRecord[PATCHED_SYMBOL]) {

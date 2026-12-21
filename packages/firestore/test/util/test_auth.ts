@@ -24,12 +24,29 @@ import { FirebaseAuthInternal } from '@firebase/auth-interop-types';
 import { Component, ComponentType } from '@firebase/component';
 
 /**
- * Attaches a test-only `auth-internal` component backed by
- * `process.env.FIRESTORE_ACCESS_TOKEN` when configured (e.g., nightly CI
- * against protected sandbox endpoints). No-op when unset.
+ * Returns `FIRESTORE_ACCESS_TOKEN` only when `FIRESTORE_TARGET_BACKEND` is
+ * `'nightly'`, so a token left exported after a local nightly run is never
+ * attached to emulator or production requests.
  */
-export function attachTestAuthIfConfigured(app: FirebaseApp): void {
-  const accessToken = process.env.FIRESTORE_ACCESS_TOKEN;
+export function getNightlyAccessToken(
+  env: Record<string, string | undefined> = process.env
+): string | undefined {
+  if (env.FIRESTORE_TARGET_BACKEND !== 'nightly') {
+    return undefined;
+  }
+  return env.FIRESTORE_ACCESS_TOKEN || undefined;
+}
+
+/**
+ * Attaches a test-only `auth-internal` component backed by
+ * `FIRESTORE_ACCESS_TOKEN` when targeting the `'nightly'` backend (protected
+ * sandbox endpoints). No-op otherwise.
+ */
+export function attachTestAuthIfConfigured(
+  app: FirebaseApp,
+  env: Record<string, string | undefined> = process.env
+): void {
+  const accessToken = getNightlyAccessToken(env);
   if (!accessToken) {
     return;
   }
