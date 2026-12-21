@@ -21,10 +21,7 @@ import {
   Expression,
   FunctionExpression,
   ListOfExprs,
-  BooleanConstant,
-  BooleanExpression,
-  BooleanFunctionExpression,
-  BooleanField
+  BooleanConstant
 } from '../lite-api/expressions';
 import { Timestamp } from '../lite-api/timestamp';
 import { MutableDocument } from '../model/document';
@@ -79,6 +76,7 @@ export interface EvaluationContext {
   serverTimestampBehavior?: 'estimate' | 'previous' | 'none';
 }
 import { SnapshotVersion } from './snapshot_version';
+import { unwrapExpression } from './unwrap_expression';
 
 export type EvaluateResultType =
   | 'ERROR'
@@ -155,41 +153,11 @@ export class EvaluateResult {
   }
 }
 
-export function valueOrUndefined(value: EvaluateResult): Value | undefined {
-  if (value.isErrorOrUnset()) {
-    return undefined;
-  }
-  return value.value!;
-}
-
 export interface EvaluableExpr {
   evaluate(
     context: EvaluationContext,
     input: PipelineInputOutput
   ): EvaluateResult;
-}
-
-/**
- * @internal
- *
- * Unwraps a wrapped expression type, like BooleanExpression.
- *
- * @param expr The expression to unwrap.
- * @return The inner expression of a wrapped expression, otherwise
- * returns the input itself.
- */
-export function unwrapExpression(expr: BooleanConstant): Constant;
-export function unwrapExpression(
-  expr: BooleanFunctionExpression
-): FunctionExpression;
-export function unwrapExpression(expr: BooleanField): Field;
-export function unwrapExpression(expr: Expression): Expression;
-export function unwrapExpression(expr: Expression): Expression {
-  if (expr instanceof BooleanExpression) {
-    return expr._expr;
-  }
-
-  return expr;
 }
 
 export function toEvaluable(expr: Expression): EvaluableExpr {
