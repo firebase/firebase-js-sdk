@@ -131,10 +131,11 @@ Repeat Step 3\. You should now see navigation events like
 
 In addition to the automatic breadcrumbs you chose to capture (such as clicks, route changes, network requests, and page lifecycle events), you can emit custom diagnostic logs and attach key-value attributes anywhere in your application.
 
-```ts
-import { getCrashlytics, log } from 'firebase/crashlytics';
+Export and reuse the `crashlytics` instance initialized in Step 3. If you instead retrieve it with `getCrashlytics()` in another module (for example, when initializing via a framework integration), pass the same `crashlyticsOptions` from Step 3 (`getCrashlytics(app, crashlyticsOptions)`), since calling `getCrashlytics(app)` without matching options throws an error:
 
-const crashlytics = getCrashlytics(app);
+```ts
+import { log } from 'firebase/crashlytics';
+import { crashlytics } from './firebase'; // Exported from your Firebase initialization file
 
 export function trackCheckoutStep(stepName: string, itemsCount: number) {
   log(crashlytics, `Checkout step reached: ${stepName}`, {
