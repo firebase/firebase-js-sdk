@@ -226,24 +226,10 @@ export class ChromeAdapterImpl implements ChromeAdapter {
     }
 
     for (const content of request.contents) {
-      if (content.parts.some(part => 'functionResponse' in part)) {
-        logger.debug(
-          `Content with a function response part rejected for on-device inference.`
-        );
-        return false;
-      }
-
-      // Returns false if request contains an image with an unsupported mime type.
       for (const part of content.parts) {
-        if (
-          'inlineData' in part &&
-          part.inlineData &&
-          ChromeAdapterImpl.SUPPORTED_MIME_TYPES.indexOf(
-            part.inlineData.mimeType
-          ) === -1
-        ) {
+        if (!ChromeAdapterImpl.isOnDevicePart(part)) {
           logger.debug(
-            `Unsupported mime type "${part.inlineData.mimeType}" rejected for on-device inference.`
+            `Part with keys "${Object.keys(part)}" rejected for on-device inference.`
           );
           return false;
         }
@@ -251,6 +237,15 @@ export class ChromeAdapterImpl implements ChromeAdapter {
     }
 
     return true;
+  }
+
+  private static isOnDevicePart(part: Part): boolean {
+    if ('inlineData' in part && part.inlineData) {
+      return ChromeAdapterImpl.SUPPORTED_MIME_TYPES.includes(
+        part.inlineData.mimeType
+      );
+    }
+    return 'text' in part && typeof part.text === 'string';
   }
 
   /**

@@ -23,12 +23,14 @@ import {
   InferenceSource
 } from '../types';
 import { AIError } from '../errors';
+import { logger } from '../logger';
 
 describe('callCloudOrDevice', () => {
   let chromeAdapter: any;
   let onDeviceCall: any;
   let inCloudCall: any;
   let request: GenerateContentRequest;
+  let warnSpy: any;
 
   beforeEach(() => {
     chromeAdapter = {
@@ -42,6 +44,7 @@ describe('callCloudOrDevice', () => {
     onDeviceCall = vi.fn().mockResolvedValue('on-device-response');
     inCloudCall = vi.fn().mockResolvedValue('in-cloud-response');
     request = { contents: [] };
+    warnSpy = vi.spyOn(logger, 'warn');
   });
 
   afterEach(() => {
@@ -101,7 +104,7 @@ describe('callCloudOrDevice', () => {
     const mode = InferenceMode.PREFER_ON_DEVICE;
 
     it('should call onDeviceCall if available', async () => {
-      chromeAdapter.isAvailable.mockResolvedValue(true);
+      chromeAdapter.getOnDeviceStatus.mockResolvedValue('available');
       expectOnDevice(
         await callCloudOrDevice(
           request,
@@ -111,10 +114,33 @@ describe('callCloudOrDevice', () => {
           inCloudCall
         )
       );
+      expect(warnSpy).not.toHaveBeenCalled();
     });
 
-    it('should call inCloudCall if not available', async () => {
-      chromeAdapter.isAvailable.mockResolvedValue(false);
+    for (const status of [
+      'unavailable',
+      'not-initialized',
+      'download-in-progress'
+    ]) {
+      it(`should call inCloudCall without a warning if ${status}`, async () => {
+        chromeAdapter.getOnDeviceStatus.mockResolvedValue(status);
+        expectCloud(
+          await callCloudOrDevice(
+            request,
+            mode,
+            chromeAdapter,
+            onDeviceCall,
+            inCloudCall
+          )
+        );
+        expect(warnSpy).not.toHaveBeenCalled();
+      });
+    }
+
+    it('should call inCloudCall with a warning if the request is not supported', async () => {
+      chromeAdapter.getOnDeviceStatus.mockResolvedValue(
+        'request-not-supported'
+      );
       expectCloud(
         await callCloudOrDevice(
           request,
@@ -124,6 +150,7 @@ describe('callCloudOrDevice', () => {
           inCloudCall
         )
       );
+      expect(warnSpy).toHaveBeenCalledOnce();
     });
 
     it('should call inCloudCall if chromeAdapter is undefined', async () => {
