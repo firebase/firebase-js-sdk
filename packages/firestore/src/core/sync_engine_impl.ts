@@ -61,6 +61,7 @@ import {
   fillWritePipeline,
   RemoteStore,
   remoteStoreApplyPrimaryState,
+  remoteStoreGetRemoteTargetId,
   remoteStoreListen,
   remoteStoreUnlisten
 } from '../remote/remote_store';
@@ -217,6 +218,14 @@ class SyncEngineImpl implements SyncEngine {
   );
   queriesByTarget = new Map<TargetId, QueryOrPipeline[]>();
   /**
+   * The queries that listeners in this client listen to. Unlike the targets in
+   * `SharedClientState`, this includes queries that only listen to the cache.
+   */
+  localQueries = new ObjectMap<QueryOrPipeline, boolean>(
+    q => canonifyQueryOrPipeline(q),
+    queryOrPipelineEqual
+  );
+  /**
    * The keys of documents that are in limbo for which we haven't yet started a
    * limbo resolution query. The strings in this set are the result of calling
    * `key.path.canonicalString()` where `key` is a `DocumentKey` object.
@@ -304,6 +313,7 @@ export async function syncEngineListen(
   shouldListenToRemote: boolean = true
 ): Promise<ViewSnapshot> {
   const syncEngineImpl = ensureWatchCallbacks(syncEngine);
+  syncEngineImpl.localQueries.set(query, true);
 
   let viewSnapshot;
 
@@ -446,6 +456,7 @@ export async function syncEngineUnlisten(
   shouldUnlistenToRemote: boolean
 ): Promise<void> {
   const syncEngineImpl = debugCast(syncEngine, SyncEngineImpl);
+  syncEngineImpl.localQueries.delete(query);
   const queryView = syncEngineImpl.queryViewsByQuery.get(query)!;
   debugAssert(
     !!queryView,
@@ -940,6 +951,9 @@ function removeAndCleanupTarget(
   );
 
   for (const query of syncEngineImpl.queriesByTarget.get(targetId)!) {
+    // A rejected listen removes its listeners without calling
+    // syncEngineUnlisten, so forget the query here too.
+    syncEngineImpl.localQueries.delete(query);
     syncEngineImpl.queryViewsByQuery.delete(query);
     if (error) {
       syncEngineImpl.syncEngineListener.onWatchError!(query, error);
@@ -1368,7 +1382,12 @@ export async function syncEngineApplyPrimaryState(
 
     let p = Promise.resolve();
     syncEngineImpl.queriesByTarget.forEach((_, targetId) => {
-      if (syncEngineImpl.sharedClientState.isLocalQueryTarget(targetId)) {
+      // Keep the views of the local listeners, including the ones that only
+      // listen to the cache and so aren't local query targets.
+      if (
+        syncEngineImpl.sharedClientState.isLocalQueryTarget(targetId) ||
+        hasLocalListener(syncEngineImpl, targetId)
+      ) {
         activeTargets.push(targetId);
       } else {
         p = p.then(() => {
@@ -1380,7 +1399,13 @@ export async function syncEngineApplyPrimaryState(
           );
         });
       }
-      remoteStoreUnlisten(syncEngineImpl.remoteStore, targetId);
+      // A target that only listeners sourced from the cache use isn't watched.
+      if (
+        remoteStoreGetRemoteTargetId(syncEngineImpl.remoteStore, targetId) !==
+        undefined
+      ) {
+        remoteStoreUnlisten(syncEngineImpl.remoteStore, targetId);
+      }
     });
     await p;
 
@@ -1636,13 +1661,17 @@ export async function syncEngineApplyActiveTargetsChange(
       syncEngineImpl.localStore,
       target
     );
-    await initializeViewAndComputeSnapshot(
-      syncEngineImpl,
-      synthesizeTargetToQuery(target),
-      targetData.targetId,
-      /*current=*/ false,
-      targetData.resumeToken
-    );
+    // A listener in this client that only listens to the cache may already
+    // have a view for this target. Only start the Watch for it then.
+    if (!syncEngineImpl.queriesByTarget.has(targetId)) {
+      await initializeViewAndComputeSnapshot(
+        syncEngineImpl,
+        synthesizeTargetToQuery(target),
+        targetData.targetId,
+        /*current=*/ false,
+        targetData.resumeToken
+      );
+    }
     remoteStoreListen(syncEngineImpl.remoteStore, targetData);
   }
 
@@ -1650,6 +1679,18 @@ export async function syncEngineApplyActiveTargetsChange(
     // Check that the target is still active since the target might have been
     // removed if it has been rejected by the backend.
     if (!syncEngineImpl.queriesByTarget.has(targetId)) {
+      continue;
+    }
+
+    // A listener in this client still listens to the target from the cache.
+    // Stop the Watch, but keep the view and the target.
+    if (hasLocalListener(syncEngineImpl, targetId)) {
+      if (
+        remoteStoreGetRemoteTargetId(syncEngineImpl.remoteStore, targetId) !==
+        undefined
+      ) {
+        remoteStoreUnlisten(syncEngineImpl.remoteStore, targetId);
+      }
       continue;
     }
 
@@ -1665,6 +1706,17 @@ export async function syncEngineApplyActiveTargetsChange(
       })
       .catch(ignoreIfPrimaryLeaseLoss);
   }
+}
+
+/** Checks whether a listener in this client listens to the target. */
+function hasLocalListener(
+  syncEngineImpl: SyncEngineImpl,
+  targetId: TargetId
+): boolean {
+  const queries = syncEngineImpl.queriesByTarget.get(targetId);
+  return (
+    !!queries && queries.some(query => syncEngineImpl.localQueries.has(query))
+  );
 }
 
 function ensureWatchCallbacks(syncEngine: SyncEngine): SyncEngineImpl {
