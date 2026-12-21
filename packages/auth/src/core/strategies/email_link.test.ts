@@ -392,6 +392,15 @@ describe('core/strategies/isSignInWithEmailLink', () => {
       const link = 'https://www.example.com/action?mode=signIn';
       expect(isSignInWithEmailLink(auth, link)).toBe(false);
     });
+
+    it('should not throw on a malformed percent escape', () => {
+      expect(
+        isSignInWithEmailLink(auth, 'https://www.example.com/?promo=50%off')
+      ).toBe(false);
+      const link =
+        'https://www.example.com/action?mode=signIn&oobCode=oobCode&apiKey=API_KEY&promo=50%off';
+      expect(isSignInWithEmailLink(auth, link)).toBe(true);
+    });
   });
 
   describe('deep links', () => {
