@@ -131,7 +131,18 @@ export class WebChannelConnection extends RestConnection {
         try {
           switch (xhr.getLastErrorCode()) {
             case ErrorCode.NO_ERROR:
-              const json = xhr.getResponseJson() as Resp;
+              let json: Resp;
+              try {
+                json = xhr.getResponseJson() as Resp;
+              } catch (e) {
+                reject(
+                  new FirestoreError(
+                    Code.UNKNOWN,
+                    'Server response was not valid JSON: ' + e
+                  )
+                );
+                break;
+              }
               logDebug(
                 LOG_TAG,
                 `XHR for RPC '${rpcName}' ${streamId} received:`,
@@ -155,7 +166,17 @@ export class WebChannelConnection extends RestConnection {
                 xhr.getResponseText()
               );
               if (status > 0) {
-                let response = xhr.getResponseJson();
+                let response: unknown;
+                try {
+                  response = xhr.getResponseJson();
+                } catch (e) {
+                  // The body may be empty or HTML (e.g. a 504 from a proxy).
+                  logDebug(
+                    LOG_TAG,
+                    `RPC '${rpcName}' ${streamId} error body is not JSON:`,
+                    e
+                  );
+                }
                 if (Array.isArray(response)) {
                   response = response[0];
                 }
