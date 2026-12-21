@@ -16,6 +16,7 @@
  */
 
 import { _enableRealtimePipeline } from '../../../src/api/pipeline_impl';
+import { toEvaluable } from '../../../src/core/expressions';
 import { toCorePipeline } from '../../../src/core/pipeline-util';
 import {
   registerExpressionEvaluator,
@@ -26,6 +27,11 @@ import { newTestFirestore } from '../../util/api_helpers';
 import { doc } from '../../util/helpers';
 
 describe('_enableRealtimePipeline()', () => {
+  // Test files share modules in the browser: don't leave a fake evaluator behind.
+  afterEach(() => {
+    registerExpressionEvaluator(toEvaluable);
+  });
+
   it('registers the evaluator for local pipelines', () => {
     const db = newTestFirestore();
     const alice = doc('users/alice', 1000, { name: 'alice' });
@@ -38,7 +44,6 @@ describe('_enableRealtimePipeline()', () => {
         [alice, bob]
       );
 
-    // Other test files may have registered the evaluator in the same page.
     registerExpressionEvaluator(() => {
       throw new Error('not enabled');
     });
