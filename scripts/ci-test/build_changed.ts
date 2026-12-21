@@ -64,7 +64,7 @@ async function buildForTests(
   { buildAll = false }: Options
 ) {
   try {
-    const testTasks = filterTasks(await getTestTasks(), config);
+    const testTasks = filterTasks(await getTestTasks(config), config);
     // print tasks for info
     logTasks(testTasks);
     if (testTasks.length === 0) {
