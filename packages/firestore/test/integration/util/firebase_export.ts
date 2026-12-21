@@ -24,6 +24,7 @@ import { FirebaseApp, initializeApp } from '@firebase/app';
 
 import { Firestore, initializeFirestore } from '../../../src';
 import { PrivateSettings } from '../../../src/lite-api/settings';
+import { attachTestAuthIfConfigured } from '../../util/test_auth';
 
 // TODO(dimond): Right now we create a new app and Firestore instance for
 // every test and never clean them up. We may need to revisit.
@@ -33,13 +34,15 @@ export function newTestApp(projectId: string, appName?: string): FirebaseApp {
   if (appName === undefined) {
     appName = 'test-app-' + appCount++;
   }
-  return initializeApp(
+  const app = initializeApp(
     {
       apiKey: 'fake-api-key',
       projectId
     },
     appName
   );
+  attachTestAuthIfConfigured(app);
+  return app;
 }
 
 export function newTestFirestore(
