@@ -146,7 +146,7 @@ export abstract class ChatSessionBase<
      */
     const tempHistory: Content[] = [];
 
-    this._sendPromise = this._sendPromise.then(async () => {
+    const turn = this._sendPromise.then(async () => {
       let functionCalls: FunctionCall[] | undefined;
       let functionCallTurnCount = 0;
       const functionCallMaxTurns =
@@ -213,7 +213,11 @@ export abstract class ChatSessionBase<
       }
     });
 
-    await this._sendPromise;
+    // A failed turn must not stay in the chain: later calls only wait for it to
+    // settle. The error still reaches this caller through `turn`, and history
+    // is only updated when the turn succeeds.
+    this._sendPromise = turn.catch(() => {});
+    await turn;
     this._history = this._history.concat(tempHistory);
     return finalResult;
   }
