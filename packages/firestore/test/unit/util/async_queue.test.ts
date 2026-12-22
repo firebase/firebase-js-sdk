@@ -434,6 +434,32 @@ describe('AsyncQueue', () => {
     await queue.drain();
     expect(completedSteps).toEqual([2]);
   });
+
+  it('supports unref() on delayed operations without affecting execution', async () => {
+    const queue = newAsyncQueue() as AsyncQueueImpl;
+    let ran = false;
+    const op = queue.enqueueAfterDelay(timerId1, 10000, async () => {
+      ran = true;
+    });
+
+    const handle = (
+      op as unknown as {
+        timerHandle: { hasRef?: () => boolean } | number | null;
+      }
+    ).timerHandle;
+    if (typeof handle === 'object' && typeof handle?.hasRef === 'function') {
+      expect(handle.hasRef()).toBe(true);
+    }
+
+    op.unref();
+
+    if (typeof handle === 'object' && typeof handle?.hasRef === 'function') {
+      expect(handle.hasRef()).toBe(false);
+    }
+
+    await queue.runAllDelayedOperationsUntil(timerId1);
+    expect(ran).toBe(true);
+  });
 });
 
 function defer<T>(op: () => T): Promise<T> {

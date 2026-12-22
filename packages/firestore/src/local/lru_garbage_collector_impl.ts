@@ -97,13 +97,12 @@ class RollingSequenceNumberBuffer {
   }
 
   get maxValue(): ListenSequenceNumber {
-    // Guaranteed to be non-empty. If we decide we are not collecting any
-    // sequence numbers, nthSequenceNumber below short-circuits. If we have
-    // decided that we are collecting n sequence numbers, it's because n is some
-    // percentage of the existing sequence numbers. That means we should never
-    // be in a situation where we are collecting sequence numbers but don't
-    // actually have any.
-    return this.buffer.last()![0];
+    // Return `ListenSequence.INVALID` defensively if no collectable sequence
+    // numbers were added (for example, if `targetCount` metadata was out of
+    // sync with stored targets).
+    return this.buffer.size > 0
+      ? this.buffer.last()![0]
+      : ListenSequence.INVALID;
   }
 }
 
@@ -173,6 +172,8 @@ export class LruScheduler implements Scheduler {
         await this.scheduleGC(REGULAR_GC_DELAY_MS);
       }
     );
+    // Don't let periodic GC keep a Node.js/Deno process alive on its own.
+    this.gcTask.unref();
   }
 }
 
@@ -198,7 +199,7 @@ class LruGarbageCollectorImpl implements LruGarbageCollector {
     txn: PersistenceTransaction,
     n: number
   ): PersistencePromise<ListenSequenceNumber> {
-    if (n === 0) {
+    if (n <= 0) {
       return PersistencePromise.resolve(ListenSequence.INVALID);
     }
 
@@ -285,47 +286,60 @@ class LruGarbageCollectorImpl implements LruGarbageCollector {
         }
         countedTargetsTs = Date.now();
 
+        if (sequenceNumbersToCollect <= 0) {
+          return PersistencePromise.resolve(ListenSequence.INVALID);
+        }
+
         return this.nthSequenceNumber(txn, sequenceNumbersToCollect);
       })
       .next(upperBound => {
         upperBoundSequenceNumber = upperBound;
         foundUpperBoundTs = Date.now();
 
+        if (upperBoundSequenceNumber === ListenSequence.INVALID) {
+          return PersistencePromise.resolve<LruResults>({
+            didRun: true,
+            sequenceNumbersCollected: 0,
+            targetsRemoved: 0,
+            documentsRemoved: 0
+          });
+        }
+
         return this.removeTargets(
           txn,
           upperBoundSequenceNumber,
           activeTargetIds
-        );
-      })
-      .next(numTargetsRemoved => {
-        targetsRemoved = numTargetsRemoved;
-        removedTargetsTs = Date.now();
+        )
+          .next(numTargetsRemoved => {
+            targetsRemoved = numTargetsRemoved;
+            removedTargetsTs = Date.now();
 
-        return this.removeOrphanedDocuments(txn, upperBoundSequenceNumber);
-      })
-      .next(documentsRemoved => {
-        removedDocumentsTs = Date.now();
+            return this.removeOrphanedDocuments(txn, upperBoundSequenceNumber);
+          })
+          .next(documentsRemoved => {
+            removedDocumentsTs = Date.now();
 
-        if (getLogLevel() <= LogLevel.DEBUG) {
-          const desc =
-            'LRU Garbage Collection\n' +
-            `\tCounted targets in ${countedTargetsTs - startTs}ms\n` +
-            `\tDetermined least recently used ${sequenceNumbersToCollect} in ` +
-            `${foundUpperBoundTs - countedTargetsTs}ms\n` +
-            `\tRemoved ${targetsRemoved} targets in ` +
-            `${removedTargetsTs - foundUpperBoundTs}ms\n` +
-            `\tRemoved ${documentsRemoved} documents in ` +
-            `${removedDocumentsTs - removedTargetsTs}ms\n` +
-            `Total Duration: ${removedDocumentsTs - startTs}ms`;
-          logDebug('LruGarbageCollector', desc);
-        }
+            if (getLogLevel() <= LogLevel.DEBUG) {
+              const desc =
+                'LRU Garbage Collection\n' +
+                `\tCounted targets in ${countedTargetsTs - startTs}ms\n` +
+                `\tDetermined least recently used ${sequenceNumbersToCollect} in ` +
+                `${foundUpperBoundTs - countedTargetsTs}ms\n` +
+                `\tRemoved ${targetsRemoved} targets in ` +
+                `${removedTargetsTs - foundUpperBoundTs}ms\n` +
+                `\tRemoved ${documentsRemoved} documents in ` +
+                `${removedDocumentsTs - removedTargetsTs}ms\n` +
+                `Total Duration: ${removedDocumentsTs - startTs}ms`;
+              logDebug('LruGarbageCollector', desc);
+            }
 
-        return PersistencePromise.resolve<LruResults>({
-          didRun: true,
-          sequenceNumbersCollected: sequenceNumbersToCollect,
-          targetsRemoved,
-          documentsRemoved
-        });
+            return PersistencePromise.resolve<LruResults>({
+              didRun: true,
+              sequenceNumbersCollected: sequenceNumbersToCollect,
+              targetsRemoved,
+              documentsRemoved
+            });
+          });
       });
   }
 }
