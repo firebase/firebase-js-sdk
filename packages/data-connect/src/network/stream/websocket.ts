@@ -109,15 +109,35 @@ export class WebSocketTransport extends AbstractDataConnectStreamTransport {
         }
         const ws = new connectWebSocket(this.endpointUrl);
         this.connection = ws;
-        this.connection!.binaryType = 'arraybuffer';
+        ws.binaryType = 'arraybuffer';
+
+        // Handlers are bound to `ws`. Once another socket has replaced it, events from `ws` (which
+        // can arrive after `close()` was called) must not affect the current connection.
+        const isSuperseded = (): boolean =>
+          this.connection !== undefined && this.connection !== ws;
+        const rejectSuperseded = (): void =>
+          reject(
+            new DataConnectError(
+              Code.OTHER,
+              'WebSocket was superseded by a newer connection'
+            )
+          );
 
         ws.onopen = () => {
+          if (isSuperseded()) {
+            rejectSuperseded();
+            return;
+          }
           this.isUnableToConnect = false;
           this.onConnectionReady();
           resolve();
         };
 
         ws.onerror = event => {
+          if (isSuperseded()) {
+            rejectSuperseded();
+            return;
+          }
           this.connectionAttempt = null;
           this.isUnableToConnect = true;
           const error = new DataConnectError(
@@ -128,12 +148,24 @@ export class WebSocketTransport extends AbstractDataConnectStreamTransport {
           reject(error);
         };
 
-        ws.onmessage = ev =>
+        ws.onmessage = ev => {
+          if (isSuperseded()) {
+            return;
+          }
           this.handleWebSocketMessage(ev).catch(async reason => {
-            this.handleError(reason);
+            if (!isSuperseded()) {
+              this.handleError(reason);
+            }
           });
+        };
 
-        ws.onclose = ev => this.handleWebsocketDisconnect(ev);
+        ws.onclose = ev => {
+          if (isSuperseded()) {
+            rejectSuperseded();
+            return;
+          }
+          this.handleWebsocketDisconnect(ev);
+        };
       });
 
       return this.connectionAttempt;
