@@ -17,19 +17,6 @@
 
 import { clear } from '../helpers/idb-manager';
 
-// Suppress app-offline rejections emitted by Chromium during async IndexedDB
-// writes in getInstallationEntry() before the promise is returned to callers.
-if (typeof window !== 'undefined') {
-  window.addEventListener('unhandledrejection', event => {
-    if (
-      event.reason?.message?.includes('app-offline') ||
-      event.reason?.code?.includes('app-offline')
-    ) {
-      event.preventDefault();
-    }
-  });
-}
-
 afterEach(async () => {
   if (typeof indexedDB !== 'undefined') {
     await clear();
