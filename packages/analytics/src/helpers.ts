@@ -342,7 +342,8 @@ export function wrapOrCreateGtag(
 
 /**
  * Returns the script tag in the DOM matching both the gtag url pattern
- * and the provided data layer name.
+ * and the provided data layer name. A script without an `l` parameter
+ * uses the default data layer, `dataLayer`.
  */
 export function findGtagScriptOnPage(
   dataLayerName: string
@@ -352,10 +353,18 @@ export function findGtagScriptOnPage(
     if (
       tag.src &&
       tag.src.includes(GTAG_URL) &&
-      tag.src.includes(dataLayerName)
+      getGtagDataLayerName(tag.src) === dataLayerName
     ) {
       return tag;
     }
   }
   return null;
+}
+
+function getGtagDataLayerName(src: string): string | null {
+  try {
+    return new URL(src).searchParams.get('l') ?? 'dataLayer';
+  } catch {
+    return null;
+  }
 }
