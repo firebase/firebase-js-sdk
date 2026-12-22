@@ -990,7 +990,7 @@ export class IndexedDbPersistence implements Persistence {
         this.markClientZombied();
 
         if (isSafariOrWebkit()) {
-          // cleanup here stops WebKit reopening IndexedDB on the next page: https://bugs.webkit.org/show_bug.cgi?id=226547
+          // a readwrite transaction started here can stay pending in WebKit's back/forward cache and block the next page
           this.queue.enterRestrictedMode(/* purgeExistingTasks= */ true);
         }
 
