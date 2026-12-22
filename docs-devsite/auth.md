@@ -170,6 +170,7 @@ Firebase Authentication
 |  --- | --- |
 |  [CustomParameters](./auth.md#customparameters) | Map of OAuth Custom Parameters. |
 |  [NextOrObserver](./auth.md#nextorobserver) | Type definition for an event callback. |
+|  [PersistedUserValidation](./auth.md#persisteduservalidation) | Controls how long [Auth](./auth.auth.md#auth_interface) initialization waits for the backend to validate a user restored from [Persistence](./auth.persistence.md#persistence_interface)<!-- -->. |
 |  [PhoneInfoOptions](./auth.md#phoneinfooptions) | The information required to verify the ownership of a phone number. |
 |  [UserProfile](./auth.md#userprofile) | User profile used in [AdditionalUserInfo](./auth.additionaluserinfo.md#additionaluserinfo_interface)<!-- -->. |
 
@@ -2165,6 +2166,33 @@ Type definition for an event callback.
 
 ```typescript
 export type NextOrObserver<T> = NextFn<T | null> | Observer<T | null>;
+```
+
+## PersistedUserValidation
+
+Controls how long [Auth](./auth.auth.md#auth_interface) initialization waits for the backend to validate a user restored from [Persistence](./auth.persistence.md#persistence_interface)<!-- -->.
+
+When `Auth` restores a persisted user, it refreshes the user's ID token if it has expired and reloads the user's profile. Until that request completes, [Auth.authStateReady()](./auth.auth.md#authauthstateready)<!-- -->, [Auth.onAuthStateChanged()](./auth.auth.md#authonauthstatechanged) and [Auth.onIdTokenChanged()](./auth.auth.md#authonidtokenchanged) wait, as do products that depend on `Auth`<!-- -->, such as Firestore reading from its offline cache. On slow networks this can delay the app start-up by several seconds.
+
+- `{ mode: 'blocking' }` (default): initialization waits for the request. A user that the backend has disabled or deleted is never exposed.
+
+- `{ mode: 'timeout', timeoutMs }`<!-- -->: initialization waits for the request for at most `timeoutMs` milliseconds, then restores the persisted user and lets the request finish in the background. `timeoutMs` must be between `0` and `2147483647`<!-- -->.
+
+- `{ mode: 'background' }`<!-- -->: initialization restores the persisted user immediately and the request runs in the background.
+
+While the request runs in the background, the user's profile, such as `emailVerified` and `providerData`<!-- -->, is the persisted copy. When the request completes, a valid user's refreshed profile is persisted and [Auth.onIdTokenChanged()](./auth.auth.md#authonidtokenchanged) observers are notified again. A disabled or deleted user is signed out, which notifies [Auth.onAuthStateChanged()](./auth.auth.md#authonauthstatechanged) observers with `null`<!-- -->. As with any sign-out, this runs the [Auth.beforeAuthStateChanged()](./auth.auth.md#authbeforeauthstatechanged) callbacks, and the user stays signed in if one of them rejects.
+
+<b>Signature:</b>
+
+```typescript
+export type PersistedUserValidation = {
+    mode: 'blocking';
+} | {
+    mode: 'timeout';
+    timeoutMs: number;
+} | {
+    mode: 'background';
+};
 ```
 
 ## PhoneInfoOptions

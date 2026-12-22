@@ -42,6 +42,9 @@ export class StsTokenManager {
   refreshToken: string | null = null;
   accessToken: string | null = null;
   expirationTime: number | null = null;
+  private pendingRefresh: Promise<void> | null = null;
+  private startedRefreshes = 0;
+  private appliedRefresh = 0;
 
   get isExpired(): boolean {
     return (
@@ -90,7 +93,7 @@ export class StsTokenManager {
     _assert(this.refreshToken, auth, AuthErrorCode.TOKEN_EXPIRED);
 
     if (this.refreshToken) {
-      await this.refresh(auth, this.refreshToken!);
+      await this.refresh(auth, this.refreshToken!, forceRefresh);
       return this.accessToken;
     }
 
@@ -101,11 +104,47 @@ export class StsTokenManager {
     this.refreshToken = null;
   }
 
-  private async refresh(auth: AuthInternal, oldToken: string): Promise<void> {
+  /**
+   * Concurrent callers, such as a reload, proactive refresh and Firestore
+   * requesting an expired token at start-up, share one in-flight refresh. A
+   * forced refresh always starts a new request, so that it reflects changes
+   * made on the backend after any in-flight request was sent.
+   */
+  private refresh(
+    auth: AuthInternal,
+    oldToken: string,
+    forceRefresh: boolean
+  ): Promise<void> {
+    if (this.pendingRefresh && !forceRefresh) {
+      return this.pendingRefresh;
+    }
+    const refresh = this.requestRefresh(
+      auth,
+      oldToken,
+      ++this.startedRefreshes
+    ).finally(() => {
+      if (this.pendingRefresh === refresh) {
+        this.pendingRefresh = null;
+      }
+    });
+    this.pendingRefresh = refresh;
+    return refresh;
+  }
+
+  private async requestRefresh(
+    auth: AuthInternal,
+    oldToken: string,
+    refreshNumber: number
+  ): Promise<void> {
     const { accessToken, refreshToken, expiresIn } = await requestStsToken(
       auth,
       oldToken
     );
+    // An older request that completes last must not overwrite newer tokens.
+    if (refreshNumber < this.appliedRefresh) {
+      return;
+    }
+    this.appliedRefresh = refreshNumber;
     this.updateTokensAndExpiration(
       accessToken,
       refreshToken,
