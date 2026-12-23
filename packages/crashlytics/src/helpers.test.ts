@@ -26,7 +26,8 @@ import {
   getClientConfigUrl,
   getOtlpExportEndpointUrl,
   isClientConfigUrl,
-  isOtlpExportUrl
+  isOtlpExportUrl,
+  stripUrlQueryAndFragment
 } from './helpers';
 import { AUTO_CONSTANTS } from './auto-constants';
 import { CrashlyticsService } from './service';
@@ -605,6 +606,63 @@ describe('helpers', () => {
       expect(isClientConfigUrl(null)).toBe(false);
       expect(isClientConfigUrl(12345)).toBe(false);
       expect(isClientConfigUrl('')).toBe(false);
+    });
+  });
+
+  describe('stripUrlQueryAndFragment', () => {
+    it('should strip query strings and fragments', () => {
+      expect(
+        stripUrlQueryAndFragment(
+          'https://app.example.com/verify?token=abc#step=2'
+        )
+      ).toBe('https://app.example.com/verify');
+    });
+
+    it('should strip from # when fragment precedes query string', () => {
+      expect(
+        stripUrlQueryAndFragment(
+          'https://app.example.com/verify#step=2?token=abc'
+        )
+      ).toBe('https://app.example.com/verify');
+    });
+
+    it('should strip query-only suffix', () => {
+      expect(
+        stripUrlQueryAndFragment('https://app.example.com/verify?token=abc')
+      ).toBe('https://app.example.com/verify');
+    });
+
+    it('should strip fragment-only suffix', () => {
+      expect(
+        stripUrlQueryAndFragment('https://app.example.com/verify#step=2')
+      ).toBe('https://app.example.com/verify');
+    });
+
+    it('should strip trailing ? or # delimiter', () => {
+      expect(stripUrlQueryAndFragment('https://app.example.com/verify?')).toBe(
+        'https://app.example.com/verify'
+      );
+      expect(stripUrlQueryAndFragment('https://app.example.com/verify#')).toBe(
+        'https://app.example.com/verify'
+      );
+    });
+
+    it('should strip query and fragment from relative URLs', () => {
+      expect(stripUrlQueryAndFragment('/verify?token=abc#step=2')).toBe(
+        '/verify'
+      );
+    });
+
+    it('should return clean URLs unchanged', () => {
+      expect(stripUrlQueryAndFragment('https://app.example.com/verify')).toBe(
+        'https://app.example.com/verify'
+      );
+    });
+
+    it('should return empty string for empty or delimiter-only URLs', () => {
+      expect(stripUrlQueryAndFragment('?token=abc')).toBe('');
+      expect(stripUrlQueryAndFragment('#step=2')).toBe('');
+      expect(stripUrlQueryAndFragment('')).toBe('');
     });
   });
 });

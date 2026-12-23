@@ -16,7 +16,10 @@
  */
 
 import { ReadableSpan, Span } from '@opentelemetry/sdk-trace';
-import { ATTR_USER_AGENT_ORIGINAL } from '@opentelemetry/semantic-conventions';
+import {
+  ATTR_URL_FULL,
+  ATTR_USER_AGENT_ORIGINAL
+} from '@opentelemetry/semantic-conventions';
 import { FirebaseAttributesSpanProcessor } from './attributes-span-processor';
 import { AttributesStore, SPAN_ATTR_KEY } from '../attributes-store';
 import { ROOT_CONTEXT } from '@opentelemetry/api';
@@ -101,6 +104,74 @@ describe('FirebaseAttributesSpanProcessor', () => {
     expect(() =>
       processor.onEnd(mockSpan as unknown as ReadableSpan)
     ).not.toThrow();
+  });
+
+  it('should strip query strings and fragments from url.full onStart', () => {
+    const processor = new FirebaseAttributesSpanProcessor(attributesStore);
+    const mockSpan = {
+      attributes: {
+        [ATTR_URL_FULL]: 'https://app.example.com/verify?token=abc#step=2'
+      },
+      setAttribute: (key: string, value: unknown) => {
+        (mockSpan.attributes as Record<string, unknown>)[key] = value;
+      }
+    } as unknown as Span;
+
+    processor.onStart(mockSpan, ROOT_CONTEXT);
+
+    expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(
+      'https://app.example.com/verify'
+    );
+  });
+
+  it('should strip query strings and fragments from url.full onEnd', () => {
+    const processor = new FirebaseAttributesSpanProcessor(attributesStore);
+    const mockSpan = {
+      attributes: {
+        [ATTR_URL_FULL]: 'https://app.example.com/verify?token=abc#step=2'
+      }
+    } as unknown as ReadableSpan;
+
+    processor.onEnd(mockSpan);
+
+    expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(
+      'https://app.example.com/verify'
+    );
+  });
+
+  it('should leave clean url.full unchanged onStart and onEnd', () => {
+    const processor = new FirebaseAttributesSpanProcessor(attributesStore);
+    const setAttribute = vi.fn();
+    const cleanSpan = {
+      attributes: {
+        [ATTR_URL_FULL]: 'https://app.example.com/verify'
+      },
+      setAttribute
+    } as unknown as Span;
+
+    processor.onStart(cleanSpan, ROOT_CONTEXT);
+    expect(setAttribute).not.toHaveBeenCalledWith(
+      ATTR_URL_FULL,
+      expect.anything()
+    );
+    processor.onEnd(cleanSpan as unknown as ReadableSpan);
+    expect(cleanSpan.attributes[ATTR_URL_FULL]).toBe(
+      'https://app.example.com/verify'
+    );
+  });
+
+  it('should ignore non-string url.full onStart and onEnd', () => {
+    const processor = new FirebaseAttributesSpanProcessor(attributesStore);
+    const nonStringSpan = {
+      attributes: {
+        [ATTR_URL_FULL]: 12345
+      },
+      setAttribute: vi.fn()
+    } as unknown as Span;
+
+    processor.onStart(nonStringSpan, ROOT_CONTEXT);
+    processor.onEnd(nonStringSpan as unknown as ReadableSpan);
+    expect(nonStringSpan.attributes[ATTR_URL_FULL]).toBe(12345);
   });
 
   it('should gracefully handle forceFlush and shutdown calls', async () => {

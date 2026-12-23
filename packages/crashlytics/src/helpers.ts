@@ -410,3 +410,23 @@ export function isClientConfigUrl(url: unknown): boolean {
     )
   );
 }
+
+/**
+ * Strips query strings and fragments from a URL by removing everything from the first `?` or `#`
+ * onward.
+ *
+ * @internal
+ */
+export function stripUrlQueryAndFragment(url: string): string {
+  const queryIndex = url.indexOf('?');
+  const hashIndex = url.indexOf('#');
+  let cutIndex = -1;
+  if (queryIndex !== -1 && hashIndex !== -1) {
+    cutIndex = Math.min(queryIndex, hashIndex);
+  } else if (queryIndex !== -1) {
+    cutIndex = queryIndex;
+  } else if (hashIndex !== -1) {
+    cutIndex = hashIndex;
+  }
+  return cutIndex === -1 ? url : url.slice(0, cutIndex);
+}

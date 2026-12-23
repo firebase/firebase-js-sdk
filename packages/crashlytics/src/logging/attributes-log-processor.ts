@@ -20,11 +20,14 @@ import {
   ReadWriteLogRecord
 } from '@opentelemetry/sdk-logs';
 import { AnyValue, Context, trace } from '@opentelemetry/api';
+import { ATTR_URL_FULL } from '@opentelemetry/semantic-conventions';
 import { AttributesStore, LOG_ATTR_KEY } from '../attributes-store';
+import { stripUrlQueryAndFragment } from '../helpers';
 
 /**
  * An OpenTelemetry LogRecordProcessor that enriches log records with dynamic Firebase attributes
- * (such as Installation ID, active session ID, trace context, and custom attributes) upon emission.
+ * (such as Installation ID, active session ID, trace context, and custom attributes) and strips
+ * query strings and fragments from `url.full` upon emission.
  *
  * @internal
  */
@@ -56,6 +59,14 @@ export class FirebaseAttributesLogProcessor implements LogRecordProcessor {
       logRecord.attributes[LOG_ATTR_KEY.TRACE] ??=
         `projects/${this.projectId}/traces/${spanContext.traceId}`;
       logRecord.attributes[LOG_ATTR_KEY.SPAN_ID] ??= spanContext.spanId;
+    }
+
+    const urlFull = logRecord.attributes[ATTR_URL_FULL];
+    if (typeof urlFull === 'string') {
+      const stripped = stripUrlQueryAndFragment(urlFull);
+      if (stripped !== urlFull) {
+        logRecord.attributes[ATTR_URL_FULL] = stripped;
+      }
     }
   }
 
