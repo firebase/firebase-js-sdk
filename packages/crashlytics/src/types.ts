@@ -81,6 +81,7 @@ export type MarkerInstrumentationName = 'routeChanges' | 'lifecycleEvents';
 export interface CrashlyticsFeatureInternal extends CrashlyticsFeature {
   readonly name: string;
   readonly instrumentations: BreadcrumbInstrumentation[];
+  readonly redactUrls?: boolean;
   createTelemetryStore(): TelemetryStore;
   createLogRecordProcessor(
     exporter: LogRecordExporter,

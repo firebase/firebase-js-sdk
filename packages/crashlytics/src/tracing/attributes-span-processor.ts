@@ -32,7 +32,10 @@ import { stripUrlQueryAndFragment } from '../helpers';
  * @internal
  */
 export class FirebaseAttributesSpanProcessor implements SpanProcessor {
-  constructor(private attributesStore: AttributesStore) {}
+  constructor(
+    private attributesStore: AttributesStore,
+    private redactUrls = true
+  ) {}
 
   onStart(span: Span, _parentContext?: Context): void {
     const dynamicAttributes = this.attributesStore.getSpanAttributes();
@@ -42,11 +45,13 @@ export class FirebaseAttributesSpanProcessor implements SpanProcessor {
       }
     }
 
-    const urlFull = span.attributes?.[ATTR_URL_FULL];
-    if (typeof urlFull === 'string') {
-      const stripped = stripUrlQueryAndFragment(urlFull);
-      if (stripped !== urlFull) {
-        span.setAttribute(ATTR_URL_FULL, stripped);
+    if (this.redactUrls) {
+      const urlFull = span.attributes?.[ATTR_URL_FULL];
+      if (typeof urlFull === 'string') {
+        const stripped = stripUrlQueryAndFragment(urlFull);
+        if (stripped !== urlFull) {
+          span.setAttribute(ATTR_URL_FULL, stripped);
+        }
       }
     }
   }
@@ -55,11 +60,13 @@ export class FirebaseAttributesSpanProcessor implements SpanProcessor {
     if (span.attributes) {
       const attributes = span.attributes as Record<string, unknown>;
       delete attributes[ATTR_USER_AGENT_ORIGINAL];
-      const urlFull = attributes[ATTR_URL_FULL];
-      if (typeof urlFull === 'string') {
-        const stripped = stripUrlQueryAndFragment(urlFull);
-        if (stripped !== urlFull) {
-          attributes[ATTR_URL_FULL] = stripped;
+      if (this.redactUrls) {
+        const urlFull = attributes[ATTR_URL_FULL];
+        if (typeof urlFull === 'string') {
+          const stripped = stripUrlQueryAndFragment(urlFull);
+          if (stripped !== urlFull) {
+            attributes[ATTR_URL_FULL] = stripped;
+          }
         }
       }
     }

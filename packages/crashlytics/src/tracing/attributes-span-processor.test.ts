@@ -174,6 +174,28 @@ describe('FirebaseAttributesSpanProcessor', () => {
     expect(nonStringSpan.attributes[ATTR_URL_FULL]).toBe(12345);
   });
 
+  it('should leave url.full untouched onStart and onEnd when redactUrls is false', () => {
+    const processor = new FirebaseAttributesSpanProcessor(
+      attributesStore,
+      false
+    );
+    const fullUrl = 'https://app.example.com/verify?token=abc#step=2';
+    const mockSpan = {
+      attributes: {
+        [ATTR_URL_FULL]: fullUrl
+      },
+      setAttribute: (key: string, value: unknown) => {
+        (mockSpan.attributes as Record<string, unknown>)[key] = value;
+      }
+    } as unknown as Span;
+
+    processor.onStart(mockSpan, ROOT_CONTEXT);
+    expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(fullUrl);
+
+    processor.onEnd(mockSpan as unknown as ReadableSpan);
+    expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(fullUrl);
+  });
+
   it('should gracefully handle forceFlush and shutdown calls', async () => {
     const processor = new FirebaseAttributesSpanProcessor(attributesStore);
     await processor.forceFlush();

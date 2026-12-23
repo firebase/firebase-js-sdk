@@ -35,7 +35,8 @@ import { sanitizeUrlsInJson, stripUrlQueryAndFragment } from '../helpers';
 export class FirebaseAttributesLogProcessor implements LogRecordProcessor {
   constructor(
     private attributesStore: AttributesStore,
-    private projectId?: string
+    private projectId?: string,
+    private redactUrls = true
   ) {}
 
   onEmit(logRecord: ReadWriteLogRecord, context?: Context): void {
@@ -62,22 +63,24 @@ export class FirebaseAttributesLogProcessor implements LogRecordProcessor {
       logRecord.attributes[LOG_ATTR_KEY.SPAN_ID] ??= spanContext.spanId;
     }
 
-    if (
-      (logRecord.eventName === WEB_VITAL_EVENT_NAME ||
-        logRecord.attributes[WEB_VITAL_NAME_ATTR] !== undefined) &&
-      typeof logRecord.body === 'string'
-    ) {
-      const sanitizedBody = sanitizeUrlsInJson(logRecord.body);
-      if (sanitizedBody !== logRecord.body) {
-        logRecord.body = sanitizedBody;
+    if (this.redactUrls) {
+      if (
+        (logRecord.eventName === WEB_VITAL_EVENT_NAME ||
+          logRecord.attributes[WEB_VITAL_NAME_ATTR] !== undefined) &&
+        typeof logRecord.body === 'string'
+      ) {
+        const sanitizedBody = sanitizeUrlsInJson(logRecord.body);
+        if (sanitizedBody !== logRecord.body) {
+          logRecord.body = sanitizedBody;
+        }
       }
-    }
 
-    const urlFull = logRecord.attributes[ATTR_URL_FULL];
-    if (typeof urlFull === 'string') {
-      const stripped = stripUrlQueryAndFragment(urlFull);
-      if (stripped !== urlFull) {
-        logRecord.attributes[ATTR_URL_FULL] = stripped;
+      const urlFull = logRecord.attributes[ATTR_URL_FULL];
+      if (typeof urlFull === 'string') {
+        const stripped = stripUrlQueryAndFragment(urlFull);
+        if (stripped !== urlFull) {
+          logRecord.attributes[ATTR_URL_FULL] = stripped;
+        }
       }
     }
   }

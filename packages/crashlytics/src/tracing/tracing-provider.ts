@@ -130,10 +130,13 @@ export function createTracingProvider(
     telemetryStore
   );
 
+  const breadcrumbsFeature = getBreadcrumbsFeature(crashlyticsOptions);
+  const redactUrls = breadcrumbsFeature?.redactUrls ?? true;
+
   const tracingProvider = new SdkTracerProvider({
     resource,
     spanProcessors: [
-      new FirebaseAttributesSpanProcessor(attributesStore),
+      new FirebaseAttributesSpanProcessor(attributesStore, redactUrls),
       onErrorSpanProcessor
     ]
   });
