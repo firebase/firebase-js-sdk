@@ -18,6 +18,7 @@
 import { Persistence } from '../../model/public_types';
 import {
   ConditionalSetResult,
+  DB_TIMEOUT_ERROR,
   PersistedBlob,
   PersistenceInternal as InternalPersistence,
   PersistenceType,
@@ -65,7 +66,6 @@ export const _DB_PROBE_TIMEOUT_MS = 800;
  * I/O on low-end devices without premature timeouts.
  */
 export const _DB_TIMEOUT_MS = 2500;
-const DB_TIMEOUT_ERROR = 'DB_TIMEOUT';
 
 interface DBObject {
   [DB_DATA_KEYPATH]: string;
@@ -81,18 +81,21 @@ interface DBObject {
 class DBPromise<T> {
   constructor(private readonly request: IDBRequest) {}
 
-  toPromise(timeoutMs = _DB_TIMEOUT_MS): Promise<T> {
+  toPromise(timeoutMs: number | null = _DB_TIMEOUT_MS): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          try {
-            this.request.transaction?.abort();
-          } catch {}
-          reject(new Error(DB_TIMEOUT_ERROR));
-        }
-      }, timeoutMs);
+      const timer =
+        timeoutMs === null
+          ? undefined
+          : setTimeout(() => {
+              if (!settled) {
+                settled = true;
+                try {
+                  this.request.transaction?.abort();
+                } catch {}
+                reject(new Error(DB_TIMEOUT_ERROR));
+              }
+            }, timeoutMs);
 
       this.request.addEventListener('success', () => {
         if (!settled) {
@@ -128,16 +131,21 @@ export function _deleteDatabase(): Promise<void> {
   return new DBPromise<void>(request).toPromise();
 }
 
-export function _openDatabase(): Promise<IDBDatabase> {
+export function _openDatabase(
+  timeoutMs: number | null = _DB_TIMEOUT_MS
+): Promise<IDBDatabase> {
   const request = indexedDB.open(DB_NAME, DB_VERSION);
   return new Promise((resolve, reject) => {
     let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        reject(new Error(DB_TIMEOUT_ERROR));
-      }
-    }, _DB_TIMEOUT_MS);
+    const timer =
+      timeoutMs === null
+        ? undefined
+        : setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              reject(new Error(DB_TIMEOUT_ERROR));
+            }
+          }, timeoutMs);
 
     request.addEventListener('error', () => {
       if (!settled) {
@@ -181,7 +189,7 @@ export function _openDatabase(): Promise<IDBDatabase> {
           // times out (`DB_TIMEOUT_ERROR`), `request.transaction` is null so the browser
           // keeps the delete request queued until all blocking connections close.
           await _deleteDatabase();
-          const reopenedDb = await _openDatabase();
+          const reopenedDb = await _openDatabase(timeoutMs);
           settled = true;
           resolve(reopenedDb);
         } catch (e) {
@@ -213,10 +221,13 @@ export async function _putObject(
 
 async function getObject(
   db: IDBDatabase,
-  key: string
+  key: string,
+  timeoutMs: number | null = _DB_TIMEOUT_MS
 ): Promise<PersistedBlob | null> {
   const request = getObjectStore(db, false).get(key);
-  const data = await new DBPromise<DBObject | undefined>(request).toPromise();
+  const data = await new DBPromise<DBObject | undefined>(request).toPromise(
+    timeoutMs
+  );
   return data === undefined ? null : data.value;
 }
 
@@ -736,6 +747,22 @@ class IndexedDBLocalPersistence implements InternalPersistence {
         return this.localCache[key] as T | null;
       }
       throw e;
+    }
+  }
+
+  async _getForInitialization<T extends PersistenceValue>(
+    key: string
+  ): Promise<T | null> {
+    // A cold read timing out does not establish that the user signed out.
+    // Use a separate read-only connection so the recovery does not change the
+    // timeout of normal operations or prevent their timed-out connections closing.
+    const db = await _openDatabase(null);
+    try {
+      const value = (await getObject(db, key, null)) as T | null;
+      this.localCache[key] = value;
+      return value;
+    } finally {
+      db.close();
     }
   }
 

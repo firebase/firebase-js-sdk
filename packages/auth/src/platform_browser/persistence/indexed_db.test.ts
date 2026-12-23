@@ -61,6 +61,7 @@ import {
   indexedDBLocalPersistence,
   _clearDatabase,
   _openDatabase,
+  _DB_TIMEOUT_MS,
   _POLLING_INTERVAL_MS,
   _TRANSACTION_RETRY_COUNT,
   _putObject
@@ -1990,6 +1991,85 @@ describe('platform_browser/persistence/indexed_db', () => {
       } finally {
         await blocker.stop();
       }
+    }, 20000);
+
+    it('waits for a timed-out initial read instead of reporting a persisted user as signed out (#10837)', async () => {
+      const pageA = createAuth();
+      await pageA._initializeWithPersistence(defaultHierarchy);
+      await pageA._updateCurrentUser(
+        testUser(pageA, 'uid-10691', 'a@b.c', true)
+      );
+      await unloadPage(pageA);
+
+      // Hold the success events for the initial open and the recovery open.
+      // An ordinary timed-out open must still close its connection when released.
+      const originalOpen = indexedDB.open.bind(indexedDB);
+      let releaseReads!: () => void;
+      const readGate = new Promise<void>(resolve => {
+        releaseReads = resolve;
+      });
+      let openCalls = 0;
+      const openSpy = vi.spyOn(indexedDB, 'open').mockImplementation(((
+        name: string,
+        version?: number
+      ) => {
+        const request = originalOpen(name, version);
+        if (++openCalls > 2) {
+          return request;
+        }
+        return {
+          get result() {
+            return request.result;
+          },
+          get error() {
+            return request.error;
+          },
+          addEventListener(type: string, listener: EventListener) {
+            request.addEventListener(type, event => {
+              if (type === 'success') {
+                void readGate.then(() => listener(event));
+              } else {
+                listener(event);
+              }
+            });
+          }
+        } as unknown as IDBOpenDBRequest;
+      }) as typeof indexedDB.open);
+
+      const pageB = createAuth();
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      const readySpy = vi.fn();
+      const init = pageB._initializeWithPersistence(defaultHierarchy);
+      pageB.onAuthStateChanged(stateSpy);
+      pageB.onIdTokenChanged(tokenSpy);
+      const ready = pageB.authStateReady().then(readySpy);
+
+      try {
+        // Both normal open deadlines have elapsed, but the database has not
+        // said whether it contains a user. Auth must not announce a sign-out.
+        await new Promise(resolve =>
+          setTimeout(resolve, 2 * _DB_TIMEOUT_MS + 200)
+        );
+        expect(openCalls).toBe(2);
+        expect(stateSpy).not.toHaveBeenCalled();
+        expect(tokenSpy).not.toHaveBeenCalled();
+        expect(readySpy).not.toHaveBeenCalled();
+      } finally {
+        openSpy.mockRestore();
+        releaseReads();
+        await init;
+      }
+
+      await ready;
+      expect(pageB.currentUser?.uid).toBe('uid-10691');
+      expect(stateSpy.mock.calls.map(([user]) => user?.uid)).toEqual([
+        'uid-10691'
+      ]);
+      expect(tokenSpy.mock.calls.map(([user]) => user?.uid)).toEqual([
+        'uid-10691'
+      ]);
+      expect((await persistence._get<any>(userKey))?.uid).toBe('uid-10691');
     }, 20000);
 
     it('returns cached null on DB_TIMEOUT after _poll observes deletion so queued cross-tab sign-out does not wedge', async () => {
