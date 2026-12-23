@@ -8507,7 +8507,7 @@ export function toUpper(expr: Expression | string): FunctionExpression {
  */
 export function trim(
   fieldName: string,
-  valueToTrim?: string | Expression
+  valueToTrim?: string | Expression | Bytes
 ): FunctionExpression;
 
 /**
@@ -8530,11 +8530,11 @@ export function trim(
  */
 export function trim(
   stringExpression: Expression,
-  valueToTrim?: string | Expression
+  valueToTrim?: string | Expression | Bytes
 ): FunctionExpression;
 export function trim(
   expr: Expression | string,
-  valueToTrim?: string | Expression
+  valueToTrim?: string | Expression | Bytes
 ): FunctionExpression {
   return fieldOrExpression(expr).trim(valueToTrim);
 }

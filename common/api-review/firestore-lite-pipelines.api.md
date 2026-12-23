@@ -2910,13 +2910,13 @@ stringExpression: Expression
 // @public
 export function trim(
 fieldName: string,
-valueToTrim?: string | Expression
+valueToTrim?: string | Expression | Bytes
 ): FunctionExpression;
 
 // @public
 export function trim(
 stringExpression: Expression,
-valueToTrim?: string | Expression
+valueToTrim?: string | Expression | Bytes
 ): FunctionExpression;
 
 // @public
