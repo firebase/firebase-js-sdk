@@ -1,6 +1,15 @@
 /**
- * Cloud Firestore
+ * Cloud Firestore Pipelines
  *
+ * @remarks
+ * Several helpers exported from `'firebase/firestore/pipelines'` (such as `and`, `or`, `sum`,
+ * `average`, and `count`) share names with classic query and aggregation helpers in
+ * `'firebase/firestore'`. When importing from both modules in the same file, alias colliding
+ * symbols (for example, `import { and as pipelineAnd, sum as pipelineSum } from 'firebase/firestore/pipelines'`).
+ * Execute pipelines with `execute(pipeline)`, which resolves to a `PipelineSnapshot` exposing rows
+ * on `snapshot.results` (not `snapshot.docs`). Under Firestore Security Rules, place rules-required
+ * `.where()` filters before document-modifying stages (`addFields`, `select`, `replaceWith`,
+ * `unnest`, `aggregate`, `findNearest`).
  * @packageDocumentation
  */
 

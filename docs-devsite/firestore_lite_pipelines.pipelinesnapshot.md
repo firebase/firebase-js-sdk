@@ -12,7 +12,7 @@ https://github.com/firebase/firebase-js-sdk
 # PipelineSnapshot class
 Represents the results of a Firestore pipeline execution.
 
-A `PipelineSnapshot` contains zero or more [PipelineResult](./firestore_pipelines.pipelineresult.md#pipelineresult_class) objects representing the documents returned by a pipeline query. It provides methods to iterate over the documents and access metadata about the query results.
+A `PipelineSnapshot` contains zero or more [PipelineResult](./firestore_pipelines.pipelineresult.md#pipelineresult_class) objects representing the documents returned by a pipeline query. Access rows through `snapshot.results` (unlike classic `QuerySnapshot`<!-- -->, `PipelineSnapshot` does not expose a `.docs` property).
 
 <b>Signature:</b>
 
@@ -79,11 +79,12 @@ get results(): PipelineResult[];
 
 
 ```typescript
-const snapshot: PipelineSnapshot = await firestore
-  .pipeline()
-  .collection('myCollection')
-  .where(field('value').greaterThan(10))
-  .execute();
+const snapshot: PipelineSnapshot = await execute(
+  firestore
+    .pipeline()
+    .collection('myCollection')
+    .where(field('value').greaterThan(10))
+);
 
 snapshot.results.forEach(doc => {
   console.log(doc.id, '=>', doc.data());

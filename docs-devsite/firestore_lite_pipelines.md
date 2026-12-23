@@ -436,7 +436,7 @@ https://github.com/firebase/firebase-js-sdk
 |  [Ordering](./firestore_lite_pipelines.ordering.md#ordering_class) | Represents an ordering criterion for sorting documents in a Firestore pipeline.<!-- -->You create <code>Ordering</code> instances using the <code>ascending</code> and <code>descending</code> helper functions. |
 |  [Pipeline](./firestore_lite_pipelines.pipeline.md#pipeline_class) | The Pipeline class provides a flexible and expressive framework for building complex data transformation and query pipelines for Firestore.<!-- -->A pipeline takes data sources, such as Firestore collections or collection groups, and applies a series of stages that are chained together. Each stage takes the output from the previous stage (or the data source) and produces an output for the next stage (or as the final output of the pipeline).<!-- -->Expressions can be used within each stage to filter and transform data through the stage.<!-- -->NOTE: The chained stages do not prescribe exactly how Firestore will execute the pipeline. Instead, Firestore only guarantees that the result is the same as if the chained stages were executed in order. |
 |  [PipelineResult](./firestore_lite_pipelines.pipelineresult.md#pipelineresult_class) | A PipelineResult contains data read from a Firestore Pipeline. The data can be extracted with the [PipelineResult.data()](./firestore_pipelines.pipelineresult.md#pipelineresultdata) or [PipelineResult.get()](./firestore_pipelines.pipelineresult.md#pipelineresultget) methods.<p>If the PipelineResult represents a non-document result, <code>ref</code> will return a undefined value. |
-|  [PipelineSnapshot](./firestore_lite_pipelines.pipelinesnapshot.md#pipelinesnapshot_class) | Represents the results of a Firestore pipeline execution.<!-- -->A <code>PipelineSnapshot</code> contains zero or more [PipelineResult](./firestore_pipelines.pipelineresult.md#pipelineresult_class) objects representing the documents returned by a pipeline query. It provides methods to iterate over the documents and access metadata about the query results. |
+|  [PipelineSnapshot](./firestore_lite_pipelines.pipelinesnapshot.md#pipelinesnapshot_class) | Represents the results of a Firestore pipeline execution.<!-- -->A <code>PipelineSnapshot</code> contains zero or more [PipelineResult](./firestore_pipelines.pipelineresult.md#pipelineresult_class) objects representing the documents returned by a pipeline query. Access rows through <code>snapshot.results</code> (unlike classic <code>QuerySnapshot</code>, <code>PipelineSnapshot</code> does not expose a <code>.docs</code> property). |
 |  [PipelineSource](./firestore_lite_pipelines.pipelinesource.md#pipelinesource_class) | Provides the entry point for defining the data source of a Firestore [Pipeline](./firestore_pipelines.pipeline.md#pipeline_class)<!-- -->.<!-- -->Use the methods of this class (e.g., [PipelineSource.collection()](./firestore_pipelines.pipelinesource.md#pipelinesourcecollection)<!-- -->, [PipelineSource.collectionGroup()](./firestore_pipelines.pipelinesource.md#pipelinesourcecollectiongroup)<!-- -->, [PipelineSource.database()](./firestore_pipelines.pipelinesource.md#pipelinesourcedatabase)<!-- -->, or [PipelineSource.documents()](./firestore_pipelines.pipelinesource.md#pipelinesourcedocuments)<!-- -->) to specify the initial data for your pipeline, such as a collection, a collection group, the entire database, or a set of specific documents. |
 |  [WindowFunction](./firestore_lite_pipelines.windowfunction.md#windowfunction_class) | A function that is evaluated over a window frame of documents, as part of an [Pipeline.addWindowFields()](./firestore_pipelines.pipeline.md#pipelineaddwindowfields) stage.<!-- -->A <code>WindowFunction</code> is created either by one of the dedicated window function factories (such as [rank()](./firestore_pipelines.md#rank)<!-- -->), or by calling <code>over()</code> on an [AggregateFunction](./firestore_pipelines.aggregatefunction.md#aggregatefunction_class)<!-- -->. |
 
@@ -3019,6 +3019,8 @@ arraySum(field("scores"));
 
 Creates an aggregation that calculates the average (mean) of values from an expression across multiple stage inputs.
 
+Non-numeric, `null`<!-- -->, and absent values are ignored. If a group contains no numeric values (for example, all values are absent or `null`<!-- -->), `average()` returns `null` rather than `0`<!-- -->. Handle `null` in a subsequent `addFields()`<!-- -->/`select()` stage with `ifNull()` or in client code (note that wrapping the input with `ifNull(..., 0)` changes the mean by counting missing values as zero). Note that `average` shares a name with the classic aggregation helper in `'firebase/firestore'`<!-- -->; alias one import when using both in the same file.
+
 <b>Signature:</b>
 
 ```typescript
@@ -3455,7 +3457,7 @@ greaterThanOrEqual(field("quantity"), 10);
 
 Creates an expression that checks if the result of an expression is of the given type.
 
-Null or undefined fields evaluate to skip/error. Use `ifAbsent()` / `isAbsent()` to evaluate missing data. Supported values for `type` are: `'null'`<!-- -->, `'array'`<!-- -->, `'boolean'`<!-- -->, `'bytes'`<!-- -->, `'timestamp'`<!-- -->, `'geo_point'`<!-- -->, `'number'`<!-- -->, `'int32'`<!-- -->, `'int64'`<!-- -->, `'float64'`<!-- -->, `'decimal128'`<!-- -->, `'map'`<!-- -->, `'reference'`<!-- -->, `'string'`<!-- -->, `'vector'`<!-- -->, `'max_key'`<!-- -->, `'min_key'`<!-- -->, `'object_id'`<!-- -->, `'regex'`<!-- -->, `'request_timestamp'`<!-- -->.
+For an explicit `null` value, `isType(expr, 'null')` evaluates to `true` and all other types evaluate to `false`<!-- -->. For an absent (missing) field, `isType()` evaluates to `null`<!-- -->, which does not error and is treated as falsy in `where()` filters (use `isAbsent()` or `ifAbsent()` to explicitly match or replace missing fields). Supported values for `type` are: `'null'`<!-- -->, `'array'`<!-- -->, `'boolean'`<!-- -->, `'bytes'`<!-- -->, `'timestamp'`<!-- -->, `'geo_point'`<!-- -->, `'number'`<!-- -->, `'int32'`<!-- -->, `'int64'`<!-- -->, `'float64'`<!-- -->, `'decimal128'`<!-- -->, `'map'`<!-- -->, `'reference'`<!-- -->, `'string'`<!-- -->, `'vector'`<!-- -->, `'max_key'`<!-- -->, `'min_key'`<!-- -->, `'object_id'`<!-- -->, `'regex'`<!-- -->, `'request_timestamp'`<!-- -->.
 
 <b>Signature:</b>
 
@@ -4313,6 +4315,8 @@ subtract(field("value"), 2);
 
 Creates an aggregation that calculates the sum of values from an expression across multiple stage inputs.
 
+Non-numeric, `null`<!-- -->, and absent values are ignored. If a group contains no numeric values (for example, all values are absent or `null`<!-- -->), `sum()` returns `null` rather than `0`<!-- -->. To default to `0`<!-- -->, wrap the input with `ifNull(field('orderAmount'), 0)` (or `coalesce()`<!-- -->), or apply `ifNull()` to the aggregated output field in a subsequent `addFields()` or `select()` stage. Note that `sum` shares a name with the classic aggregation helper in `'firebase/firestore'`<!-- -->; alias one import when using both in the same file.
+
 <b>Signature:</b>
 
 ```typescript
@@ -4335,8 +4339,8 @@ A new [AggregateFunction](./firestore_pipelines.aggregatefunction.md#aggregatefu
 
 
 ```typescript
-// Calculate the total revenue from a set of orders
-sum(field("orderAmount")).as("totalRevenue");
+// Calculate the total revenue from a set of orders (returning 0 when all values are null/absent)
+sum(ifNull(field("orderAmount"), 0)).as("totalRevenue");
 
 ```
 
@@ -5689,6 +5693,8 @@ firestore.pipeline().collection("users")
 
 Creates an aggregation that calculates the average (mean) of a field's values across multiple stage inputs.
 
+Non-numeric, `null`<!-- -->, and absent values are ignored. If a group contains no numeric values (for example, all values are absent or `null`<!-- -->), `average()` returns `null` rather than `0`<!-- -->. Handle `null` in a subsequent `addFields()`<!-- -->/`select()` stage with `ifNull()` or in client code (note that wrapping the input with `ifNull(..., 0)` changes the mean by counting missing values as zero). Note that `average` shares a name with the classic aggregation helper in `'firebase/firestore'`<!-- -->; alias one import when using both in the same file.
+
 <b>Signature:</b>
 
 ```typescript
@@ -6472,6 +6478,8 @@ euclideanDistance("pointA", field("pointB"));
 
 Creates an expression that checks if a field exists.
 
+Evaluates to `true` whenever the field is present, including when its value is explicitly `null`<!-- -->. Evaluates to `false` only when the field is absent. To exclude both absent and `null` values, combine with `notEqual(null)` or use `isType()`<!-- -->.
+
 <b>Signature:</b>
 
 ```typescript
@@ -6764,7 +6772,7 @@ greaterThanOrEqual("score", 80);
 
 Creates an expression that checks if the value in the specified field is of the given type.
 
-Null or undefined fields evaluate to skip/error. Use `ifAbsent()` / `isAbsent()` to evaluate missing data. Supported values for `type` are: `'null'`<!-- -->, `'array'`<!-- -->, `'boolean'`<!-- -->, `'bytes'`<!-- -->, `'timestamp'`<!-- -->, `'geo_point'`<!-- -->, `'number'`<!-- -->, `'int32'`<!-- -->, `'int64'`<!-- -->, `'float64'`<!-- -->, `'decimal128'`<!-- -->, `'map'`<!-- -->, `'reference'`<!-- -->, `'string'`<!-- -->, `'vector'`<!-- -->, `'max_key'`<!-- -->, `'min_key'`<!-- -->, `'object_id'`<!-- -->, `'regex'`<!-- -->, `'request_timestamp'`<!-- -->.
+For an explicit `null` value, `isType(field, 'null')` evaluates to `true` and all other types evaluate to `false`<!-- -->. For an absent (missing) field, `isType()` evaluates to `null`<!-- -->, which does not error and is treated as falsy in `where()` filters (use `isAbsent()` or `ifAbsent()` to explicitly match or replace missing fields). Supported values for `type` are: `'null'`<!-- -->, `'array'`<!-- -->, `'boolean'`<!-- -->, `'bytes'`<!-- -->, `'timestamp'`<!-- -->, `'geo_point'`<!-- -->, `'number'`<!-- -->, `'int32'`<!-- -->, `'int64'`<!-- -->, `'float64'`<!-- -->, `'decimal128'`<!-- -->, `'map'`<!-- -->, `'reference'`<!-- -->, `'string'`<!-- -->, `'vector'`<!-- -->, `'max_key'`<!-- -->, `'min_key'`<!-- -->, `'object_id'`<!-- -->, `'regex'`<!-- -->, `'request_timestamp'`<!-- -->.
 
 <b>Signature:</b>
 
@@ -8548,6 +8556,8 @@ subtract("total", 20);
 
 Creates an aggregation that calculates the sum of a field's values across multiple stage inputs.
 
+Non-numeric, `null`<!-- -->, and absent values are ignored. If a group contains no numeric values (for example, all values are absent or `null`<!-- -->), `sum()` returns `null` rather than `0`<!-- -->. To default to `0`<!-- -->, use `sum(ifNull(field('orderAmount'), 0))` (or `coalesce()`<!-- -->), or apply `ifNull()` to the aggregated output field in a subsequent `addFields()` or `select()` stage. Note that `sum` shares a name with the classic aggregation helper in `'firebase/firestore'`<!-- -->; alias one import when using both in the same file.
+
 <b>Signature:</b>
 
 ```typescript
@@ -9266,6 +9276,8 @@ add(field("quantity"), field("reserve"));
 
 Creates an expression that performs a logical 'AND' operation on multiple filter conditions.
 
+Note that `and` shares a name with the classic query constraint helper in `'firebase/firestore'`<!-- -->; alias one import (for example, `import { and as pipelineAnd } from 'firebase/firestore/pipelines'`<!-- -->) when using both in the same file.
+
 <b>Signature:</b>
 
 ```typescript
@@ -9491,6 +9503,8 @@ const condition = nor(
 ### or(first, second, more) {:#or_e0c48bd}
 
 Creates an expression that performs a logical 'OR' operation on multiple filter conditions.
+
+Note that `or` shares a name with the classic query constraint helper in `'firebase/firestore'`<!-- -->; alias one import (for example, `import { or as pipelineOr } from 'firebase/firestore/pipelines'`<!-- -->) when using both in the same file.
 
 <b>Signature:</b>
 
@@ -12563,6 +12577,8 @@ A new `Constant` instance.
 ### exists(value) {:#exists_f3daf14}
 
 Creates an expression that checks if a field exists.
+
+Evaluates to `true` whenever the field is present, including when its value is explicitly `null`<!-- -->. Evaluates to `false` only when the field is absent. To exclude both absent and `null` values, combine with `notEqual(null)` or use `isType()`<!-- -->.
 
 <b>Signature:</b>
 

@@ -1439,6 +1439,8 @@ firestore.pipeline().collection("users")
 
 Creates an aggregation that calculates the average (mean) of a numeric field across multiple stage inputs.
 
+Non-numeric, `null`<!-- -->, and absent values are ignored. If a group contains no numeric values (for example, all values are absent or `null`<!-- -->), `average()` returns `null` rather than `0`<!-- -->. Handle `null` in a subsequent `addFields()`<!-- -->/`select()` stage with `ifNull()` or in client code (note that wrapping the input with `ifNull(..., 0)` changes the mean by counting missing values as zero).
+
 <b>Signature:</b>
 
 ```typescript
@@ -2161,6 +2163,8 @@ field("location").euclideanDistance(new VectorValue([37.7749, -122.4194]));
 
 Creates an expression that checks if a field exists in the document.
 
+Evaluates to `true` whenever the field is present, including when its value is explicitly `null`<!-- -->. Evaluates to `false` only when the field is absent. To exclude both absent and `null` values, combine with `notEqual(null)` or use `isType()`<!-- -->.
+
 <b>Signature:</b>
 
 ```typescript
@@ -2654,7 +2658,7 @@ field("title").arrayContains(1).isError();
 
 Creates an expression that checks if the result of this expression is of the given type.
 
-Null or undefined fields evaluate to skip/error. Use `ifAbsent()` / `isAbsent()` to evaluate missing data. Supported values for `type` are: `'null'`<!-- -->, `'array'`<!-- -->, `'boolean'`<!-- -->, `'bytes'`<!-- -->, `'timestamp'`<!-- -->, `'geo_point'`<!-- -->, `'number'`<!-- -->, `'int32'`<!-- -->, `'int64'`<!-- -->, `'float64'`<!-- -->, `'decimal128'`<!-- -->, `'map'`<!-- -->, `'reference'`<!-- -->, `'string'`<!-- -->, `'vector'`<!-- -->, `'max_key'`<!-- -->, `'min_key'`<!-- -->, `'object_id'`<!-- -->, `'regex'`<!-- -->, `'request_timestamp'`<!-- -->.
+For an explicit `null` value, `isType('null')` evaluates to `true` and all other types evaluate to `false`<!-- -->. For an absent (missing) field, `isType()` evaluates to `null`<!-- -->, which does not error and is treated as falsy in `where()` filters (use `isAbsent()` or `ifAbsent()` to explicitly match or replace missing fields). Supported values for `type` are: `'null'`<!-- -->, `'array'`<!-- -->, `'boolean'`<!-- -->, `'bytes'`<!-- -->, `'timestamp'`<!-- -->, `'geo_point'`<!-- -->, `'number'`<!-- -->, `'int32'`<!-- -->, `'int64'`<!-- -->, `'float64'`<!-- -->, `'decimal128'`<!-- -->, `'map'`<!-- -->, `'reference'`<!-- -->, `'string'`<!-- -->, `'vector'`<!-- -->, `'max_key'`<!-- -->, `'min_key'`<!-- -->, `'object_id'`<!-- -->, `'regex'`<!-- -->, `'request_timestamp'`<!-- -->.
 
 <b>Signature:</b>
 
@@ -4639,6 +4643,8 @@ field("total").subtract(20);
 
 Creates an aggregation that calculates the sum of a numeric field across multiple stage inputs.
 
+Non-numeric, `null`<!-- -->, and absent values are ignored. If a group contains no numeric values (for example, all values are absent or `null`<!-- -->), `sum()` returns `null` rather than `0`<!-- -->. To default to `0`<!-- -->, wrap the input with `ifNull(field('orderAmount'), 0)` (or `coalesce()`<!-- -->), or apply `ifNull()` to the aggregated output field in a subsequent `addFields()` or `select()` stage.
+
 <b>Signature:</b>
 
 ```typescript
@@ -4654,8 +4660,8 @@ A new `AggregateFunction` representing the 'sum' aggregation.
 
 
 ```typescript
-// Calculate the total revenue from a set of orders
-field("orderAmount").sum().as("totalRevenue");
+// Calculate the total revenue from a set of orders (returning 0 when all values are null/absent)
+field("orderAmount").ifNull(0).sum().as("totalRevenue");
 
 ```
 

@@ -56,8 +56,8 @@ export declare class Pipeline
 |  [toScalarExpression()](./firestore_pipelines.pipeline.md#pipelinetoscalarexpression) |  | Converts this Pipeline into an expression that evaluates to a single scalar result.<p><b>Runtime Validation:</b> The runtime validates that the result set contains zero or one item. If zero items, it evaluates to <code>null</code>.</p><p>Result Unwrapping:</p> <ul> <li>If the item has a single field, its value is unwrapped and returned directly.</li> <li>If the item has multiple fields, they are returned as an object.</li> </ul> |
 |  [union(other)](./firestore_pipelines.pipeline.md#pipelineunion) |  | Performs union of all documents from two pipelines, including duplicates.<p>This stage will pass through documents from previous stage, and also pass through documents from previous stage of the <code>other</code> [Pipeline](./firestore_lite_pipelines.pipeline.md#pipeline_class) given in parameter. The order of documents emitted from this stage is undefined. |
 |  [union(options)](./firestore_pipelines.pipeline.md#pipelineunion) |  | Performs union of all documents from two pipelines, including duplicates.<p>This stage will pass through documents from previous stage, and also pass through documents from previous stage of the <code>other</code> [Pipeline](./firestore_lite_pipelines.pipeline.md#pipeline_class) given in parameter. The order of documents emitted from this stage is undefined. |
-|  [unnest(selectable, indexField)](./firestore_pipelines.pipeline.md#pipelineunnest) |  | Produces a document for each element in an input array.<!-- -->For each previous stage document, this stage will emit zero or more augmented documents. The input array specified by the <code>selectable</code> parameter, will emit an augmented document for each input array element. The input array element will augment the previous stage document by setting the <code>alias</code> field with the array element value.<!-- -->When <code>selectable</code> evaluates to a non-array value (ex: number, null, absent), then the stage becomes a no-op for the current input document, returning it as is with the <code>alias</code> field absent.<!-- -->No documents are emitted when <code>selectable</code> evaluates to an empty array. |
-|  [unnest(options)](./firestore_pipelines.pipeline.md#pipelineunnest) |  | Produces a document for each element in an input array.<!-- -->For each previous stage document, this stage will emit zero or more augmented documents. The input array specified by the <code>selectable</code> parameter, will emit an augmented document for each input array element. The input array element will augment the previous stage document by setting the <code>alias</code> field with the array element value.<!-- -->When <code>selectable</code> evaluates to a non-array value (ex: number, null, absent), then the stage becomes a no-op for the current input document, returning it as is with the <code>alias</code> field absent.<!-- -->No documents are emitted when <code>selectable</code> evaluates to an empty array. |
+|  [unnest(selectable, indexField)](./firestore_pipelines.pipeline.md#pipelineunnest) |  | Produces a document for each element in an input array.<!-- -->For each previous stage document, this stage emits zero or more augmented documents. When <code>selectable</code> evaluates to a non-empty array, one augmented document is emitted per array element with <code>alias</code> set to that element (and <code>indexField</code>, if specified, set to the zero-based offset). When <code>selectable</code> evaluates to an empty array <code>[]</code>, no documents are emitted. |
+|  [unnest(options)](./firestore_pipelines.pipeline.md#pipelineunnest) |  | Produces a document for each element in an input array.<!-- -->For each previous stage document, this stage emits zero or more augmented documents. When <code>selectable</code> evaluates to a non-empty array, one augmented document is emitted per array element with <code>alias</code> set to that element (and <code>indexField</code>, if specified, set to the zero-based offset). When <code>selectable</code> evaluates to an empty array <code>[]</code>, no documents are emitted. |
 |  [update()](./firestore_pipelines.pipeline.md#pipelineupdate) |  | Performs an update operation using documents from previous stages.<!-- -->Each input document is written to the path in its <code>__name__</code> field. See [UpdateStageOptions](./firestore_lite_pipelines.md#updatestageoptions) for details. |
 |  [update(transformedField, additionalFields)](./firestore_pipelines.pipeline.md#pipelineupdate) |  | Performs an update operation using documents from previous stages.<!-- -->Each input document is written to the path in its <code>__name__</code> field. See [UpdateStageOptions](./firestore_lite_pipelines.md#updatestageoptions) for details. |
 |  [update(options)](./firestore_pipelines.pipeline.md#pipelineupdate) |  | Performs an update operation with options. |
@@ -76,6 +76,8 @@ This stage allows you to compute values on-the-fly based on existing data from p
 The added fields are defined using [Selectable](./firestore_lite_pipelines.selectable.md#selectable_interface)<!-- -->s, which can be:
 
 <ul> <li>[Field](./firestore_lite_pipelines.field.md#field_class)<!-- -->: References an existing document field.</li> <li>[Expression](./firestore_lite_pipelines.expression.md#expression_class)<!-- -->: Either a literal value (see [constant()](./firestore_lite_pipelines.md#constant_27f5011)<!-- -->) or a computed value with an assigned alias using [Expression.as()](./firestore_lite_pipelines.expression.md#expressionas)<!-- -->.</li> </ul>
+
+Under Firestore Security Rules, document access constraints are extracted only from `.where()` stages that appear before document-modifying stages such as `addFields()`<!-- -->, `select()`<!-- -->, `replaceWith()`<!-- -->, `unnest()`<!-- -->, `aggregate()`<!-- -->, or `findNearest()`<!-- -->. Place any rules-required `.where()` filters (such as tenant or ownership checks) before `addFields()`<!-- -->.
 
 <b>Signature:</b>
 
@@ -117,6 +119,8 @@ This stage allows you to compute values on-the-fly based on existing data from p
 The added fields are defined using [Selectable](./firestore_lite_pipelines.selectable.md#selectable_interface)<!-- -->s, which can be:
 
 <ul> <li>[Field](./firestore_lite_pipelines.field.md#field_class)<!-- -->: References an existing document field.</li> <li>[Expression](./firestore_lite_pipelines.expression.md#expression_class)<!-- -->: Either a literal value (see [constant()](./firestore_lite_pipelines.md#constant_27f5011)<!-- -->) or a computed value with an assigned alias using [Expression.as()](./firestore_lite_pipelines.expression.md#expressionas)<!-- -->.</li> </ul>
+
+Under Firestore Security Rules, document access constraints are extracted only from `.where()` stages that appear before document-modifying stages such as `addFields()`<!-- -->, `select()`<!-- -->, `replaceWith()`<!-- -->, `unnest()`<!-- -->, `aggregate()`<!-- -->, or `findNearest()`<!-- -->. Place any rules-required `.where()` filters (such as tenant or ownership checks) before `addFields()`<!-- -->.
 
 <b>Signature:</b>
 
@@ -585,6 +589,8 @@ firestore.pipeline().collection("books")
 
 Performs a vector proximity search on the documents from the previous stage, returning the K-nearest documents based on the specified query `vectorValue` and `distanceMeasure`<!-- -->. The returned documents will be sorted in order from nearest to furthest from the query `vectorValue`<!-- -->.
 
+Under Firestore Security Rules, `findNearest()` is treated as a document-modifying stage, so `.where()` filters placed after `findNearest()` cannot satisfy Security Rules access constraints and also run after top-K selection. Place tenant, access, and other pre-filters in `.where()` before `findNearest()`<!-- -->.
+
 <b>Signature:</b>
 
 ```typescript
@@ -612,6 +618,7 @@ const bookDescription = "Lorem ipsum...";
 const queryVector: number[] = ...; // compute embedding of `bookDescription`
 
 firestore.pipeline().collection("books")
+    .where(field("tenantId").equal(tenantId))
     .findNearest({
       field: 'embedding',
       vectorValue: queryVector,
@@ -1221,6 +1228,8 @@ Selects or creates a set of fields from the outputs of previous stages.
 
 <p>If no selections are provided, the output of this stage is empty. Use [Pipeline.addFields()](./firestore_lite_pipelines.pipeline.md#pipelineaddfields) instead if only additions are desired.
 
+`select()` emits only the explicitly listed fields and drops unselected fields as well as document metadata (`__name__`<!-- -->, `__create_time__`<!-- -->, `__update_time__`<!-- -->), so `result.id` and `result.ref` become `undefined` unless `field('__name__')` is included. Under Firestore Security Rules, place rules-required `.where()` filters before `select()` and other document-modifying stages, because filters placed after `select()` are not used to satisfy Security Rules constraints.
+
 <b>Signature:</b>
 
 ```typescript
@@ -1266,6 +1275,8 @@ Selects or creates a set of fields from the outputs of previous stages.
 
 <p>If no selections are provided, the output of this stage is empty. Use [Pipeline.addFields()](./firestore_lite_pipelines.pipeline.md#pipelineaddfields) instead if only additions are desired.
 
+`select()` emits only the explicitly listed fields and drops unselected fields as well as document metadata (`__name__`<!-- -->, `__create_time__`<!-- -->, `__update_time__`<!-- -->), so `result.id` and `result.ref` become `undefined` unless `field('__name__')` is included. Under Firestore Security Rules, place rules-required `.where()` filters before `select()` and other document-modifying stages, because filters placed after `select()` are not used to satisfy Security Rules constraints.
+
 <b>Signature:</b>
 
 ```typescript
@@ -1302,6 +1313,8 @@ db.pipeline().collection("books")
 Sorts the documents from previous stages based on one or more [Ordering](./firestore_lite_pipelines.ordering.md#ordering_class) criteria.
 
 <p>This stage allows you to order the results of your pipeline. You can specify multiple [Ordering](./firestore_lite_pipelines.ordering.md#ordering_class) instances to sort by multiple fields in ascending or descending order. If documents have the same value for a field used for sorting, the next specified ordering will be used. If all orderings result in equal comparison, the documents are considered equal and the order is unspecified.
+
+Unlike standard Firestore `orderBy()` queries, `sort()` does not exclude documents where the sort field is absent or `null`<!-- -->. Absent fields sort equivalently to `null`<!-- -->, which precedes numbers and strings in ascending order. To exclude documents with missing or `null` sort fields, add a `.where()` filter before `.sort()` (for example, `.where(field("rank").isType("number"))`<!-- -->).
 
 <b>Signature:</b>
 
@@ -1341,6 +1354,8 @@ firestore.pipeline().collection("books")
 Sorts the documents from previous stages based on one or more [Ordering](./firestore_lite_pipelines.ordering.md#ordering_class) criteria.
 
 <p>This stage allows you to order the results of your pipeline. You can specify multiple [Ordering](./firestore_lite_pipelines.ordering.md#ordering_class) instances to sort by multiple fields in ascending or descending order. If documents have the same value for a field used for sorting, the next specified ordering will be used. If all orderings result in equal comparison, the documents are considered equal and the order is unspecified.
+
+Unlike standard Firestore `orderBy()` queries, `sort()` does not exclude documents where the sort field is absent or `null`<!-- -->. Absent fields sort equivalently to `null`<!-- -->, which precedes numbers and strings in ascending order. To exclude documents with missing or `null` sort fields, add a `.where()` filter before `.sort()` (for example, `.where(field("rank").isType("number"))`<!-- -->).
 
 <b>Signature:</b>
 
@@ -1592,11 +1607,9 @@ firestore.pipeline().collection('books')
 
 Produces a document for each element in an input array.
 
-For each previous stage document, this stage will emit zero or more augmented documents. The input array specified by the `selectable` parameter, will emit an augmented document for each input array element. The input array element will augment the previous stage document by setting the `alias` field with the array element value.
+For each previous stage document, this stage emits zero or more augmented documents. When `selectable` evaluates to a non-empty array, one augmented document is emitted per array element with `alias` set to that element (and `indexField`<!-- -->, if specified, set to the zero-based offset). When `selectable` evaluates to an empty array `[]`<!-- -->, no documents are emitted.
 
-When `selectable` evaluates to a non-array value (ex: number, null, absent), then the stage becomes a no-op for the current input document, returning it as is with the `alias` field absent.
-
-No documents are emitted when `selectable` evaluates to an empty array.
+When `selectable` evaluates to a non-array value (such as `null`<!-- -->, a number, or a string), the input document is still emitted once with `alias` set to that non-array value (for example, `tags: null` emits the document with `tag: null`<!-- -->, and `indexField` set to `null` if specified). Only when `selectable` evaluates to an absent field does `alias` remain absent on the emitted document. Because `exists()` returns `true` for `null` values, filtering with `.where(field("tag").exists())` after `unnest()` does not exclude `null` or non-array inputs (and grouping on `tag` in `.aggregate()` will emit a `null` group). To emit rows only from real array elements, filter before `unnest()` with `.where(field("tags").isType("array"))`<!-- -->, and add a post-unnest filter (such as `.where(field("tag").isType("string"))`<!-- -->) if the array itself may contain `null` elements.
 
 <b>Signature:</b>
 
@@ -1624,8 +1637,9 @@ A new [Pipeline](./firestore_lite_pipelines.pipeline.md#pipeline_class) object w
 // Input:
 // { "title": "The Hitchhiker's Guide to the Galaxy", "tags": [ "comedy", "space", "adventure" ], ... }
 
-// Emit a book document for each tag of the book.
+// Emit a book document for each tag of the book, skipping docs where `tags` is null/missing/non-array.
 firestore.pipeline().collection("books")
+    .where(field("tags").isType("array"))
     .unnest(field("tags").as('tag'), 'tagIndex');
 
 // Output:
@@ -1639,11 +1653,9 @@ firestore.pipeline().collection("books")
 
 Produces a document for each element in an input array.
 
-For each previous stage document, this stage will emit zero or more augmented documents. The input array specified by the `selectable` parameter, will emit an augmented document for each input array element. The input array element will augment the previous stage document by setting the `alias` field with the array element value.
+For each previous stage document, this stage emits zero or more augmented documents. When `selectable` evaluates to a non-empty array, one augmented document is emitted per array element with `alias` set to that element (and `indexField`<!-- -->, if specified, set to the zero-based offset). When `selectable` evaluates to an empty array `[]`<!-- -->, no documents are emitted.
 
-When `selectable` evaluates to a non-array value (ex: number, null, absent), then the stage becomes a no-op for the current input document, returning it as is with the `alias` field absent.
-
-No documents are emitted when `selectable` evaluates to an empty array.
+When `selectable` evaluates to a non-array value (such as `null`<!-- -->, a number, or a string), the input document is still emitted once with `alias` set to that non-array value (for example, `tags: null` emits the document with `tag: null`<!-- -->, and `indexField` set to `null` if specified). Only when `selectable` evaluates to an absent field does `alias` remain absent on the emitted document. Because `exists()` returns `true` for `null` values, filtering with `.where(field("tag").exists())` after `unnest()` does not exclude `null` or non-array inputs (and grouping on `tag` in `.aggregate()` will emit a `null` group). To emit rows only from real array elements, filter before `unnest()` with `.where(field("tags").isType("array"))`<!-- -->, and add a post-unnest filter (such as `.where(field("tag").isType("string"))`<!-- -->) if the array itself may contain `null` elements.
 
 <b>Signature:</b>
 
@@ -1670,8 +1682,9 @@ A new [Pipeline](./firestore_lite_pipelines.pipeline.md#pipeline_class) object w
 // Input:
 // { "title": "The Hitchhiker's Guide to the Galaxy", "tags": [ "comedy", "space", "adventure" ], ... }
 
-// Emit a book document for each tag of the book.
+// Emit a book document for each tag of the book, skipping docs where `tags` is null/missing/non-array.
 firestore.pipeline().collection("books")
+    .where(field("tags").isType("array"))
     .unnest(field("tags").as('tag'), 'tagIndex');
 
 // Output:
@@ -1825,6 +1838,8 @@ Filters the documents from previous stages to only include those matching the sp
 
 <ul> <li>field comparators: [Expression.equal()](./firestore_lite_pipelines.expression.md#expressionequal)<!-- -->, [Expression.lessThan()](./firestore_lite_pipelines.expression.md#expressionlessthan)<!-- -->, [Expression.greaterThan()](./firestore_lite_pipelines.expression.md#expressiongreaterthan)<!-- -->, etc.</li> <li>logical operators: [and](./firestore.md#and_e72c712)<!-- -->, [or](./firestore.md#or_e72c712)<!-- -->, [not](./firestore_lite_pipelines.md#not_c5b8fb1)<!-- -->, etc.</li> <li>advanced functions: [Expression.regexMatch()](./firestore_lite_pipelines.expression.md#expressionregexmatch)<!-- -->, [Expression.arrayContains()](./firestore_lite_pipelines.expression.md#expressionarraycontains)<!-- -->, etc.</li> </ul>
 
+Under Firestore Security Rules, place rules-required `.where()` filters (such as tenant or ownership checks) before document-modifying stages (`addFields()`<!-- -->, `select()`<!-- -->, `removeFields()`<!-- -->, `replaceWith()`<!-- -->, `unnest()`<!-- -->, `aggregate()`<!-- -->, `findNearest()`<!-- -->). Filters appearing after those stages are not used to authorize document reads.
+
 <b>Signature:</b>
 
 ```typescript
@@ -1864,6 +1879,8 @@ Filters the documents from previous stages to only include those matching the sp
 <p>This stage allows you to apply conditions to the data, similar to a "WHERE" clause in SQL. You can filter documents based on their field values, using implementations of [BooleanExpression](./firestore_lite_pipelines.booleanexpression.md#booleanexpression_class)<!-- -->, typically including but not limited to:
 
 <ul> <li>field comparators: [Expression.equal()](./firestore_lite_pipelines.expression.md#expressionequal)<!-- -->, [Expression.lessThan()](./firestore_lite_pipelines.expression.md#expressionlessthan) (less than), [Expression.greaterThan()](./firestore_lite_pipelines.expression.md#expressiongreaterthan)<!-- -->, etc.</li> <li>logical operators: [and](./firestore.md#and_e72c712)<!-- -->, [or](./firestore.md#or_e72c712)<!-- -->, [not](./firestore_lite_pipelines.md#not_c5b8fb1)<!-- -->, etc.</li> <li>advanced functions: [Expression.regexMatch()](./firestore_lite_pipelines.expression.md#expressionregexmatch)<!-- -->, [Expression.arrayContains()](./firestore_lite_pipelines.expression.md#expressionarraycontains)<!-- -->, etc.</li> </ul>
+
+Under Firestore Security Rules, place rules-required `.where()` filters (such as tenant or ownership checks) before document-modifying stages (`addFields()`<!-- -->, `select()`<!-- -->, `removeFields()`<!-- -->, `replaceWith()`<!-- -->, `unnest()`<!-- -->, `aggregate()`<!-- -->, `findNearest()`<!-- -->). Filters appearing after those stages are not used to authorize document reads.
 
 <b>Signature:</b>
 
