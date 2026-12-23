@@ -154,10 +154,15 @@ class LifecycleEventsBreadcrumb implements BreadcrumbInstrumentationInternal {
 class BreadcrumbsFeatureImpl implements CrashlyticsFeatureInternal {
   readonly name = 'breadcrumbs';
   readonly instrumentations: BreadcrumbInstrumentation[];
+  readonly redactUrls: boolean;
   private _unregisterLoggerInstrumentationsFn?: () => void;
 
-  constructor(instrumentations: BreadcrumbInstrumentation[]) {
+  constructor(
+    instrumentations: BreadcrumbInstrumentation[],
+    redactUrls = true
+  ) {
     this.instrumentations = instrumentations;
+    this.redactUrls = redactUrls;
   }
 
   createTelemetryStore(): TelemetryStore {
@@ -304,12 +309,14 @@ class BreadcrumbsFeatureImpl implements CrashlyticsFeatureInternal {
  * ```
  *
  * @param options - Configuration for the breadcrumbs feature. `capture` is the list of
- * instrumentations to enable.
+ * instrumentations to enable. Set `redactUrls` to `false` to disable stripping query strings and
+ * fragments from captured URLs (defaults to `true`).
  *
  * @public
  */
 export function breadcrumbs(options: {
   capture: BreadcrumbInstrumentation[];
+  redactUrls?: boolean;
 }): CrashlyticsFeature {
   if (!options || !Array.isArray(options.capture)) {
     throw new Error(
@@ -345,7 +352,10 @@ export function breadcrumbs(options: {
       }
       return 0;
     });
-  return new BreadcrumbsFeatureImpl(instrumentations);
+  return new BreadcrumbsFeatureImpl(
+    instrumentations,
+    options.redactUrls ?? true
+  );
 }
 
 /**

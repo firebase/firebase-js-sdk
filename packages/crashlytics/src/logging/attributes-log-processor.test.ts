@@ -250,6 +250,31 @@ describe('FirebaseAttributesLogProcessor', () => {
     expect(logRecord.body).toBe(body);
   });
 
+  it('should leave url.full and web_vital body untouched onEmit when redactUrls is false', () => {
+    const processor = new FirebaseAttributesLogProcessor(
+      attributesStore,
+      'test-project',
+      false
+    );
+    const fullUrl = 'https://app.example.com/verify?token=abc#step=2';
+    const rawBody = JSON.stringify({
+      url: 'https://cdn.example.com/hero.png?token=abc#v=2'
+    });
+    const logRecord = {
+      eventName: 'browser.web_vital',
+      body: rawBody,
+      attributes: {
+        'browser.web_vital.name': 'lcp',
+        [ATTR_URL_FULL]: fullUrl
+      }
+    } as unknown as ReadWriteLogRecord;
+
+    processor.onEmit(logRecord);
+
+    expect(logRecord.attributes?.[ATTR_URL_FULL]).toBe(fullUrl);
+    expect(logRecord.body).toBe(rawBody);
+  });
+
   it('should gracefully handle flush and shutdown calls', async () => {
     const processor = new FirebaseAttributesLogProcessor(
       attributesStore,

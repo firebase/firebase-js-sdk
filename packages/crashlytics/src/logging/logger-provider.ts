@@ -111,11 +111,12 @@ export function createLoggerProvider(
   );
 
   let onErrorLogRecordProcessor: OnErrorLogRecordProcessor | undefined;
+  const breadcrumbsFeature = getBreadcrumbsFeature(crashlyticsOptions);
+  const redactUrls = breadcrumbsFeature?.redactUrls ?? true;
   const processors: LogRecordProcessor[] = [
-    new FirebaseAttributesLogProcessor(attributesStore, projectId)
+    new FirebaseAttributesLogProcessor(attributesStore, projectId, redactUrls)
   ];
 
-  const breadcrumbsFeature = getBreadcrumbsFeature(crashlyticsOptions);
   if (breadcrumbsFeature) {
     onErrorLogRecordProcessor = breadcrumbsFeature.createLogRecordProcessor(
       logExporter,

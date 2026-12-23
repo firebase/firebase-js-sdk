@@ -463,5 +463,18 @@ describe('breadcrumbs', () => {
         }
       }
     );
+
+    it('defaults redactUrls to true', () => {
+      expect(createFeature({ capture: [] }).redactUrls).toBe(true);
+      expect(createFeature({ capture: [], redactUrls: true }).redactUrls).toBe(
+        true
+      );
+    });
+
+    it('sets redactUrls to false when configured', () => {
+      expect(createFeature({ capture: [], redactUrls: false }).redactUrls).toBe(
+        false
+      );
+    });
   });
 });
