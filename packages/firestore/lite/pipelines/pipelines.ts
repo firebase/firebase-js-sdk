@@ -4,6 +4,12 @@
  * @remarks Firestore Lite is a small online-only SDK that allows read
  * and write access to your Firestore database. All operations connect
  * directly to the backend, and `onSnapshot()` APIs are not supported.
+ * Several helpers exported from `'firebase/firestore/lite/pipelines'` (such as `and`, `or`, `sum`,
+ * `average`, and `count`) share names with classic query helpers in `'firebase/firestore/lite'`;
+ * alias colliding symbols when importing both in the same file. Execute pipelines with
+ * `execute(pipeline)` and read rows from `snapshot.results`. Under Firestore Security Rules, place
+ * rules-required `.where()` filters before document-modifying stages (`addFields`, `select`,
+ * `replaceWith`, `unnest`, `aggregate`, `findNearest`).
  * @packageDocumentation
  */
 /**
