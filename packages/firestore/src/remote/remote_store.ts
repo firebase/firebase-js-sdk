@@ -454,9 +454,20 @@ export function remoteStoreListen(
 }
 
 /**
- * Removes the listen from server. It is a no-op if the given target id is
- * not being listened to.
+ * Stops watching the target if it has a remote watch. Cache-only listeners
+ * can have a local target without a corresponding remote target.
  */
+export function remoteStoreUnlistenIfWatched(
+  remoteStore: RemoteStore,
+  targetId: TargetId
+): void {
+  const remoteStoreImpl = debugCast(remoteStore, RemoteStoreImpl);
+  if (getRemoteTargetId(remoteStoreImpl, targetId) !== undefined) {
+    remoteStoreUnlisten(remoteStore, targetId);
+  }
+}
+
+/** Stops watching a target that is currently being listened to. */
 export function remoteStoreUnlisten(
   remoteStore: RemoteStore,
   targetId: TargetId
