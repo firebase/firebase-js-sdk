@@ -201,6 +201,55 @@ describe('FirebaseAttributesLogProcessor', () => {
     expect(nonStringLogRecord.attributes?.[ATTR_URL_FULL]).toBe(12345);
   });
 
+  it('should redact URLs in browser.web_vital raw attribution JSON body onEmit', () => {
+    const processor = new FirebaseAttributesLogProcessor(
+      attributesStore,
+      'test-project'
+    );
+    const logRecord = {
+      eventName: 'browser.web_vital',
+      body: JSON.stringify({
+        target: 'img#hero',
+        url: 'https://cdn.example.com/hero.png?token=abc#v=2',
+        navigationEntry: {
+          name: 'https://app.example.com/verify?code=123#step=2'
+        }
+      }),
+      attributes: {
+        'browser.web_vital.name': 'lcp'
+      }
+    } as unknown as ReadWriteLogRecord;
+
+    processor.onEmit(logRecord);
+
+    expect(JSON.parse(logRecord.body as string)).toEqual({
+      target: 'img#hero',
+      url: 'https://cdn.example.com/hero.png',
+      navigationEntry: {
+        name: 'https://app.example.com/verify'
+      }
+    });
+  });
+
+  it('should not modify body of non-web-vital logs onEmit', () => {
+    const processor = new FirebaseAttributesLogProcessor(
+      attributesStore,
+      'test-project'
+    );
+    const body = JSON.stringify({
+      url: 'https://app.example.com/verify?token=abc#step=2'
+    });
+    const logRecord = {
+      eventName: 'custom.event',
+      body,
+      attributes: {}
+    } as unknown as ReadWriteLogRecord;
+
+    processor.onEmit(logRecord);
+
+    expect(logRecord.body).toBe(body);
+  });
+
   it('should gracefully handle flush and shutdown calls', async () => {
     const processor = new FirebaseAttributesLogProcessor(
       attributesStore,

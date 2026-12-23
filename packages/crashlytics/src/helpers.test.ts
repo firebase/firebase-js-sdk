@@ -27,6 +27,7 @@ import {
   getOtlpExportEndpointUrl,
   isClientConfigUrl,
   isOtlpExportUrl,
+  sanitizeUrlsInJson,
   stripUrlQueryAndFragment
 } from './helpers';
 import { AUTO_CONSTANTS } from './auto-constants';
@@ -663,6 +664,68 @@ describe('helpers', () => {
       expect(stripUrlQueryAndFragment('?token=abc')).toBe('');
       expect(stripUrlQueryAndFragment('#step=2')).toBe('');
       expect(stripUrlQueryAndFragment('')).toBe('');
+    });
+  });
+
+  describe('sanitizeUrlsInJson', () => {
+    it('should strip query and fragment from http(s) URL strings in nested objects and arrays', () => {
+      const input = JSON.stringify({
+        endpoint: 'https://app.example.com/verify?token=abc#step=2',
+        nested: {
+          items: ['http://cdn.example.com/a.js?v=1#top']
+        }
+      });
+
+      expect(JSON.parse(sanitizeUrlsInJson(input))).toEqual({
+        endpoint: 'https://app.example.com/verify',
+        nested: {
+          items: ['http://cdn.example.com/a.js']
+        }
+      });
+    });
+
+    it('should strip root-relative URLs starting with /', () => {
+      const input = JSON.stringify({
+        url: '/assets/hero.png?cache=bust#top',
+        navigationEntry: {
+          name: '/verify?code=123#step=2',
+          entryType: 'navigation'
+        },
+        lcpResourceEntry: {
+          name: '/img/logo.svg?sig=xyz'
+        },
+        scripts: [{ sourceURL: '/static/chunk.js?hash=abc#init' }]
+      });
+
+      expect(JSON.parse(sanitizeUrlsInJson(input))).toEqual({
+        url: '/assets/hero.png',
+        navigationEntry: {
+          name: '/verify',
+          entryType: 'navigation'
+        },
+        lcpResourceEntry: {
+          name: '/img/logo.svg'
+        },
+        scripts: [{ sourceURL: '/static/chunk.js' }]
+      });
+    });
+
+    it('should preserve non-URL strings containing # such as CSS selectors', () => {
+      const input = JSON.stringify({
+        largestShiftTarget: 'main#content > section#banner',
+        otherEntry: { name: 'paint#first' }
+      });
+
+      expect(sanitizeUrlsInJson(input)).toBe(input);
+    });
+
+    it('should return invalid JSON or non-object payloads unchanged', () => {
+      expect(sanitizeUrlsInJson('not-json?token=1#frag')).toBe(
+        'not-json?token=1#frag'
+      );
+      expect(sanitizeUrlsInJson('"just a string?a=1"')).toBe(
+        '"just a string?a=1"'
+      );
     });
   });
 });
