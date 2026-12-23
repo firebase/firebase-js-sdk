@@ -21,7 +21,7 @@ import { ByteString } from '../util/byte_string';
 
 // A RegExp matching ISO 8601 UTC timestamps with optional fraction.
 const ISO_TIMESTAMP_REG_EXP = new RegExp(
-  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.(\d+))?Z$/
+  /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z$/
 );
 
 /**
@@ -41,21 +41,23 @@ export function normalizeTimestamp(date: Timestamp): {
     // The date string can have higher precision (nanos) than the Date class
     // (millis), so we do some custom parsing here.
 
-    // Parse the nanos right out of the string.
+    // Parse the whole-second portion and nanos right out of the string.
     let nanos = 0;
-    const fraction = ISO_TIMESTAMP_REG_EXP.exec(date);
-    hardAssert(!!fraction, 0xb5de, 'invalid timestamp', {
+    const match = ISO_TIMESTAMP_REG_EXP.exec(date);
+    hardAssert(!!match, 0xb5de, 'invalid timestamp', {
       timestamp: date
     });
-    if (fraction[1]) {
+    if (match[2]) {
       // Pad the fraction out to 9 digits (nanos).
-      let nanoStr = fraction[1];
+      let nanoStr = match[2];
       nanoStr = (nanoStr + '000000000').substr(0, 9);
       nanos = Number(nanoStr);
     }
 
-    // Parse the date to get the seconds.
-    const parsedDate = new Date(date);
+    // Parse only the whole-second portion to get the seconds. Passing
+    // sub-millisecond fractions directly to Date can cause engines such as
+    // WebKit/JavaScriptCore to round them up into the next second.
+    const parsedDate = new Date(`${match[1]}Z`);
     const seconds = Math.floor(parsedDate.getTime() / 1000);
 
     return { seconds, nanos };
