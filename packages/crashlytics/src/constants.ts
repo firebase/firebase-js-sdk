@@ -148,3 +148,9 @@ export const NEXTJS_REQUEST_ATTRIBUTE_KEYS = {
  * of ~5KB for headers (such as large App Check tokens, API keys, and content-type).
  */
 export const KEEPALIVE_MAX_PAYLOAD_SIZE = 60000;
+
+/** OpenTelemetry event name emitted by `WebVitalsInstrumentation`. */
+export const WEB_VITAL_EVENT_NAME = 'browser.web_vital';
+
+/** OpenTelemetry attribute key for the Web Vital metric name (`cls`, `fcp`, `inp`, `lcp`, `ttfb`). */
+export const WEB_VITAL_NAME_ATTR = 'browser.web_vital.name';

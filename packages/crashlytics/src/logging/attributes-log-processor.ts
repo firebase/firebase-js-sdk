@@ -22,7 +22,8 @@ import {
 import { AnyValue, Context, trace } from '@opentelemetry/api';
 import { ATTR_URL_FULL } from '@opentelemetry/semantic-conventions';
 import { AttributesStore, LOG_ATTR_KEY } from '../attributes-store';
-import { stripUrlQueryAndFragment } from '../helpers';
+import { WEB_VITAL_EVENT_NAME, WEB_VITAL_NAME_ATTR } from '../constants';
+import { sanitizeUrlsInJson, stripUrlQueryAndFragment } from '../helpers';
 
 /**
  * An OpenTelemetry LogRecordProcessor that enriches log records with dynamic Firebase attributes
@@ -59,6 +60,17 @@ export class FirebaseAttributesLogProcessor implements LogRecordProcessor {
       logRecord.attributes[LOG_ATTR_KEY.TRACE] ??=
         `projects/${this.projectId}/traces/${spanContext.traceId}`;
       logRecord.attributes[LOG_ATTR_KEY.SPAN_ID] ??= spanContext.spanId;
+    }
+
+    if (
+      (logRecord.eventName === WEB_VITAL_EVENT_NAME ||
+        logRecord.attributes[WEB_VITAL_NAME_ATTR] !== undefined) &&
+      typeof logRecord.body === 'string'
+    ) {
+      const sanitizedBody = sanitizeUrlsInJson(logRecord.body);
+      if (sanitizedBody !== logRecord.body) {
+        logRecord.body = sanitizedBody;
+      }
     }
 
     const urlFull = logRecord.attributes[ATTR_URL_FULL];

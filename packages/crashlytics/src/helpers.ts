@@ -430,3 +430,57 @@ export function stripUrlQueryAndFragment(url: string): string {
   }
   return cutIndex === -1 ? url : url.slice(0, cutIndex);
 }
+
+/**
+ * Parses a JSON string and strips query strings and fragments from any `http(s)://` URLs or
+ * root-relative URLs (starting with `/`), while leaving non-URL strings (such as CSS selectors
+ * containing `#id`) untouched. Returns the original string if parsing fails, the root value is
+ * not an object, or no URLs required stripping.
+ *
+ * @internal
+ */
+export function sanitizeUrlsInJson(json: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return json;
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return json;
+  }
+
+  let changed = false;
+
+  const parseValue = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      if (/^https?:\/\//i.test(value) || /^\/[^?#\s]*[?#]/.test(value)) {
+        const stripped = stripUrlQueryAndFragment(value);
+        if (stripped !== value) {
+          changed = true;
+          return stripped;
+        }
+      }
+      return value;
+    }
+
+    if (Array.isArray(value)) {
+      return value.map(item => parseValue(item));
+    }
+
+    if (value && typeof value === 'object') {
+      const record = value as Record<string, unknown>;
+      const result: Record<string, unknown> = {};
+      for (const [entryKey, entryValue] of Object.entries(record)) {
+        result[entryKey] = parseValue(entryValue);
+      }
+      return result;
+    }
+
+    return value;
+  };
+
+  const sanitized = parseValue(parsed);
+  return changed ? JSON.stringify(sanitized) : json;
+}
