@@ -17,6 +17,7 @@
 
 import { ReadWriteLogRecord } from '@opentelemetry/sdk-logs';
 import { trace, context, SpanContext, TraceFlags } from '@opentelemetry/api';
+import { ATTR_URL_FULL } from '@opentelemetry/semantic-conventions';
 import {
   StackContextManager,
   TracerProvider as SdkTracerProvider
@@ -148,6 +149,56 @@ describe('FirebaseAttributesLogProcessor', () => {
     expect(logRecord.attributes?.[LOG_ATTR_KEY.SPAN_ID]).toBe(
       '0987654321fedcba'
     );
+  });
+
+  it('should strip query strings and fragments from url.full onEmit', () => {
+    const processor = new FirebaseAttributesLogProcessor(
+      attributesStore,
+      'test-project'
+    );
+    const logRecord = {
+      attributes: {
+        [ATTR_URL_FULL]: 'https://app.example.com/verify?token=abc#step=2'
+      }
+    } as unknown as ReadWriteLogRecord;
+
+    processor.onEmit(logRecord);
+
+    expect(logRecord.attributes?.[ATTR_URL_FULL]).toBe(
+      'https://app.example.com/verify'
+    );
+  });
+
+  it('should leave clean url.full unchanged onEmit', () => {
+    const processor = new FirebaseAttributesLogProcessor(
+      attributesStore,
+      'test-project'
+    );
+    const cleanLogRecord = {
+      attributes: {
+        [ATTR_URL_FULL]: 'https://app.example.com/verify'
+      }
+    } as unknown as ReadWriteLogRecord;
+
+    processor.onEmit(cleanLogRecord);
+    expect(cleanLogRecord.attributes?.[ATTR_URL_FULL]).toBe(
+      'https://app.example.com/verify'
+    );
+  });
+
+  it('should ignore non-string url.full onEmit', () => {
+    const processor = new FirebaseAttributesLogProcessor(
+      attributesStore,
+      'test-project'
+    );
+    const nonStringLogRecord = {
+      attributes: {
+        [ATTR_URL_FULL]: 12345
+      }
+    } as unknown as ReadWriteLogRecord;
+
+    processor.onEmit(nonStringLogRecord);
+    expect(nonStringLogRecord.attributes?.[ATTR_URL_FULL]).toBe(12345);
   });
 
   it('should gracefully handle flush and shutdown calls', async () => {

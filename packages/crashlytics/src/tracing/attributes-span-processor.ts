@@ -17,12 +17,17 @@
 
 import { Context } from '@opentelemetry/api';
 import { SpanProcessor, ReadableSpan, Span } from '@opentelemetry/sdk-trace';
-import { ATTR_USER_AGENT_ORIGINAL } from '@opentelemetry/semantic-conventions';
+import {
+  ATTR_URL_FULL,
+  ATTR_USER_AGENT_ORIGINAL
+} from '@opentelemetry/semantic-conventions';
 import { AttributesStore } from '../attributes-store';
+import { stripUrlQueryAndFragment } from '../helpers';
 
 /**
  * An OpenTelemetry SpanProcessor that enriches spans with dynamic Firebase attributes
- * on start and removes unwanted attributes (such as user_agent.original) on end.
+ * on start, strips query strings and fragments from `url.full`, and removes unwanted
+ * attributes (such as `user_agent.original`) on end.
  *
  * @internal
  */
@@ -36,13 +41,27 @@ export class FirebaseAttributesSpanProcessor implements SpanProcessor {
         span.setAttribute(key, value);
       }
     }
+
+    const urlFull = span.attributes?.[ATTR_URL_FULL];
+    if (typeof urlFull === 'string') {
+      const stripped = stripUrlQueryAndFragment(urlFull);
+      if (stripped !== urlFull) {
+        span.setAttribute(ATTR_URL_FULL, stripped);
+      }
+    }
   }
 
   onEnd(span: ReadableSpan): void {
     if (span.attributes) {
-      delete (span.attributes as Record<string, unknown>)[
-        ATTR_USER_AGENT_ORIGINAL
-      ];
+      const attributes = span.attributes as Record<string, unknown>;
+      delete attributes[ATTR_USER_AGENT_ORIGINAL];
+      const urlFull = attributes[ATTR_URL_FULL];
+      if (typeof urlFull === 'string') {
+        const stripped = stripUrlQueryAndFragment(urlFull);
+        if (stripped !== urlFull) {
+          attributes[ATTR_URL_FULL] = stripped;
+        }
+      }
     }
   }
 
