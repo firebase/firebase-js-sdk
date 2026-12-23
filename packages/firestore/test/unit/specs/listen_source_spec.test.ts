@@ -470,6 +470,58 @@ describeSpec('Listens source options:', [], () => {
   );
 
   specTest(
+    'Cache-only mirror query survives loss of the primary lease',
+    ['multi-client', 'no-pipeline-conversion'],
+    () => {
+      const limit = queryWithLimit(
+        query('collection', orderBy('sort', 'asc')),
+        2,
+        LimitType.First
+      );
+      const limitToLast = queryWithLimit(
+        query('collection', orderBy('sort', 'desc')),
+        2,
+        LimitType.Last
+      );
+      const docA = doc('collection/a', 1000, { sort: 0 });
+      const docB = doc('collection/b', 2000, { sort: 1 });
+
+      return (
+        client(0)
+          .expectPrimaryState(true)
+          .client(1)
+          .userListens(limit)
+          .client(0)
+          .expectListen(limit)
+          .watchAcksFull(limit, 1000, docA)
+          .client(1)
+          .expectEvents(limit, { added: [docA] })
+          .client(0)
+          .userListensToCache(limitToLast)
+          .expectEvents(limitToLast, { added: [docA] })
+          .client(1)
+          .stealPrimaryLease()
+          .expectListen(limit, { resumeToken: 'resume-token-1000' })
+          .watchAcksFull(limit, 2000, docB)
+          .expectEvents(limit, { added: [docB] })
+          .client(0)
+          .runTimer(TimerId.ClientMetadataRefresh)
+          .expectPrimaryState(false)
+          .expectEvents(limitToLast, { added: [docB] })
+          .userUnlistensToCache(limitToLast)
+          .client(1)
+          .userUnlistens(limit)
+          // A stale view for the other tab would prevent a new watch.
+          .client(0)
+          .stealPrimaryLease()
+          .expectActiveTargets()
+          .userListens(limit, { resumeToken: 'resume-token-2000' })
+          .expectEvents(limit, { added: [docA, docB], fromCache: true })
+      );
+    }
+  );
+
+  specTest(
     'Cache listener survives another client removing the last watch',
     ['multi-client'],
     () => {

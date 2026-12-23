@@ -61,9 +61,9 @@ import {
   fillWritePipeline,
   RemoteStore,
   remoteStoreApplyPrimaryState,
-  remoteStoreGetRemoteTargetId,
   remoteStoreListen,
-  remoteStoreUnlisten
+  remoteStoreUnlisten,
+  remoteStoreUnlistenIfWatched
 } from '../remote/remote_store';
 import { debugAssert, debugCast, fail, hardAssert } from '../util/assert';
 import { wrapInUserErrorIfRecoverable } from '../util/async_queue';
@@ -1340,38 +1340,39 @@ export async function syncEngineApplyBatchState(
   await syncEngineEmitNewSnapsAndNotifyLocalStore(syncEngineImpl, documents);
 }
 
-// A cache-only target can have local views without a remote watch.
-function unlistenIfWatched(remoteStore: RemoteStore, targetId: TargetId): void {
-  if (remoteStoreGetRemoteTargetId(remoteStore, targetId) !== undefined) {
-    remoteStoreUnlisten(remoteStore, targetId);
-  }
+/**
+ * Returns whether any query on the target has a local listener, including
+ * cache-only listeners that are not tracked by shared client state.
+ */
+function isLocalQueryTarget(
+  syncEngineImpl: SyncEngineImpl,
+  queries: readonly QueryOrPipeline[]
+): boolean {
+  return queries.some(query =>
+    eventManagerHasListeners(syncEngineImpl.eventManager, query)
+  );
 }
 
-/**
- * Shared client state only tracks watches. When we stop listening on behalf
- * of other tabs, keep views with local listeners, including cache-only ones.
- * If none remain, the caller releases the entire target.
- */
-function retainLocalQueryViews(
+/** Removes views maintained only on behalf of other tabs from a local target. */
+function pruneNonLocalQueryViews(
   syncEngineImpl: SyncEngineImpl,
   targetId: TargetId,
   queries: readonly QueryOrPipeline[]
-): boolean {
-  const localQueries = queries.filter(query =>
-    eventManagerHasListeners(syncEngineImpl.eventManager, query)
-  );
-  if (localQueries.length === 0) {
-    return false;
+): void {
+  // The target is local, so a single view must belong to this tab.
+  if (queries.length === 1) {
+    return;
   }
-  if (localQueries.length !== queries.length) {
-    for (const query of queries) {
-      if (!localQueries.includes(query)) {
-        syncEngineImpl.queryViewsByQuery.delete(query);
-      }
+
+  const localQueries: QueryOrPipeline[] = [];
+  for (const query of queries) {
+    if (eventManagerHasListeners(syncEngineImpl.eventManager, query)) {
+      localQueries.push(query);
+    } else {
+      syncEngineImpl.queryViewsByQuery.delete(query);
     }
-    syncEngineImpl.queriesByTarget.set(targetId, localQueries);
   }
-  return true;
+  syncEngineImpl.queriesByTarget.set(targetId, localQueries);
 }
 
 /** Applies a query target change from a different tab. */
@@ -1407,7 +1408,8 @@ export async function syncEngineApplyPrimaryState(
 
     let p = Promise.resolve();
     syncEngineImpl.queriesByTarget.forEach((queries, targetId) => {
-      if (retainLocalQueryViews(syncEngineImpl, targetId, queries)) {
+      if (isLocalQueryTarget(syncEngineImpl, queries)) {
+        pruneNonLocalQueryViews(syncEngineImpl, targetId, queries);
         activeTargets.push(targetId);
       } else {
         p = p.then(() => {
@@ -1419,7 +1421,7 @@ export async function syncEngineApplyPrimaryState(
           );
         });
       }
-      unlistenIfWatched(syncEngineImpl.remoteStore, targetId);
+      remoteStoreUnlistenIfWatched(syncEngineImpl.remoteStore, targetId);
     });
     await p;
 
@@ -1696,8 +1698,9 @@ export async function syncEngineApplyActiveTargetsChange(
       continue;
     }
 
-    if (retainLocalQueryViews(syncEngineImpl, targetId, queries)) {
-      unlistenIfWatched(syncEngineImpl.remoteStore, targetId);
+    if (isLocalQueryTarget(syncEngineImpl, queries)) {
+      pruneNonLocalQueryViews(syncEngineImpl, targetId, queries);
+      remoteStoreUnlistenIfWatched(syncEngineImpl.remoteStore, targetId);
       continue;
     }
 
