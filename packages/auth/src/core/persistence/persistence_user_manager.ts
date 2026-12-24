@@ -18,7 +18,11 @@
 import { getAccountInfo } from '../../api/account_management/account';
 import { ApiKey, AppName, AuthInternal } from '../../model/auth';
 import { UserInternal } from '../../model/user';
-import { PersistedBlob, PersistenceInternal } from '../persistence';
+import {
+  DB_TIMEOUT_ERROR,
+  PersistedBlob,
+  PersistenceInternal
+} from '../persistence';
 import { UserImpl } from '../user/user_impl';
 import { _getInstance } from '../util/instantiator';
 import { inMemoryPersistence } from './in_memory';
@@ -204,12 +208,34 @@ export class PersistenceUserManager {
     let foundUser: UserInternal | null = null;
     let foundPersistence: PersistenceInternal | null = null;
     const unreadablePersistences = new Set<PersistenceInternal>();
-    for (const persistence of persistenceHierarchy) {
+    const search = persistenceHierarchy.map(persistence => ({
+      persistence,
+      retry: false
+    }));
+    for (let i = 0; i < search.length; i++) {
+      const { persistence, retry } = search[i];
       let blob: PersistedBlob | string | null = null;
       try {
-        blob = await persistence._get<PersistedBlob | string>(key);
-      } catch {
+        blob = retry && persistence._getForInitialization
+          ? await persistence._getForInitialization<PersistedBlob | string>(
+              key
+            )
+          : await persistence._get<PersistedBlob | string>(key);
+        unreadablePersistences.delete(persistence);
+      } catch (e) {
         unreadablePersistences.add(persistence);
+        // Check the remaining stores first. If none contains a user, wait for
+        // the timed-out read before declaring the user signed out (#10837).
+        // Retry before availability probes to avoid queuing a write transaction.
+        if (
+          !retry &&
+          userKey === KeyName.AUTH_USER &&
+          persistence._getForInitialization &&
+          e instanceof Error &&
+          e.message === DB_TIMEOUT_ERROR
+        ) {
+          search.push({ persistence, retry: true });
+        }
         continue;
       }
       if (!blob) {
