@@ -46,6 +46,9 @@ export class PersistenceUserManager {
   private readonly fullPersistenceKey: string;
   private readonly boundEventHandler: () => void;
   private initialUser: UserInternal | null;
+  // Whether the last getCurrentUser() found a stored value that it could not
+  // turn into a user, as opposed to finding nothing.
+  _hasUnusableStoredValue = false;
 
   private constructor(
     public persistence: PersistenceInternal,
@@ -125,6 +128,7 @@ export class PersistenceUserManager {
 
   async getCurrentUser(): Promise<UserInternal | null> {
     this.clearInitialUser();
+    this._hasUnusableStoredValue = false;
     const blob = await this.persistence._get<PersistedBlob | string>(
       this.fullUserKey
     );
@@ -136,6 +140,7 @@ export class PersistenceUserManager {
         () => undefined
       );
       if (!response) {
+        this._hasUnusableStoredValue = true;
         return null;
       }
       return UserImpl._fromGetAccountInfoResponse(this.auth, response, blob);
