@@ -28,7 +28,11 @@ import {
 } from '../../../test/helpers/mock_auth';
 import { AuthInternal } from '../../model/auth';
 import { UserInternal } from '../../model/user';
-import { PersistenceInternal, PersistenceType } from '../persistence';
+import {
+  PersistenceInternal,
+  PersistenceType,
+  PersistenceValue
+} from '../persistence';
 import { inMemoryPersistence } from '../persistence/in_memory';
 import { _getInstance } from '../util/instantiator';
 import * as navigator from '../util/navigator';
@@ -40,7 +44,10 @@ import { AuthImpl, DefaultConfig } from './auth_impl';
 import { _initializeAuthInstance } from './initialize';
 import { _initializeRecaptchaConfig } from '../../platform_browser/recaptcha/recaptcha_enterprise_verifier';
 import { ClientPlatform } from '../util/version';
-import { mockEndpointWithParams } from '../../../test/helpers/api/helper';
+import {
+  mockEndpoint,
+  mockEndpointWithParams
+} from '../../../test/helpers/api/helper';
 import { Endpoint, RecaptchaClientType, RecaptchaVersion } from '../../api';
 import * as mockFetch from '../../../test/helpers/mock_fetch';
 import { AuthErrorCode } from '../errors';
@@ -1618,6 +1625,86 @@ describe('core/auth/auth_impl', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('_initializeWithPersistence when no user can be read', () => {
+    let authImpl: AuthImpl;
+    let stored: PersistenceValue | null;
+    let onRead: () => void;
+    let persistence: PersistenceInternal;
+
+    beforeEach(() => {
+      mockFetch.setUp();
+      authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+      stored = null;
+      onRead = () => {};
+      persistence = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _set: async (_key, value) => {
+          stored = value;
+        },
+        _get: async <T extends PersistenceValue>() => {
+          const value = stored as T | null;
+          onRead();
+          return value;
+        },
+        _remove: async () => {
+          stored = null;
+        },
+        _addListener: () => {},
+        _removeListener: () => {}
+      };
+    });
+
+    afterEach(() => {
+      mockFetch.tearDown();
+    });
+
+    it('keeps a user that another tab stores right after the read (#10846)', async () => {
+      const otherTabUser = testUser(authImpl, 'other-tab-uid').toJSON();
+      let reads = 0;
+      onRead = () => {
+        // The first read is PersistenceUserManager.create() looking for a user.
+        if (++reads === 2) {
+          stored = otherTabUser;
+        }
+      };
+
+      await authImpl._initializeWithPersistence([persistence]);
+      expect(reads).toBe(2);
+      expect(authImpl.currentUser).toBeNull();
+      expect(stored).toBe(otherTabUser);
+
+      // The other tab's write then reaches this tab as a storage event.
+      await authImpl._onStorageEvent();
+      expect(authImpl.currentUser?.uid).toBe('other-tab-uid');
+    });
+
+    it('still clears a stored ID token that is not valid', async () => {
+      stored = 'invalid-id-token';
+      mockEndpoint(
+        Endpoint.GET_ACCOUNT_INFO,
+        { error: { code: 400, message: 'INVALID_ID_TOKEN' } },
+        400
+      );
+
+      await authImpl._initializeWithPersistence([persistence]);
+      expect(authImpl.currentUser).toBeNull();
+      expect(stored).toBeNull();
     });
   });
 
