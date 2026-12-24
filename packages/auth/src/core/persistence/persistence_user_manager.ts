@@ -212,11 +212,12 @@ export class PersistenceUserManager {
       persistence,
       retry: false
     }));
-    for (const { persistence, retry } of search) {
+    for (let i = 0; i < search.length; i++) {
+      const { persistence, retry } = search[i];
       let blob: PersistedBlob | string | null = null;
       try {
-        blob = retry
-          ? await persistence._getForInitialization!<PersistedBlob | string>(
+        blob = retry && persistence._getForInitialization
+          ? await persistence._getForInitialization<PersistedBlob | string>(
               key
             )
           : await persistence._get<PersistedBlob | string>(key);
