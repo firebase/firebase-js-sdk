@@ -65,6 +65,13 @@ export const _DB_PROBE_TIMEOUT_MS = 800;
  * I/O on low-end devices without premature timeouts.
  */
 export const _DB_TIMEOUT_MS = 2500;
+/**
+ * Give user saves more time to complete on slow devices (#10826). Keep the
+ * same transaction queued rather than retrying it or switching persistence:
+ * either could reorder writes across tabs or leave an older user in IndexedDB.
+ * Read, removal and availability-probe deadlines remain unchanged.
+ */
+const DB_USER_SAVE_TIMEOUT_MS = 10000;
 const DB_TIMEOUT_ERROR = 'DB_TIMEOUT';
 
 interface DBObject {
@@ -669,13 +676,18 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   async _set(key: string, value: PersistenceValue): Promise<void> {
     const outcome = await this._withPendingWrite(async () => {
       const res = await this._withRetries((db: IDBDatabase) =>
-        mutateObjectAndDetectChange(db, key, (store, existing) => ({
-          changed: hasValueChanged(existing, value),
-          request: store.put({
-            [DB_DATA_KEYPATH]: key,
-            value
-          })
-        }))
+        mutateObjectAndDetectChange(
+          db,
+          key,
+          (store, existing) => ({
+            changed: hasValueChanged(existing, value),
+            request: store.put({
+              [DB_DATA_KEYPATH]: key,
+              value
+            })
+          }),
+          DB_USER_SAVE_TIMEOUT_MS
+        )
       );
       this.localCache[key] = value;
       return res;
@@ -693,19 +705,24 @@ class IndexedDBLocalPersistence implements InternalPersistence {
   ): Promise<ConditionalSetResult> {
     const outcome = await this._withPendingWrite(async () => {
       const res = await this._withRetries((db: IDBDatabase) =>
-        mutateObjectAndDetectChange(db, key, (store, existing) => {
-          const existingValue = existing?.value ?? null;
-          if (!condition(existingValue)) {
-            return { request: null, changed: false };
-          }
-          return {
-            changed: hasValueChanged(existing, value),
-            request: store.put({
-              [DB_DATA_KEYPATH]: key,
-              value
-            })
-          };
-        })
+        mutateObjectAndDetectChange(
+          db,
+          key,
+          (store, existing) => {
+            const existingValue = existing?.value ?? null;
+            if (!condition(existingValue)) {
+              return { request: null, changed: false };
+            }
+            return {
+              changed: hasValueChanged(existing, value),
+              request: store.put({
+                [DB_DATA_KEYPATH]: key,
+                value
+              })
+            };
+          },
+          DB_USER_SAVE_TIMEOUT_MS
+        )
       );
       this.localCache[key] = res.skipped ? res.existingValue : value;
       return res;

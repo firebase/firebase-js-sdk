@@ -33,6 +33,8 @@ import { FirebaseApp } from '@firebase/app';
 import { Endpoint } from '../../api';
 import { debugErrorMap } from '../../index';
 import { AuthImpl } from '../../core/auth/auth_impl';
+import { signInWithCustomToken } from '../../core/strategies/custom_token';
+import { updateProfile } from '../../core/user/account_info';
 import { ClientPlatform } from '../../core/util/version';
 import { PersistenceInternal, PersistenceType } from '../../core/persistence';
 import {
@@ -57,6 +59,7 @@ import * as workerUtil from '../util/worker';
 import {
   _BROADCAST_CHANNEL_NAME,
   DB_NAME,
+  _DB_TIMEOUT_MS,
   _deleteObject,
   indexedDBLocalPersistence,
   _clearDatabase,
@@ -1674,7 +1677,7 @@ describe('platform_browser/persistence/indexed_db', () => {
     });
   });
 
-  describe('signOut without split-brain after IndexedDB write-probe timeout (#10691)', () => {
+  describe('Auth state under IndexedDB write contention (#10691, #10826)', () => {
     const storeName = 'firebaseLocalStorage';
     const app: FirebaseApp = {
       name: 'test-10691',
@@ -1798,6 +1801,85 @@ describe('platform_browser/persistence/indexed_db', () => {
         mockFetch.tearDown();
       }
     });
+
+    it('persists a successful sign-in when an IndexedDB write is temporarily blocked beyond the regular timeout (#10826)', async () => {
+      const auth = createAuth();
+      await auth._initializeWithPersistence(defaultHierarchy);
+      const signInRoute = mockEndpoint(Endpoint.SIGN_IN_WITH_CUSTOM_TOKEN, {
+        localId: 'uid-10691',
+        idToken: 'id-token',
+        refreshToken: 'refresh-token',
+        expiresIn: '3600'
+      });
+      const blocker = await startReadonlyBlocker();
+      const signIn = signInWithCustomToken(auth, 'custom-token');
+      // Attach a handler immediately so a regression fails this test rather than
+      // producing an unhandled rejection while we hold the database lock.
+      void signIn.catch(() => {});
+      try {
+        await vi.waitFor(() => {
+          expect((persistence as any).pendingWrites).toBe(1);
+        });
+        await new Promise(resolve => setTimeout(resolve, _DB_TIMEOUT_MS + 100));
+        expect(auth.currentUser).toBeNull();
+      } finally {
+        await blocker.stop();
+      }
+
+      const { user } = await signIn;
+      expect(signInRoute.calls).toHaveLength(1);
+      expect(auth.currentUser).toBe(user);
+      expect(await persistence._get(userKey)).toEqual(user.toJSON());
+      expect(await fallbackLocal._get(userKey)).toBeNull();
+    }, 15000);
+
+    it('persists a profile update after a temporary IndexedDB write lock (#10826)', async () => {
+      const auth = createAuth();
+      await auth._initializeWithPersistence(defaultHierarchy);
+      const user = testUser(auth, 'uid-10691', 'a@b.c', true);
+      await auth._updateCurrentUser(user);
+      mockEndpoint(Endpoint.SET_ACCOUNT_INFO, {
+        displayName: 'Updated name'
+      });
+      const blocker = await startReadonlyBlocker();
+      const update = updateProfile(user, { displayName: 'Updated name' });
+      void update.catch(() => {});
+      try {
+        await vi.waitFor(() => {
+          expect((persistence as any).pendingWrites).toBe(1);
+        });
+        await new Promise(resolve => setTimeout(resolve, _DB_TIMEOUT_MS + 100));
+      } finally {
+        await blocker.stop();
+      }
+
+      await update;
+      expect(await persistence._get(userKey)).toEqual(user.toJSON());
+      expect(user.displayName).toBe('Updated name');
+      expect(await fallbackLocal._get(userKey)).toBeNull();
+    }, 15000);
+
+    it('still rejects a sign-in if the IndexedDB save cannot complete, without persisting a late user (#10826)', async () => {
+      const auth = createAuth();
+      await auth._initializeWithPersistence(defaultHierarchy);
+      mockEndpoint(Endpoint.SIGN_IN_WITH_CUSTOM_TOKEN, {
+        localId: 'uid-10691',
+        idToken: 'id-token',
+        refreshToken: 'refresh-token',
+        expiresIn: '3600'
+      });
+      const blocker = await startReadonlyBlocker();
+      try {
+        await expect(
+          signInWithCustomToken(auth, 'custom-token')
+        ).rejects.toThrow('DB_TIMEOUT');
+        expect(auth.currentUser).toBeNull();
+        expect(await fallbackLocal._get(userKey)).toBeNull();
+      } finally {
+        await blocker.stop();
+      }
+      expect(await persistence._get(userKey)).toBeNull();
+    }, 20000);
 
     it('keeps IndexedDB as single source of truth on probe timeout, rejects signOut while blocked, and stays signed out once unblocked', async () => {
       // Page A: sign in and persist to IndexedDB
