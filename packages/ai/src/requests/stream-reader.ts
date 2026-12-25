@@ -259,9 +259,13 @@ export function aggregateResponses(
           } as GenerateContentCandidate;
         }
 
+        // The backend only sends citationMetadata in the chunks that have citations, so don't
+        // overwrite it with undefined when a later chunk has none.
+        if (candidate.citationMetadata) {
+          aggregatedResponse.candidates[i].citationMetadata =
+            candidate.citationMetadata;
+        }
         // Overwrite with the latest metadata
-        aggregatedResponse.candidates[i].citationMetadata =
-          candidate.citationMetadata;
         aggregatedResponse.candidates[i].finishReason = candidate.finishReason;
         aggregatedResponse.candidates[i].finishMessage =
           candidate.finishMessage;

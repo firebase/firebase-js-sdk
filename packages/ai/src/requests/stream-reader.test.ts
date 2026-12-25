@@ -37,7 +37,7 @@ import {
 } from '../types';
 import { AIError } from '../errors';
 import { ApiSettings } from '../types/internal';
-import { AgentPlatformBackend } from '../backend';
+import { AgentPlatformBackend, GoogleAIBackend } from '../backend';
 
 const fakeApiSettings: ApiSettings = {
   apiKey: 'key',
@@ -323,6 +323,20 @@ describe('processStream', () => {
       }
     }
     expect(foundCitationMetadata).to.be.true;
+  });
+  it('keeps citations when later chunks have none', async () => {
+    const fakeResponse = getMockResponseStreaming(
+      'googleAI',
+      'streaming-success-citations.txt'
+    );
+    const result = await processStream(fakeResponse as Response, {
+      ...fakeApiSettings,
+      backend: new GoogleAIBackend()
+    });
+    const aggregatedResponse = await result.response;
+    expect(
+      aggregatedResponse.candidates?.[0].citationMetadata?.citations.length
+    ).to.equal(1);
   });
   it('removes empty text parts', async () => {
     const fakeResponse = getMockResponseStreaming(
