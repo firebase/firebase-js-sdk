@@ -77,6 +77,27 @@ describe('processStream', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+  it('does not leave `response` unhandled if the stream fails', async () => {
+    // Only the first chunk is valid, so the error occurs after `processStream`
+    // has returned.
+    const fakeResponse = {
+      body: getChunkedStream('data: {}\r\n\r\ndata: not json\r\n\r\n', 1)
+    };
+    const catchSpy = vi.fn();
+    process.on('unhandledRejection', catchSpy);
+    const result = await processStream(
+      fakeResponse as Response,
+      fakeApiSettings
+    );
+    await expect(async () => {
+      for await (const _ of result.stream) {
+      }
+    }).rejects.toThrow('Error parsing JSON');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    process.off('unhandledRejection', catchSpy);
+    expect(catchSpy).not.toHaveBeenCalled();
+    await expect(result.response).rejects.toThrow('Error parsing JSON');
+  });
   it('streaming response - short', async () => {
     const fakeResponse = getMockResponseStreaming(
       'vertexAI',

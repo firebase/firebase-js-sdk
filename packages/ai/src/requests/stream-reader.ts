@@ -66,6 +66,10 @@ export async function processStream(
   const [stream1, stream2] = responseStream.tee();
   const { response: internalResponse, firstValue } =
     await processStreamInternal(stream2, apiSettings, inferenceSource);
+  // A caller may only iterate `stream`, which reports the same error. Without a
+  // handler here, an error would then also surface as an unhandled rejection.
+  // Awaiting `response` still rejects.
+  internalResponse.catch(() => {});
   return {
     stream: generateResponseSequence(stream1, apiSettings, inferenceSource),
     response: internalResponse,
