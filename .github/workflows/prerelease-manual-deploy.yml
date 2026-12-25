@@ -56,7 +56,7 @@ jobs:
         - name: Set up Node (24)
           uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
           with:
-            node-version: 24.22.1
+            node-version: 24.24.0
         - name: Yarn install
           run: yarn
         - name: Deploy prerelease
@@ -67,7 +67,7 @@ jobs:
             GITHUB_EVENT_INPUTS_NPMTAG: ${{ github.event.inputs.npmTag }}
             EXIT_GATE_PACK_DIR: ${{ runner.temp }}/npm-pack
         - name: Authenticate to Google Cloud (OSS Exit Gate)
-          uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+          uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
           with:
             workload_identity_provider: "projects/305452601764/locations/global/workloadIdentityPools/builders/providers/github"
         - name: Set up Cloud SDK
