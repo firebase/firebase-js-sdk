@@ -60,6 +60,7 @@ import {
   _BROADCAST_CHANNEL_NAME,
   DB_NAME,
   _DB_TIMEOUT_MS,
+  _DB_TIMEOUTS,
   _deleteObject,
   indexedDBLocalPersistence,
   _clearDatabase,
@@ -1869,6 +1870,8 @@ describe('platform_browser/persistence/indexed_db', () => {
         expiresIn: '3600'
       });
       const blocker = await startReadonlyBlocker();
+      const originalTimeout = _DB_TIMEOUTS.userSave;
+      _DB_TIMEOUTS.userSave = 1000;
       try {
         await expect(
           signInWithCustomToken(auth, 'custom-token')
@@ -1876,10 +1879,11 @@ describe('platform_browser/persistence/indexed_db', () => {
         expect(auth.currentUser).toBeNull();
         expect(await fallbackLocal._get(userKey)).toBeNull();
       } finally {
+        _DB_TIMEOUTS.userSave = originalTimeout;
         await blocker.stop();
       }
       expect(await persistence._get(userKey)).toBeNull();
-    }, 20000);
+    }, 5000);
 
     it('keeps IndexedDB as single source of truth on probe timeout, rejects signOut while blocked, and stays signed out once unblocked', async () => {
       // Page A: sign in and persist to IndexedDB

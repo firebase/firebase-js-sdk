@@ -71,7 +71,9 @@ export const _DB_TIMEOUT_MS = 2500;
  * either could reorder writes across tabs or leave an older user in IndexedDB.
  * Read, removal and availability-probe deadlines remain unchanged.
  */
-const DB_USER_SAVE_TIMEOUT_MS = 10000;
+export const _DB_TIMEOUTS = {
+  userSave: 10000
+};
 const DB_TIMEOUT_ERROR = 'DB_TIMEOUT';
 
 interface DBObject {
@@ -686,7 +688,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
               value
             })
           }),
-          DB_USER_SAVE_TIMEOUT_MS
+          _DB_TIMEOUTS.userSave
         )
       );
       this.localCache[key] = value;
@@ -721,7 +723,7 @@ class IndexedDBLocalPersistence implements InternalPersistence {
               })
             };
           },
-          DB_USER_SAVE_TIMEOUT_MS
+          _DB_TIMEOUTS.userSave
         )
       );
       this.localCache[key] = res.skipped ? res.existingValue : value;
