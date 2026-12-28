@@ -132,6 +132,9 @@ export async function _dispatchLogEvents(
           LOG_ENDPOINT.concat('&key=', FCM_TRANSPORT_KEY),
           {
             method: 'POST',
+            // Firelog can accept the POST without allowing the origin to read
+            // the response. A CORS rejection would resend the same batch.
+            mode: 'no-cors',
             body: JSON.stringify(logRequest)
           }
         );

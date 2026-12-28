@@ -75,9 +75,25 @@ describe('logToFirelog', () => {
         LOG_ENDPOINT.concat('&key=', FCM_TRANSPORT_KEY),
         {
           method: 'POST',
+          mode: 'no-cors',
           body: JSON.stringify(LogModule._createLogRequest([getFakeLogEvent()]))
         }
       );
+      expect(messaging.logEvents).toEqual([]);
+    });
+
+    it('does not resend a batch when Firelog returns an opaque response', async () => {
+      vi.useFakeTimers();
+      fetchSpy.mockResolvedValue({
+        type: 'opaque',
+        ok: false,
+        status: 0
+      } as Response);
+      messaging.logEvents.push(getFakeLogEvent());
+
+      await LogModule._dispatchLogEvents(messaging);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(messaging.logEvents).toEqual([]);
     });
 
