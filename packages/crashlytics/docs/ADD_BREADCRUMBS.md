@@ -113,6 +113,9 @@ throw new Error('Testing Breadcrumbs');
    - 🌐 `http_request`: `POST /api/cart` (200 OK, 142ms)
    - 💥 `error`: Uncaught Error: Testing Breadcrumbs
 
+>[!NOTE]
+> **First-time setup delay:** The first time your project uses Cloud Trace, it automatically provisions a `_Trace` observability bucket after setup or when the first trace is sent. This one-time process typically takes a few minutes, though it can take up to 10 minutes before your first traces appear. While provisioning finishes, the **Logs & Breadcrumbs** tab may still prompt you to set up breadcrumbs or show no traces yet—wait a few minutes and refresh the page. If traces still do not appear after 10 minutes, see the [Cloud Trace storage troubleshooting guide](https://cloud.google.com/trace/docs/troubleshooting#verify-data-stored).
+
 ### (Optional) Step 5: Setup Navigation Tracking&nbsp;
 
 With `capture: all()`, you get activities like network tracing, click tracking, and document load times automatically. Navigation tracking needs two things:
