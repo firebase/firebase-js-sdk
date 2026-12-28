@@ -93,9 +93,10 @@ export function decode(json: unknown): unknown {
         }
         return value;
       }
-      default: {
-        throw new Error('Data cannot be decoded from JSON: ' + json);
-      }
+      default:
+        // Not a wrapped number, such as a JSON-LD object: decode it as a
+        // plain object below, like the Android and iOS SDKs do.
+        break;
     }
   }
   if (Array.isArray(json)) {
