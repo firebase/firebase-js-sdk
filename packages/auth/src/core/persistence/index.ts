@@ -32,6 +32,7 @@ export interface Instantiator<T> {
 export type PersistenceValue = PersistedBlob | string;
 
 export const STORAGE_AVAILABLE_KEY = '__sak';
+export const DB_TIMEOUT_ERROR = 'DB_TIMEOUT';
 
 export interface StorageEventListener {
   (value: PersistenceValue | null): void;
@@ -47,6 +48,10 @@ export interface PersistenceInternal extends Persistence {
   _isAvailable(): Promise<boolean>;
   _set(key: string, value: PersistenceValue): Promise<void>;
   _get<T extends PersistenceValue>(key: string): Promise<T | null>;
+  // Recover an initial read whose timeout left the stored auth state unknown.
+  _getForInitialization?<T extends PersistenceValue>(
+    key: string
+  ): Promise<T | null>;
   _remove(key: string): Promise<void>;
   _addListener(key: string, listener: StorageEventListener): void;
   _removeListener(key: string, listener: StorageEventListener): void;

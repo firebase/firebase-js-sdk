@@ -506,6 +506,47 @@ describe('core/persistence/persistence_user_manager', () => {
       expect(thirdPersistence.stub._remove).toHaveBeenCalledTimes(1);
     });
 
+    it('uses a user in another store without waiting for a timed-out initial read', async () => {
+      const primary = makePersistence(PersistenceType.LOCAL, true);
+      const fallback = makePersistence(PersistenceType.LOCAL, true);
+      const user = testUser(auth, 'fallback-uid');
+      primary.stub._get.mockRejectedValue(new Error('DB_TIMEOUT'));
+      primary.stub._getForInitialization = vi.fn();
+      primary.stub._probeAvailability = vi
+        .fn()
+        .mockResolvedValue({ available: false, timedOut: true });
+      fallback.stub._get.mockResolvedValue(user.toJSON());
+
+      const manager = await PersistenceUserManager.create(auth, [
+        primary.persistence,
+        fallback.persistence
+      ]);
+
+      expect(manager.persistence).toBe(fallback.persistence);
+      expect((await manager.getCurrentUser())?.uid).toBe('fallback-uid');
+      expect(primary.stub._getForInitialization).not.toHaveBeenCalled();
+      expect(primary.stub._remove).not.toHaveBeenCalled();
+      manager.delete();
+    });
+
+    it('allows a signed-out state after a timed-out initial read confirms there is no user', async () => {
+      const primary = makePersistence(PersistenceType.LOCAL, true);
+      const fallback = makePersistence(PersistenceType.LOCAL, true);
+      primary.stub._get.mockRejectedValueOnce(new Error('DB_TIMEOUT'));
+      primary.stub._getForInitialization = vi.fn().mockResolvedValue(null);
+
+      const manager = await PersistenceUserManager.create(auth, [
+        primary.persistence,
+        fallback.persistence
+      ]);
+
+      expect(primary.stub._getForInitialization).toHaveBeenCalledWith(
+        'firebase:authUser:test-api-key:test-app'
+      );
+      expect(await manager.getCurrentUser()).toBeNull();
+      manager.delete();
+    });
+
     it('keeps persistence with user when _shouldAllowMigration is true but no other migration target is available', async () => {
       const a = makePersistence(PersistenceType.LOCAL, true);
       const user = testUser(auth, 'existing-local-uid');
