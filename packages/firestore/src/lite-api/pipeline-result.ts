@@ -35,16 +35,17 @@ import { AbstractUserDataWriter } from './user_data_writer';
  * Represents the results of a Firestore pipeline execution.
  *
  * A `PipelineSnapshot` contains zero or more {@link @firebase/firestore/pipelines#PipelineResult} objects
- * representing the documents returned by a pipeline query. It provides methods
- * to iterate over the documents and access metadata about the query results.
+ * representing the documents returned by a pipeline query. Access rows through `snapshot.results`
+ * (unlike classic `QuerySnapshot`, `PipelineSnapshot` does not expose a `.docs` property).
  *
  * @example
  * ```typescript
- * const snapshot: PipelineSnapshot = await firestore
- *   .pipeline()
- *   .collection('myCollection')
- *   .where(field('value').greaterThan(10))
- *   .execute();
+ * const snapshot: PipelineSnapshot = await execute(
+ *   firestore
+ *     .pipeline()
+ *     .collection('myCollection')
+ *     .where(field('value').greaterThan(10))
+ * );
  *
  * snapshot.results.forEach(doc => {
  *   console.log(doc.id, '=>', doc.data());
@@ -218,11 +219,11 @@ export class PipelineResult<AppModelType = DocumentData> {
    * 'undefined' if the document doesn't exist.
    *
    * @example
-   * ```
-   * let p = firestore.pipeline().collection('col');
+   * ```typescript
+   * const p = firestore.pipeline().collection('col');
    *
-   * p.execute().then(results => {
-   *   let data = results[0].data();
+   * execute(p).then(snapshot => {
+   *   const data = snapshot.results[0].data();
    *   console.log(`Retrieved data: ${JSON.stringify(data)}`);
    * });
    * ```

@@ -94,11 +94,11 @@ An object containing all fields in the document or 'undefined' if the document d
 ### Example
 
 
-```
-let p = firestore.pipeline().collection('col');
+```typescript
+const p = firestore.pipeline().collection('col');
 
-p.execute().then(results => {
-  let data = results[0].data();
+execute(p).then(snapshot => {
+  const data = snapshot.results[0].data();
   console.log(`Retrieved data: ${JSON.stringify(data)}`);
 });
 

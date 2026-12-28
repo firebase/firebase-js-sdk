@@ -135,17 +135,18 @@ import { AbstractUserDataWriter } from './user_data_writer';
  * const db: Firestore; // Assumes a valid firestore instance.
  *
  * // Example 1: Select specific fields and rename 'rating' to 'bookRating'
- * const results1 = await execute(db.pipeline()
+ * const snapshot1 = await execute(db.pipeline()
  *     .collection("books")
  *     .select("title", "author", field("rating").as("bookRating")));
+ * const rows1 = snapshot1.results.map(r => r.data());
  *
  * // Example 2: Filter documents where 'genre' is "Science Fiction" and 'published' is after 1950
- * const results2 = await execute(db.pipeline()
+ * const snapshot2 = await execute(db.pipeline()
  *     .collection("books")
  *     .where(and(field("genre").equal("Science Fiction"), field("published").greaterThan(1950))));
  *
  * // Example 3: Calculate the average rating of books published after 1980
- * const results3 = await execute(db.pipeline()
+ * const snapshot3 = await execute(db.pipeline()
  *     .collection("books")
  *     .where(field("published").greaterThan(1980))
  *     .aggregate(average(field("rating")).as("averageRating")));
@@ -207,6 +208,12 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    *   with an assigned alias using {@link @firebase/firestore/pipelines#Expression.(as:1)}.</li>
    * </ul>
    *
+   * @remarks
+   * Under Firestore Security Rules, document access constraints are extracted only from `.where()`
+   * stages that appear before document-modifying stages such as `addFields()`, `select()`,
+   * `replaceWith()`, `unnest()`, `aggregate()`, or `findNearest()`. Place any rules-required
+   * `.where()` filters (such as tenant or ownership checks) before `addFields()`.
+   *
    * @example
    * ```typescript
    * firestore.pipeline().collection("books")
@@ -235,6 +242,12 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    *  <li>{@link @firebase/firestore/pipelines#Expression}: Either a literal value (see {@link @firebase/firestore/pipelines#(constant:1)}) or a computed value
    *   with an assigned alias using {@link @firebase/firestore/pipelines#Expression.(as:1)}.</li>
    * </ul>
+   *
+   * @remarks
+   * Under Firestore Security Rules, document access constraints are extracted only from `.where()`
+   * stages that appear before document-modifying stages such as `addFields()`, `select()`,
+   * `replaceWith()`, `unnest()`, `aggregate()`, or `findNearest()`. Place any rules-required
+   * `.where()` filters (such as tenant or ownership checks) before `addFields()`.
    *
    * @example
    * ```typescript
@@ -727,6 +740,14 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    * @firebase/firestore/pipelines#Pipeline.(addFields:1)} instead if only additions are
    * desired.
    *
+   * @remarks
+   * `select()` emits only the explicitly listed fields and drops unselected fields as well as
+   * document metadata (`__name__`, `__create_time__`, `__update_time__`), so `result.id` and
+   * `result.ref` become `undefined` unless `field('__name__')` is included. Under Firestore
+   * Security Rules, place rules-required `.where()` filters before `select()` and other
+   * document-modifying stages, because filters placed after `select()` are not used to satisfy
+   * Security Rules constraints.
+   *
    * @example
    * ```typescript
    * db.pipeline().collection("books")
@@ -762,6 +783,14 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    * <p>If no selections are provided, the output of this stage is empty. Use {@link
    * @firebase/firestore/pipelines#Pipeline.(addFields:1)} instead if only additions are
    * desired.
+   *
+   * @remarks
+   * `select()` emits only the explicitly listed fields and drops unselected fields as well as
+   * document metadata (`__name__`, `__create_time__`, `__update_time__`), so `result.id` and
+   * `result.ref` become `undefined` unless `field('__name__')` is included. Under Firestore
+   * Security Rules, place rules-required `.where()` filters before `select()` and other
+   * document-modifying stages, because filters placed after `select()` are not used to satisfy
+   * Security Rules constraints.
    *
    * @example
    * ```typescript
@@ -819,6 +848,12 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    *       @firebase/firestore/pipelines#Expression.(arrayContains:1)}, etc.</li>
    * </ul>
    *
+   * @remarks
+   * Under Firestore Security Rules, place rules-required `.where()` filters (such as tenant or
+   * ownership checks) before document-modifying stages (`addFields()`, `select()`, `removeFields()`,
+   * `replaceWith()`, `unnest()`, `aggregate()`, `findNearest()`). Filters appearing after those
+   * stages are not used to authorize document reads.
+   *
    * @example
    * ```typescript
    * firestore.pipeline().collection("books")
@@ -849,6 +884,12 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    *   <li>advanced functions: {@link @firebase/firestore/pipelines#Expression.(regexMatch:1)}, {@link
    *       @firebase/firestore/pipelines#Expression.(arrayContains:1)}, etc.</li>
    * </ul>
+   *
+   * @remarks
+   * Under Firestore Security Rules, place rules-required `.where()` filters (such as tenant or
+   * ownership checks) before document-modifying stages (`addFields()`, `select()`, `removeFields()`,
+   * `replaceWith()`, `unnest()`, `aggregate()`, `findNearest()`). Filters appearing after those
+   * stages are not used to authorize document reads.
    *
    * @example
    * ```typescript
@@ -1181,6 +1222,12 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    * K-nearest documents based on the specified query `vectorValue` and `distanceMeasure`. The
    * returned documents will be sorted in order from nearest to furthest from the query `vectorValue`.
    *
+   * @remarks
+   * Under Firestore Security Rules, `findNearest()` is treated as a document-modifying stage, so
+   * `.where()` filters placed after `findNearest()` cannot satisfy Security Rules access constraints
+   * and also run after top-K selection. Place tenant, access, and other pre-filters in `.where()`
+   * before `findNearest()`.
+   *
    * @example
    * ```typescript
    * // Find the 10 most similar books based on the book description.
@@ -1188,6 +1235,7 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    * const queryVector: number[] = ...; // compute embedding of `bookDescription`
    *
    * firestore.pipeline().collection("books")
+   *     .where(field("tenantId").equal(tenantId))
    *     .findNearest({
    *       field: 'embedding',
    *       vectorValue: queryVector,
@@ -1308,6 +1356,13 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    * all orderings result in equal comparison, the documents are considered equal and the order is
    * unspecified.
    *
+   * @remarks
+   * Unlike standard Firestore `orderBy()` queries, `sort()` does not exclude documents where the
+   * sort field is absent or `null`. Absent fields sort equivalently to `null`, which precedes
+   * numbers and strings in ascending order. To exclude documents with missing or `null` sort
+   * fields, add a `.where()` filter before `.sort()` (for example,
+   * `.where(field("rank").isType("number"))`).
+   *
    * @example
    * ```typescript
    * // Sort books by rating in descending order, and then by title in ascending order for books
@@ -1332,6 +1387,13 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
    * have the same value for a field used for sorting, the next specified ordering will be used. If
    * all orderings result in equal comparison, the documents are considered equal and the order is
    * unspecified.
+   *
+   * @remarks
+   * Unlike standard Firestore `orderBy()` queries, `sort()` does not exclude documents where the
+   * sort field is absent or `null`. Absent fields sort equivalently to `null`, which precedes
+   * numbers and strings in ascending order. To exclude documents with missing or `null` sort
+   * fields, add a `.where()` filter before `.sort()` (for example,
+   * `.where(field("rank").isType("number"))`).
    *
    * @example
    * ```typescript
@@ -1610,22 +1672,31 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
   /**
    * Produces a document for each element in an input array.
    *
-   * For each previous stage document, this stage will emit zero or more augmented documents. The
-   * input array specified by the `selectable` parameter, will emit an augmented document for each input array element. The input array element will
-   * augment the previous stage document by setting the `alias` field  with the array element value.
+   * For each previous stage document, this stage emits zero or more augmented documents. When
+   * `selectable` evaluates to a non-empty array, one augmented document is emitted per array
+   * element with `alias` set to that element (and `indexField`, if specified, set to the zero-based
+   * offset). When `selectable` evaluates to an empty array `[]`, no documents are emitted.
    *
-   * When `selectable` evaluates to a non-array value (ex: number, null, absent), then the stage becomes a no-op for
-   * the current input document, returning it as is with the `alias` field absent.
-   *
-   * No documents are emitted when `selectable` evaluates to an empty array.
+   * @remarks
+   * When `selectable` evaluates to a non-array value (such as `null`, a number, or a string), the
+   * input document is still emitted once with `alias` set to that non-array value (for example,
+   * `tags: null` emits the document with `tag: null`, and `indexField` set to `null` if specified).
+   * Only when `selectable` evaluates to an absent field does `alias` remain absent on the emitted
+   * document. Because `exists()` returns `true` for `null` values, filtering with
+   * `.where(field("tag").exists())` after `unnest()` does not exclude `null` or non-array inputs
+   * (and grouping on `tag` in `.aggregate()` will emit a `null` group). To emit rows only from real
+   * array elements, filter before `unnest()` with `.where(field("tags").isType("array"))`, and add
+   * a post-unnest filter (such as `.where(field("tag").isType("string"))`) if the array itself may
+   * contain `null` elements.
    *
    * @example
    * ```typescript
    * // Input:
    * // { "title": "The Hitchhiker's Guide to the Galaxy", "tags": [ "comedy", "space", "adventure" ], ... }
    *
-   * // Emit a book document for each tag of the book.
+   * // Emit a book document for each tag of the book, skipping docs where `tags` is null/missing/non-array.
    * firestore.pipeline().collection("books")
+   *     .where(field("tags").isType("array"))
    *     .unnest(field("tags").as('tag'), 'tagIndex');
    *
    * // Output:
@@ -1642,22 +1713,31 @@ export class Pipeline implements ProtoSerializable<ProtoPipeline>, UserData {
   /**
    * Produces a document for each element in an input array.
    *
-   * For each previous stage document, this stage will emit zero or more augmented documents. The
-   * input array specified by the `selectable` parameter, will emit an augmented document for each input array element. The input array element will
-   * augment the previous stage document by setting the `alias` field  with the array element value.
+   * For each previous stage document, this stage emits zero or more augmented documents. When
+   * `selectable` evaluates to a non-empty array, one augmented document is emitted per array
+   * element with `alias` set to that element (and `indexField`, if specified, set to the zero-based
+   * offset). When `selectable` evaluates to an empty array `[]`, no documents are emitted.
    *
-   * When `selectable` evaluates to a non-array value (ex: number, null, absent), then the stage becomes a no-op for
-   * the current input document, returning it as is with the `alias` field absent.
-   *
-   * No documents are emitted when `selectable` evaluates to an empty array.
+   * @remarks
+   * When `selectable` evaluates to a non-array value (such as `null`, a number, or a string), the
+   * input document is still emitted once with `alias` set to that non-array value (for example,
+   * `tags: null` emits the document with `tag: null`, and `indexField` set to `null` if specified).
+   * Only when `selectable` evaluates to an absent field does `alias` remain absent on the emitted
+   * document. Because `exists()` returns `true` for `null` values, filtering with
+   * `.where(field("tag").exists())` after `unnest()` does not exclude `null` or non-array inputs
+   * (and grouping on `tag` in `.aggregate()` will emit a `null` group). To emit rows only from real
+   * array elements, filter before `unnest()` with `.where(field("tags").isType("array"))`, and add
+   * a post-unnest filter (such as `.where(field("tag").isType("string"))`) if the array itself may
+   * contain `null` elements.
    *
    * @example
    * ```typescript
    * // Input:
    * // { "title": "The Hitchhiker's Guide to the Galaxy", "tags": [ "comedy", "space", "adventure" ], ... }
    *
-   * // Emit a book document for each tag of the book.
+   * // Emit a book document for each tag of the book, skipping docs where `tags` is null/missing/non-array.
    * firestore.pipeline().collection("books")
+   *     .where(field("tags").isType("array"))
    *     .unnest(field("tags").as('tag'), 'tagIndex');
    *
    * // Output:

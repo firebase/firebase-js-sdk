@@ -797,6 +797,11 @@ export abstract class Expression implements ProtoValueSerializable, UserData {
   /**
    * Creates an expression that checks if a field exists in the document.
    *
+   * @remarks
+   * Evaluates to `true` whenever the field is present, including when its value is explicitly
+   * `null`. Evaluates to `false` only when the field is absent. To exclude both absent and `null`
+   * values, combine with `notEqual(null)` or use `isType()`.
+   *
    * @example
    * ```typescript
    * // Check if the document has a field named "phoneNumber"
@@ -1249,8 +1254,11 @@ export abstract class Expression implements ProtoValueSerializable, UserData {
   /**
    * Creates an expression that checks if the result of this expression is of the given type.
    *
-   * @remarks Null or undefined fields evaluate to skip/error. Use `ifAbsent()` / `isAbsent()` to evaluate missing data.
-   * Supported values for `type` are:
+   * @remarks
+   * For an explicit `null` value, `isType('null')` evaluates to `true` and all other types evaluate
+   * to `false`. For an absent (missing) field, `isType()` evaluates to `null`, which does not error
+   * and is treated as falsy in `where()` filters (use `isAbsent()` or `ifAbsent()` to explicitly
+   * match or replace missing fields). Supported values for `type` are:
    * `'null'`, `'array'`, `'boolean'`, `'bytes'`, `'timestamp'`, `'geo_point'`, `'number'`,
    * `'int32'`, `'int64'`, `'float64'`, `'decimal128'`, `'map'`, `'reference'`, `'string'`,
    * `'vector'`, `'max_key'`, `'min_key'`, `'object_id'`, `'regex'`, `'request_timestamp'`.
@@ -2069,10 +2077,16 @@ export abstract class Expression implements ProtoValueSerializable, UserData {
   /**
    * Creates an aggregation that calculates the sum of a numeric field across multiple stage inputs.
    *
+   * @remarks
+   * Non-numeric, `null`, and absent values are ignored. If a group contains no numeric values (for
+   * example, all values are absent or `null`), `sum()` returns `null` rather than `0`. To default
+   * to `0`, wrap the input with `ifNull(field('orderAmount'), 0)` (or `coalesce()`), or apply
+   * `ifNull()` to the aggregated output field in a subsequent `addFields()` or `select()` stage.
+   *
    * @example
    * ```typescript
-   * // Calculate the total revenue from a set of orders
-   * field("orderAmount").sum().as("totalRevenue");
+   * // Calculate the total revenue from a set of orders (returning 0 when all values are null/absent)
+   * field("orderAmount").ifNull(0).sum().as("totalRevenue");
    * ```
    *
    * @returns A new `AggregateFunction` representing the 'sum' aggregation.
@@ -2084,6 +2098,13 @@ export abstract class Expression implements ProtoValueSerializable, UserData {
   /**
    * Creates an aggregation that calculates the average (mean) of a numeric field across multiple
    * stage inputs.
+   *
+   * @remarks
+   * Non-numeric, `null`, and absent values are ignored. If a group contains no numeric values (for
+   * example, all values are absent or `null`), `average()` returns `null` rather than `0`. Handle
+   * `null` in a subsequent `addFields()`/`select()` stage with `ifNull()` or in client code (note
+   * that wrapping the input with `ifNull(..., 0)` changes the mean by counting missing values as
+   * zero).
    *
    * @example
    * ```typescript
@@ -6656,6 +6677,11 @@ export function logicalMinimum(
  *
  * Creates an expression that checks if a field exists.
  *
+ * @remarks
+ * Evaluates to `true` whenever the field is present, including when its value is explicitly
+ * `null`. Evaluates to `false` only when the field is absent. To exclude both absent and `null`
+ * values, combine with `notEqual(null)` or use `isType()`.
+ *
  * @example
  * ```typescript
  * // Check if the document has a field named "phoneNumber"
@@ -6670,6 +6696,11 @@ export function exists(value: Expression): BooleanExpression;
 /**
  *
  * Creates an expression that checks if a field exists.
+ *
+ * @remarks
+ * Evaluates to `true` whenever the field is present, including when its value is explicitly
+ * `null`. Evaluates to `false` only when the field is absent. To exclude both absent and `null`
+ * values, combine with `notEqual(null)` or use `isType()`.
  *
  * @example
  * ```typescript
@@ -8675,8 +8706,11 @@ export function type(
 /**
  * Creates an expression that checks if the value in the specified field is of the given type.
  *
- * @remarks Null or undefined fields evaluate to skip/error. Use `ifAbsent()` / `isAbsent()` to evaluate missing data.
- * Supported values for `type` are:
+ * @remarks
+ * For an explicit `null` value, `isType(field, 'null')` evaluates to `true` and all other types
+ * evaluate to `false`. For an absent (missing) field, `isType()` evaluates to `null`, which does
+ * not error and is treated as falsy in `where()` filters (use `isAbsent()` or `ifAbsent()` to
+ * explicitly match or replace missing fields). Supported values for `type` are:
  * `'null'`, `'array'`, `'boolean'`, `'bytes'`, `'timestamp'`, `'geo_point'`, `'number'`,
  * `'int32'`, `'int64'`, `'float64'`, `'decimal128'`, `'map'`, `'reference'`, `'string'`,
  * `'vector'`, `'max_key'`, `'min_key'`, `'object_id'`, `'regex'`, `'request_timestamp'`.
@@ -8696,8 +8730,11 @@ export function isType(fieldName: string, type: string): BooleanExpression;
 /**
  * Creates an expression that checks if the result of an expression is of the given type.
  *
- * @remarks Null or undefined fields evaluate to skip/error. Use `ifAbsent()` / `isAbsent()` to evaluate missing data.
- * Supported values for `type` are:
+ * @remarks
+ * For an explicit `null` value, `isType(expr, 'null')` evaluates to `true` and all other types
+ * evaluate to `false`. For an absent (missing) field, `isType()` evaluates to `null`, which does
+ * not error and is treated as falsy in `where()` filters (use `isAbsent()` or `ifAbsent()` to
+ * explicitly match or replace missing fields). Supported values for `type` are:
  * `'null'`, `'array'`, `'boolean'`, `'bytes'`, `'timestamp'`, `'geo_point'`, `'number'`,
  * `'int32'`, `'int64'`, `'float64'`, `'decimal128'`, `'map'`, `'reference'`, `'string'`,
  * `'vector'`, `'max_key'`, `'min_key'`, `'object_id'`, `'regex'`, `'request_timestamp'`.
@@ -9294,10 +9331,18 @@ export function count(value: Expression | string): AggregateFunction {
  * Creates an aggregation that calculates the sum of values from an expression across multiple
  * stage inputs.
  *
+ * @remarks
+ * Non-numeric, `null`, and absent values are ignored. If a group contains no numeric values (for
+ * example, all values are absent or `null`), `sum()` returns `null` rather than `0`. To default
+ * to `0`, wrap the input with `ifNull(field('orderAmount'), 0)` (or `coalesce()`), or apply
+ * `ifNull()` to the aggregated output field in a subsequent `addFields()` or `select()` stage.
+ * Note that `sum` shares a name with the classic aggregation helper in `'firebase/firestore'`;
+ * alias one import when using both in the same file.
+ *
  * @example
  * ```typescript
- * // Calculate the total revenue from a set of orders
- * sum(field("orderAmount")).as("totalRevenue");
+ * // Calculate the total revenue from a set of orders (returning 0 when all values are null/absent)
+ * sum(ifNull(field("orderAmount"), 0)).as("totalRevenue");
  * ```
  *
  * @param expression - The expression to sum up.
@@ -9309,6 +9354,14 @@ export function sum(expression: Expression): AggregateFunction;
  *
  * Creates an aggregation that calculates the sum of a field's values across multiple stage
  * inputs.
+ *
+ * @remarks
+ * Non-numeric, `null`, and absent values are ignored. If a group contains no numeric values (for
+ * example, all values are absent or `null`), `sum()` returns `null` rather than `0`. To default
+ * to `0`, use `sum(ifNull(field('orderAmount'), 0))` (or `coalesce()`), or apply `ifNull()` to
+ * the aggregated output field in a subsequent `addFields()` or `select()` stage. Note that `sum`
+ * shares a name with the classic aggregation helper in `'firebase/firestore'`; alias one import
+ * when using both in the same file.
  *
  * @example
  * ```typescript
@@ -9329,6 +9382,14 @@ export function sum(value: Expression | string): AggregateFunction {
  * Creates an aggregation that calculates the average (mean) of values from an expression across
  * multiple stage inputs.
  *
+ * @remarks
+ * Non-numeric, `null`, and absent values are ignored. If a group contains no numeric values (for
+ * example, all values are absent or `null`), `average()` returns `null` rather than `0`. Handle
+ * `null` in a subsequent `addFields()`/`select()` stage with `ifNull()` or in client code (note
+ * that wrapping the input with `ifNull(..., 0)` changes the mean by counting missing values as
+ * zero). Note that `average` shares a name with the classic aggregation helper in
+ * `'firebase/firestore'`; alias one import when using both in the same file.
+ *
  * @example
  * ```typescript
  * // Calculate the average age of users
@@ -9344,6 +9405,14 @@ export function average(expression: Expression): AggregateFunction;
  *
  * Creates an aggregation that calculates the average (mean) of a field's values across multiple
  * stage inputs.
+ *
+ * @remarks
+ * Non-numeric, `null`, and absent values are ignored. If a group contains no numeric values (for
+ * example, all values are absent or `null`), `average()` returns `null` rather than `0`. Handle
+ * `null` in a subsequent `addFields()`/`select()` stage with `ifNull()` or in client code (note
+ * that wrapping the input with `ifNull(..., 0)` changes the mean by counting missing values as
+ * zero). Note that `average` shares a name with the classic aggregation helper in
+ * `'firebase/firestore'`; alias one import when using both in the same file.
  *
  * @example
  * ```typescript
@@ -10250,6 +10319,11 @@ export function currentTimestamp(): FunctionExpression {
  *
  * Creates an expression that performs a logical 'AND' operation on multiple filter conditions.
  *
+ * @remarks
+ * Note that `and` shares a name with the classic query constraint helper in `'firebase/firestore'`;
+ * alias one import (for example, `import { and as pipelineAnd } from 'firebase/firestore/pipelines'`)
+ * when using both in the same file.
+ *
  * @example
  * ```typescript
  * // Check if the 'age' field is greater than 18 AND the 'city' field is "London" AND
@@ -10277,6 +10351,11 @@ export function and(
 /**
  *
  * Creates an expression that performs a logical 'OR' operation on multiple filter conditions.
+ *
+ * @remarks
+ * Note that `or` shares a name with the classic query constraint helper in `'firebase/firestore'`;
+ * alias one import (for example, `import { or as pipelineOr } from 'firebase/firestore/pipelines'`)
+ * when using both in the same file.
  *
  * @example
  * ```typescript
