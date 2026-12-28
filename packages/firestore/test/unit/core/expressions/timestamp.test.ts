@@ -15,8 +15,6 @@
  * limitations under the License.
  */
 
-import { isSafariOrWebkit } from '@firebase/util';
-
 import { Timestamp } from '../../../../src';
 import {
   constant,
@@ -324,8 +322,7 @@ describe('Timestamp Functions', () => {
       );
     });
 
-    // Skipped in Safari/WebKit due to year 10,000 boundary floating-point precision overflow
-    it.skipIf(isSafariOrWebkit())('maxTimestamp_returnsMicros', () => {
+    it('maxTimestamp_returnsMicros', () => {
       const maxTimestamp = new Timestamp(253402300799, 999999999);
       const result = evaluateToValue(
         timestampToUnixMicros(constant(maxTimestamp))
@@ -356,8 +353,7 @@ describe('Timestamp Functions', () => {
       ).toBeUndefined();
     });
 
-    // Skipped in Safari/WebKit due to pre-epoch negative sub-second truncation quirk
-    it.skipIf(isSafariOrWebkit())('timestampTruncatesToMicros', () => {
+    it('timestampTruncatesToMicros', () => {
       const timestamp = new Timestamp(-1, 999999999);
       const result = evaluateToValue(
         timestampToUnixMicros(constant(timestamp))
@@ -411,8 +407,7 @@ describe('Timestamp Functions', () => {
       expect(result?.integerValue).toBe('-62135596800000');
     });
 
-    // Skipped in Safari/WebKit due to pre-epoch negative sub-second truncation quirk
-    it.skipIf(isSafariOrWebkit())('timestampTruncatesToMillis', () => {
+    it('timestampTruncatesToMillis', () => {
       const timestamp = new Timestamp(-1, 999999999);
       const result = evaluateToValue(
         timestampToUnixMillis(constant(timestamp))
@@ -467,8 +462,7 @@ describe('Timestamp Functions', () => {
       );
     });
 
-    // Skipped in Safari/WebKit due to year 10,000 boundary floating-point precision overflow
-    it.skipIf(isSafariOrWebkit())('maxTimestamp_returnsSeconds', () => {
+    it('maxTimestamp_returnsSeconds', () => {
       const maxTimestamp = new Timestamp(253402300799, 999999000);
       const result = evaluateToValue(
         timestampToUnixSeconds(constant(maxTimestamp))
@@ -484,8 +478,7 @@ describe('Timestamp Functions', () => {
       expect(result?.integerValue).toBe('-62135596800');
     });
 
-    // Skipped in Safari/WebKit due to pre-epoch negative sub-second truncation quirk
-    it.skipIf(isSafariOrWebkit())('timestampTruncatesToSeconds', () => {
+    it('timestampTruncatesToSeconds', () => {
       const timestamp = new Timestamp(-1, 999999999);
       const result = evaluateToValue(
         timestampToUnixSeconds(constant(timestamp))
@@ -591,30 +584,26 @@ describe('Timestamp Functions', () => {
       expect(result2).toEqual(undefined);
     });
 
-    // Skipped in Safari/WebKit due to year 10,000 boundary floating-point precision overflow
-    it.skipIf(isSafariOrWebkit())(
-      'timestampAdd_longType_positive_overflow_returnsError',
-      () => {
-        const result1 = evaluateToValue(
-          constant(new Timestamp(253402300799, 999999000)).timestampAdd(
-            constant('second'),
-            constant(0)
-          )
-        );
-        expect(result1?.timestampValue).toEqual({
-          seconds: 253402300799,
-          nanos: 999999000
-        });
+    it('timestampAdd_longType_positive_overflow_returnsError', () => {
+      const result1 = evaluateToValue(
+        constant(new Timestamp(253402300799, 999999000)).timestampAdd(
+          constant('second'),
+          constant(0)
+        )
+      );
+      expect(result1?.timestampValue).toEqual({
+        seconds: 253402300799,
+        nanos: 999999000
+      });
 
-        const result2 = evaluateToValue(
-          constant(new Timestamp(253402300799, 999999000)).timestampAdd(
-            constant('second'),
-            constant(1)
-          )
-        );
-        expect(result2).toEqual(undefined);
-      }
-    );
+      const result2 = evaluateToValue(
+        constant(new Timestamp(253402300799, 999999000)).timestampAdd(
+          constant('second'),
+          constant(1)
+        )
+      );
+      expect(result2).toEqual(undefined);
+    });
 
     it('timestampAdd_longType_minute_returnsTimestamp', () => {
       const result = evaluateToValue(

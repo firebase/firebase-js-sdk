@@ -376,6 +376,38 @@ export function serializerTest(
             timestampValue: '2017-03-07T07:42:58Z'
           })
         ).toEqual(new Timestamp(1488872578, 0));
+
+        // Sub-millisecond fractions near the end of a second should not round
+        // up to the next second (e.g. in WebKit/JavaScriptCore).
+        expect(
+          userDataWriter.convertValue({
+            timestampValue: '9999-12-31T23:59:59.999999999Z'
+          })
+        ).toEqual(new Timestamp(253402300799, 999999999));
+
+        expect(
+          userDataWriter.convertValue({
+            timestampValue: '1969-12-31T23:59:59.999999999Z'
+          })
+        ).toEqual(new Timestamp(-1, 999999999));
+
+        expect(
+          userDataWriter.convertValue({
+            timestampValue: '1969-12-31T23:59:59.999000001Z'
+          })
+        ).toEqual(new Timestamp(-1, 999000001));
+
+        expect(
+          userDataWriter.convertValue({
+            timestampValue: '2026-06-17T14:49:35.999999999Z'
+          })
+        ).toEqual(new Timestamp(1781707775, 999999999));
+
+        expect(
+          userDataWriter.convertValue({
+            timestampValue: '0001-01-01T00:00:00.999999999Z'
+          })
+        ).toEqual(new Timestamp(-62135596800, 999999999));
       });
 
       it('converts TimestampValue to string (useProto3Json=true)', () => {
