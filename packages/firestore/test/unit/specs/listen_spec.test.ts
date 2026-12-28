@@ -1412,6 +1412,39 @@ describeSpec('Listens:', [], () => {
       .expectEvents(query1, { added: [docB] });
   });
 
+  specTest(
+    'A new primary resumes an idle query from the latest persisted token',
+    ['multi-client'],
+    () => {
+      const minute = 60 * 1e6;
+      const query1 = query('collection');
+      const docA = doc('collection/a', minute, { key: 'a' });
+
+      return (
+        client(0)
+          .userListens(query1)
+          .watchAcksFull(query1, minute, docA)
+          .expectEvents(query1, { added: [docA] })
+          .watchSnapshots(3 * minute, [], 'two-minutes-later')
+          .client(1)
+          .userListens(query1)
+          .expectEvents(query1, { added: [docA] })
+          .stealPrimaryLease()
+          // Token-only updates do not trigger a write before five minutes.
+          .expectListen(query1, { resumeToken: 'resume-token-' + minute })
+          .watchAcksFull(query1, 5 * minute)
+          // Five minutes since the last write, but only one since the last token.
+          .watchSnapshots(6 * minute, [], 'five-minutes-later')
+          .watchSnapshots(7 * minute, [], 'six-minutes-later')
+          .client(2)
+          .userListens(query1)
+          .expectEvents(query1, { added: [docA] })
+          .stealPrimaryLease()
+          .expectListen(query1, { resumeToken: 'five-minutes-later' })
+      );
+    }
+  );
+
   specTest('Query recovers after primary takeover', ['multi-client'], () => {
     const query1 = query('collection');
     const docA = doc('collection/a', 1000, { key: 'a' });
