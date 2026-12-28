@@ -282,7 +282,7 @@ https://github.com/firebase/firebase-js-sdk
 |  [timestampTruncate(fieldName, granularity, timezone)](./firestore_lite_pipelines.md#timestamptruncate_ed83d46) | Creates an expression that truncates a timestamp to a specified granularity. |
 |  [toLower(fieldName)](./firestore_lite_pipelines.md#tolower_e5b0480) | Creates an expression that converts a string field to lowercase. |
 |  [toUpper(fieldName)](./firestore_lite_pipelines.md#toupper_e5b0480) | Creates an expression that converts a string field to uppercase. |
-|  [trim(fieldName, valueToTrim)](./firestore_lite_pipelines.md#trim_c9f90ee) | Creates an expression that removes leading and trailing whitespace from a string or byte array. |
+|  [trim(fieldName, valueToTrim)](./firestore_lite_pipelines.md#trim_c0e3211) | Creates an expression that removes leading and trailing whitespace or a specified set of characters or bytes from a string or byte array. |
 |  [trunc(fieldName)](./firestore_lite_pipelines.md#trunc_e5b0480) | Creates an expression that truncates the numeric value of a field to an integer. |
 |  [trunc(fieldName, decimalPlaces)](./firestore_lite_pipelines.md#trunc_07d0cf0) | Creates an expression that truncates a numeric expression to the specified number of decimal places. |
 |  [type(fieldName)](./firestore_lite_pipelines.md#type_e5b0480) | Creates an expression that returns the data type of the data in the specified field. |
@@ -383,7 +383,7 @@ https://github.com/firebase/firebase-js-sdk
 |  [stringReverse(stringExpression)](./firestore_lite_pipelines.md#stringreverse_c25a54a) | Creates an expression that reverses a string. |
 |  [toLower(stringExpression)](./firestore_lite_pipelines.md#tolower_c25a54a) | Creates an expression that converts a string expression to lowercase. |
 |  [toUpper(stringExpression)](./firestore_lite_pipelines.md#toupper_c25a54a) | Creates an expression that converts a string expression to uppercase. |
-|  [trim(stringExpression, valueToTrim)](./firestore_lite_pipelines.md#trim_dd54322) | Creates an expression that removes leading and trailing characters from a string or byte array expression. |
+|  [trim(stringExpression, valueToTrim)](./firestore_lite_pipelines.md#trim_30de56a) | Creates an expression that removes leading and trailing whitespace or a specified set of characters or bytes from a string or byte array expression. |
 |  <b>function(timestamp, ...)</b> |
 |  [timestampAdd(timestamp, unit, amount)](./firestore_lite_pipelines.md#timestampadd_98418f9) | Creates an expression that adds a specified amount of time to a timestamp. |
 |  [timestampAdd(timestamp, unit, amount)](./firestore_lite_pipelines.md#timestampadd_06ef927) | Creates an expression that adds a specified amount of time to a timestamp. |
@@ -3773,7 +3773,7 @@ export declare function ltrim(
 |  Parameter | Type | Description |
 |  --- | --- | --- |
 |  expression | [Expression](./firestore_lite_pipelines.expression.md#expression_class) | The expression representing the string or byte array. |
-|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. A string or byte array containing the characters/bytes to trim. If not specified, whitespace will be trimmed. |
+|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. Treated as a set of characters or bytes to trim (not as a substring or byte sequence). If not specified, whitespace will be trimmed. |
 
 <b>Returns:</b>
 
@@ -3788,8 +3788,8 @@ A new [Expression](./firestore_pipelines.expression.md#expression_class) represe
 // Trim whitespace from the beginning of the 'userInput' field
 ltrim(field("userInput"));
 
-// Trim quotes from the beginning of the 'userInput' field
-ltrim(field("userInput"), '"');
+// Trim all leading '_' and '-' characters from the 'userInput' field
+ltrim(field("userInput"), '_-');
 
 ```
 
@@ -4009,7 +4009,7 @@ export declare function rtrim(
 |  Parameter | Type | Description |
 |  --- | --- | --- |
 |  expression | [Expression](./firestore_lite_pipelines.expression.md#expression_class) | The expression representing the string or byte array. |
-|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. A string or byte array containing the characters/bytes to trim. If not specified, whitespace will be trimmed. |
+|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. Treated as a set of characters or bytes to trim (not as a substring or byte sequence). If not specified, whitespace will be trimmed. |
 
 <b>Returns:</b>
 
@@ -4024,8 +4024,8 @@ A new [Expression](./firestore_pipelines.expression.md#expression_class) represe
 // Trim whitespace from the end of the 'userInput' field
 rtrim(field("userInput"));
 
-// Trim quotes from the end of the 'userInput' field
-rtrim(field("userInput"), '"');
+// Trim all trailing '_' and '-' characters from the 'userInput' field
+rtrim(field("userInput"), '_-');
 
 ```
 
@@ -7298,7 +7298,7 @@ export declare function ltrim(
 |  Parameter | Type | Description |
 |  --- | --- | --- |
 |  fieldName | string | The name of the field containing the string or byte array. |
-|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. A string or byte array containing the characters/bytes to trim. If not specified, whitespace will be trimmed. |
+|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. Treated as a set of characters or bytes to trim (not as a substring or byte sequence). If not specified, whitespace will be trimmed. |
 
 <b>Returns:</b>
 
@@ -7311,10 +7311,10 @@ A new [Expression](./firestore_pipelines.expression.md#expression_class) represe
 
 ```typescript
 // Trim whitespace from the beginning of the 'userInput' field
-ltrim(field("userInput"));
+ltrim("userInput");
 
-// Trim quotes from the beginning of the 'userInput' field
-ltrim(field("userInput"), '"');
+// Trim all leading '_' and '-' characters from the 'userInput' field
+ltrim("userInput", '_-');
 
 ```
 
@@ -8032,7 +8032,7 @@ export declare function rtrim(
 |  Parameter | Type | Description |
 |  --- | --- | --- |
 |  fieldName | string | The name of the field containing the string or byte array. |
-|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. A string or byte array containing the characters/bytes to trim. If not specified, whitespace will be trimmed. |
+|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. Treated as a set of characters or bytes to trim (not as a substring or byte sequence). If not specified, whitespace will be trimmed. |
 
 <b>Returns:</b>
 
@@ -8045,10 +8045,10 @@ A new [Expression](./firestore_pipelines.expression.md#expression_class) represe
 
 ```typescript
 // Trim whitespace from the end of the 'userInput' field
-rtrim(field("userInput"));
+rtrim("userInput");
 
-// Trim quotes from the end of the 'userInput' field
-rtrim(field("userInput"), '"');
+// Trim all trailing '_' and '-' characters from the 'userInput' field
+rtrim("userInput", '_-');
 
 ```
 
@@ -8958,16 +8958,16 @@ toUpper("title");
 
 ```
 
-### trim(fieldName, valueToTrim) {:#trim_c9f90ee}
+### trim(fieldName, valueToTrim) {:#trim_c0e3211}
 
-Creates an expression that removes leading and trailing whitespace from a string or byte array.
+Creates an expression that removes leading and trailing whitespace or a specified set of characters or bytes from a string or byte array.
 
 <b>Signature:</b>
 
 ```typescript
 export declare function trim(
   fieldName: string,
-  valueToTrim?: string | Expression
+  valueToTrim?: string | Expression | Bytes
 ): FunctionExpression;
 ```
 
@@ -8976,13 +8976,13 @@ export declare function trim(
 |  Parameter | Type | Description |
 |  --- | --- | --- |
 |  fieldName | string | The name of the field containing the string or byte array. |
-|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) | Optional This parameter is treated as a set of characters or bytes that will be trimmed from the input. If not specified, then whitespace will be trimmed. |
+|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. Treated as a set of characters or bytes to trim (not as a substring or byte sequence). If not specified, whitespace will be trimmed. |
 
 <b>Returns:</b>
 
 [FunctionExpression](./firestore_lite_pipelines.functionexpression.md#functionexpression_class)
 
-A new [Expression](./firestore_pipelines.expression.md#expression_class) representing the trimmed string.
+A new [Expression](./firestore_pipelines.expression.md#expression_class) representing the trimmed string or byte array.
 
 ### Example
 
@@ -8991,8 +8991,8 @@ A new [Expression](./firestore_pipelines.expression.md#expression_class) represe
 // Trim whitespace from the 'userInput' field
 trim("userInput");
 
-// Trim quotes from the 'userInput' field
-trim("userInput", '"');
+// Trim all leading and trailing '_' and '-' characters from the 'userInput' field
+trim("userInput", '_-');
 
 ```
 
@@ -11882,16 +11882,16 @@ toUpper(field("title"));
 
 ```
 
-### trim(stringExpression, valueToTrim) {:#trim_dd54322}
+### trim(stringExpression, valueToTrim) {:#trim_30de56a}
 
-Creates an expression that removes leading and trailing characters from a string or byte array expression.
+Creates an expression that removes leading and trailing whitespace or a specified set of characters or bytes from a string or byte array expression.
 
 <b>Signature:</b>
 
 ```typescript
 export declare function trim(
   stringExpression: Expression,
-  valueToTrim?: string | Expression
+  valueToTrim?: string | Expression | Bytes
 ): FunctionExpression;
 ```
 
@@ -11900,7 +11900,7 @@ export declare function trim(
 |  Parameter | Type | Description |
 |  --- | --- | --- |
 |  stringExpression | [Expression](./firestore_lite_pipelines.expression.md#expression_class) | The expression representing the string or byte array to trim. |
-|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) | Optional This parameter is treated as a set of characters or bytes that will be trimmed from the input. If not specified, then whitespace will be trimmed. |
+|  valueToTrim | string \| [Expression](./firestore_lite_pipelines.expression.md#expression_class) \| [Bytes](./firestore.bytes.md#bytes_class) | Optional. Treated as a set of characters or bytes to trim (not as a substring or byte sequence). If not specified, whitespace will be trimmed. |
 
 <b>Returns:</b>
 
@@ -11915,8 +11915,8 @@ A new [Expression](./firestore_pipelines.expression.md#expression_class) represe
 // Trim whitespace from the 'userInput' field
 trim(field("userInput"));
 
-// Trim quotes from the 'userInput' field
-trim(field("userInput"), '"');
+// Trim all leading and trailing '_' and '-' characters from the 'userInput' field
+trim(field("userInput"), '_-');
 
 ```
 
