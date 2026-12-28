@@ -62,7 +62,8 @@ import {
   RemoteStore,
   remoteStoreApplyPrimaryState,
   remoteStoreListen,
-  remoteStoreUnlisten
+  remoteStoreUnlisten,
+  remoteStoreUnlistenIfWatched
 } from '../remote/remote_store';
 import { debugAssert, debugCast, fail, hardAssert } from '../util/assert';
 import { wrapInUserErrorIfRecoverable } from '../util/async_queue';
@@ -83,6 +84,7 @@ import {
 } from './bundle_impl';
 import {
   EventManager,
+  eventManagerHasListeners,
   eventManagerOnOnlineStateChange,
   eventManagerOnWatchChange,
   eventManagerOnWatchError
@@ -315,7 +317,10 @@ export async function syncEngineListen(
     // behalf of another tab and the user of the primary also starts listening
     // to the query. EventManager will not have an assigned target ID in this
     // case and calls `listen` to obtain this ID.
-    syncEngineImpl.sharedClientState.addLocalQueryTarget(queryView.targetId);
+    syncEngineImpl.sharedClientState.addLocalQueryTarget(
+      queryView.targetId,
+      shouldListenToRemote
+    );
     viewSnapshot = queryView.view.computeInitialSnapshot();
   } else {
     viewSnapshot = await allocateTargetAndMaybeListen(
@@ -1335,6 +1340,41 @@ export async function syncEngineApplyBatchState(
   await syncEngineEmitNewSnapsAndNotifyLocalStore(syncEngineImpl, documents);
 }
 
+/**
+ * Returns whether any query on the target has a local listener, including
+ * cache-only listeners that are not tracked by shared client state.
+ */
+function isLocalQueryTarget(
+  syncEngineImpl: SyncEngineImpl,
+  queries: readonly QueryOrPipeline[]
+): boolean {
+  return queries.some(query =>
+    eventManagerHasListeners(syncEngineImpl.eventManager, query)
+  );
+}
+
+/** Removes views maintained only on behalf of other tabs from a local target. */
+function pruneNonLocalQueryViews(
+  syncEngineImpl: SyncEngineImpl,
+  targetId: TargetId,
+  queries: readonly QueryOrPipeline[]
+): void {
+  // The target is local, so a single view must belong to this tab.
+  if (queries.length === 1) {
+    return;
+  }
+
+  const localQueries: QueryOrPipeline[] = [];
+  for (const query of queries) {
+    if (eventManagerHasListeners(syncEngineImpl.eventManager, query)) {
+      localQueries.push(query);
+    } else {
+      syncEngineImpl.queryViewsByQuery.delete(query);
+    }
+  }
+  syncEngineImpl.queriesByTarget.set(targetId, localQueries);
+}
+
 /** Applies a query target change from a different tab. */
 // PORTING NOTE: Multi-Tab only.
 export async function syncEngineApplyPrimaryState(
@@ -1367,8 +1407,9 @@ export async function syncEngineApplyPrimaryState(
     const activeTargets: TargetId[] = [];
 
     let p = Promise.resolve();
-    syncEngineImpl.queriesByTarget.forEach((_, targetId) => {
-      if (syncEngineImpl.sharedClientState.isLocalQueryTarget(targetId)) {
+    syncEngineImpl.queriesByTarget.forEach((queries, targetId) => {
+      if (isLocalQueryTarget(syncEngineImpl, queries)) {
+        pruneNonLocalQueryViews(syncEngineImpl, targetId, queries);
         activeTargets.push(targetId);
       } else {
         p = p.then(() => {
@@ -1380,7 +1421,7 @@ export async function syncEngineApplyPrimaryState(
           );
         });
       }
-      remoteStoreUnlisten(syncEngineImpl.remoteStore, targetId);
+      remoteStoreUnlistenIfWatched(syncEngineImpl.remoteStore, targetId);
     });
     await p;
 
@@ -1636,24 +1677,33 @@ export async function syncEngineApplyActiveTargetsChange(
       syncEngineImpl.localStore,
       target
     );
-    await initializeViewAndComputeSnapshot(
-      syncEngineImpl,
-      synthesizeTargetToQuery(target),
-      targetData.targetId,
-      /*current=*/ false,
-      targetData.resumeToken
-    );
+    // A local cache listener may already have a view for this target.
+    if (!syncEngineImpl.queriesByTarget.has(targetId)) {
+      await initializeViewAndComputeSnapshot(
+        syncEngineImpl,
+        synthesizeTargetToQuery(target),
+        targetData.targetId,
+        /*current=*/ false,
+        targetData.resumeToken
+      );
+    }
     remoteStoreListen(syncEngineImpl.remoteStore, targetData);
   }
 
   for (const targetId of removed) {
     // Check that the target is still active since the target might have been
     // removed if it has been rejected by the backend.
-    if (!syncEngineImpl.queriesByTarget.has(targetId)) {
+    const queries = syncEngineImpl.queriesByTarget.get(targetId);
+    if (!queries) {
       continue;
     }
 
-    // Release queries that are still active.
+    if (isLocalQueryTarget(syncEngineImpl, queries)) {
+      pruneNonLocalQueryViews(syncEngineImpl, targetId, queries);
+      remoteStoreUnlistenIfWatched(syncEngineImpl.remoteStore, targetId);
+      continue;
+    }
+
     await localStoreReleaseTarget(
       syncEngineImpl.localStore,
       targetId,

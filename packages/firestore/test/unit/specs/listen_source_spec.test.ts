@@ -16,6 +16,7 @@
  */
 
 import { LimitType, queryWithLimit } from '../../../src/core/query';
+import { TimerId } from '../../../src/util/async_queue';
 import { doc, filter, orderBy, query } from '../../util/helpers';
 
 import { bundleWithDocumentAndQuery } from './bundle_spec.test';
@@ -442,6 +443,136 @@ describeSpec('Listens source options:', [], () => {
   );
 
   specTest(
+    'Cache listener survives loss of the primary lease',
+    ['multi-client'],
+    () => {
+      const query1 = query('collection');
+      const docA = doc('collection/a', 0, { key: 'a' }).setHasLocalMutations();
+
+      return client(0)
+        .expectPrimaryState(true)
+        .userListensToCache(query1)
+        .expectEvents(query1, { added: [], fromCache: true })
+        .client(1)
+        .stealPrimaryLease()
+        .expectActiveTargets()
+        .client(0)
+        .runTimer(TimerId.ClientMetadataRefresh)
+        .expectPrimaryState(false)
+        .userSets('collection/a', { key: 'a' })
+        .expectEvents(query1, {
+          added: [docA],
+          fromCache: true,
+          hasPendingWrites: true
+        })
+        .userUnlistensToCache(query1);
+    }
+  );
+
+  specTest(
+    'Cache-only mirror query survives loss of the primary lease',
+    ['multi-client', 'no-pipeline-conversion'],
+    () => {
+      const limit = queryWithLimit(
+        query('collection', orderBy('sort', 'asc')),
+        2,
+        LimitType.First
+      );
+      const limitToLast = queryWithLimit(
+        query('collection', orderBy('sort', 'desc')),
+        2,
+        LimitType.Last
+      );
+      const docA = doc('collection/a', 1000, { sort: 0 });
+      const docB = doc('collection/b', 2000, { sort: 1 });
+
+      return (
+        client(0)
+          .expectPrimaryState(true)
+          .client(1)
+          .userListens(limit)
+          .client(0)
+          .expectListen(limit)
+          .watchAcksFull(limit, 1000, docA)
+          .client(1)
+          .expectEvents(limit, { added: [docA] })
+          .client(0)
+          .userListensToCache(limitToLast)
+          .expectEvents(limitToLast, { added: [docA] })
+          .client(1)
+          .stealPrimaryLease()
+          .expectListen(limit, { resumeToken: 'resume-token-1000' })
+          .watchAcksFull(limit, 2000, docB)
+          .expectEvents(limit, { added: [docB] })
+          .client(0)
+          .runTimer(TimerId.ClientMetadataRefresh)
+          .expectPrimaryState(false)
+          .expectEvents(limitToLast, { added: [docB] })
+          .userUnlistensToCache(limitToLast)
+          .client(1)
+          .userUnlistens(limit)
+          // A stale view for the other tab would prevent a new watch.
+          .client(0)
+          .stealPrimaryLease()
+          .expectActiveTargets()
+          .userListens(limit, { resumeToken: 'resume-token-2000' })
+          .expectEvents(limit, { added: [docA, docB], fromCache: true })
+      );
+    }
+  );
+
+  specTest(
+    'Cache listener survives another client removing the last watch',
+    ['multi-client'],
+    () => {
+      const query1 = query('collection');
+      const docA = doc('collection/a', 0, { key: 'a' }).setHasLocalMutations();
+
+      return client(0)
+        .becomeVisible()
+        .userListensToCache(query1)
+        .expectEvents(query1, { added: [], fromCache: true })
+        .client(1)
+        .userListens(query1)
+        .client(0)
+        .expectListen(query1)
+        .client(1)
+        .userUnlistens(query1)
+        .client(0)
+        .expectUnlisten(query1)
+        .userSets('collection/a', { key: 'a' })
+        .expectEvents(query1, {
+          added: [docA],
+          fromCache: true,
+          hasPendingWrites: true
+        })
+        .userUnlistensToCache(query1);
+    }
+  );
+
+  specTest(
+    'Joining an existing watch from cache does not keep the watch active',
+    ['multi-client'],
+    () => {
+      const query1 = query('collection');
+
+      return client(0)
+        .becomeVisible()
+        .client(1)
+        .userListens(query1)
+        .client(0)
+        .expectListen(query1)
+        .userListensToCache(query1)
+        .expectEvents(query1, { added: [], fromCache: true })
+        .client(1)
+        .userUnlistens(query1)
+        .client(0)
+        .expectUnlisten(query1)
+        .userUnlistensToCache(query1);
+    }
+  );
+
+  specTest(
     'Local mutations notifies listeners sourced from cache in all tabs',
     ['multi-client'],
     () => {
@@ -805,6 +936,10 @@ describeSpec('Listens source options:', [], () => {
           .expectEvents(limitToLast, { added: [docC], removed: [docB] })
           .client(1)
           .expectEvents(limit, { added: [docC], removed: [docB] })
+          .userUnlistens(limit)
+          .client(0)
+          .expectUnlisten(limit)
+          .userUnlistensToCache(limitToLast)
       );
     }
   );

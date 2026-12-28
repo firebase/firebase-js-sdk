@@ -280,6 +280,14 @@ export async function eventManagerUnlisten(
   }
 }
 
+/** Whether this client has any listeners for the query, including cache-only listeners. */
+export function eventManagerHasListeners(
+  eventManager: EventManager,
+  query: QueryOrPipeline
+): boolean {
+  return debugCast(eventManager, EventManagerImpl).queries.has(query);
+}
+
 export function eventManagerOnWatchChange(
   eventManager: EventManager,
   viewSnaps: ViewSnapshot[]
