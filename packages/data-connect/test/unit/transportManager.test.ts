@@ -27,9 +27,13 @@ import { RESTTransport } from '../../src/network/rest';
 import { AbstractDataConnectStreamTransport } from '../../src/network/stream/streamTransport';
 import { WebSocketTransport } from '../../src/network/stream/websocket';
 
+import { flushMicrotasks } from './testUtils';
+
 /** Interface that exposes private fields of stream transport for testing purposes. */
 interface StreamTransportWithInternals {
   onStreamClose(code: number, reason: string): void;
+  sendMessage(payload: unknown): Promise<void>;
+  startReconnectBackoff(): void;
   rejectAllRequests(code: string, reason: string): void;
 }
 
@@ -435,7 +439,7 @@ describe('DataConnectTransportManager', () => {
         expect(restStub).not.toHaveBeenCalled();
       });
 
-      it('invokeMutation should fallback to REST if stream transport throws an error and then executeShouldUseStream becomes false', async () => {
+      it('invokeMutation should NOT fallback to REST if stream transport throws an error and then executeShouldUseStream becomes false', async () => {
         const streamTransport = manager.initStreamTransport();
         vi.spyOn(streamTransport, 'streamIsReady', 'get').mockReturnValue(true);
         vi.spyOn(streamTransport, 'isPendingClose', 'get').mockReturnValue(
@@ -460,15 +464,16 @@ describe('DataConnectTransportManager', () => {
           .spyOn(manager.restTransport, 'invokeMutation')
           .mockResolvedValue(testResponse);
 
-        await manager.invokeMutation(mutationName1, variables1);
+        await expect(
+          manager.invokeMutation(mutationName1, variables1)
+        ).rejects.toThrow(expectedError);
 
         expect(streamStub).toHaveBeenCalledTimes(1);
         expect(streamStub).toHaveBeenCalledWith(mutationName1, variables1);
-        expect(restStub).toHaveBeenCalledTimes(1);
-        expect(restStub).toHaveBeenCalledWith(mutationName1, variables1);
+        expect(restStub).not.toHaveBeenCalled();
       });
 
-      it('invokeMutation should fallback to REST for all in-flight mutations if stream fails', async () => {
+      it('invokeMutation should NOT fallback to REST for in-flight mutations if stream fails', async () => {
         const streamTransport = manager.initStreamTransport();
         vi.spyOn(streamTransport, 'streamIsReady', 'get').mockReturnValue(true);
         vi.spyOn(streamTransport, 'isPendingClose', 'get').mockReturnValue(
@@ -501,19 +506,68 @@ describe('DataConnectTransportManager', () => {
         const p1 = manager.invokeMutation(mutationName1, variables1);
         const p2 = manager.invokeMutation('mutation2', { key: 'two' });
 
-        // Verify both called stream transport and are pending
         expect(streamStub).toHaveBeenCalledTimes(2);
-        expect(restStub).not.toHaveBeenCalled();
 
-        // Mark stream as failed BEFORE resolving/rejecting to trigger fallback
+        // The stream fails while both mutations are in flight; either may have reached the server.
         isUnableToConnectStub.mockReturnValue(true);
-
-        // Fail the stream
         rejectStream(expectedError);
 
-        await Promise.all([p1, p2]);
+        await expect(p1).rejects.toThrow(expectedError);
+        await expect(p2).rejects.toThrow(expectedError);
+        expect(restStub).not.toHaveBeenCalled();
+      });
 
-        expect(restStub).toHaveBeenCalledTimes(2);
+      it('invokeMutation should not re-send a mutation over REST after the stream sent it and then disconnected', async () => {
+        // Regression test for https://github.com/firebase/firebase-js-sdk/issues/10697: uses the
+        // real stream transport, so the mutation is written to the stream before it drops.
+        const streamTransport = manager.initStreamTransport();
+        const streamInternals =
+          streamTransport as unknown as StreamTransportWithInternals;
+        let streamIsReady = true;
+        vi.spyOn(streamTransport, 'streamIsReady', 'get').mockImplementation(
+          () => streamIsReady
+        );
+        vi.spyOn(streamTransport, 'isPendingClose', 'get').mockReturnValue(
+          false
+        );
+        vi.spyOn(
+          streamTransport,
+          'hasActiveSubscriptions',
+          'get'
+        ).mockReturnValue(true);
+        vi.spyOn(streamTransport, 'isUnableToConnect', 'get').mockReturnValue(
+          false
+        );
+        const sendMessageStub = vi
+          .spyOn(streamInternals, 'sendMessage')
+          .mockResolvedValue();
+        vi.spyOn(streamInternals, 'startReconnectBackoff').mockImplementation(
+          () => {}
+        );
+        const restStub = vi
+          .spyOn(manager.restTransport, 'invokeMutation')
+          .mockResolvedValue(testResponse);
+
+        const mutationPromise = manager.invokeMutation(
+          mutationName1,
+          variables1
+        );
+        await flushMicrotasks();
+        expect(sendMessageStub).toHaveBeenCalledTimes(1);
+        expect(sendMessageStub).toHaveBeenCalledWith(
+          expect.objectContaining({
+            execute: { operationName: mutationName1, variables: variables1 }
+          })
+        );
+
+        // The stream drops before the server answers.
+        streamIsReady = false;
+        streamInternals.onStreamClose(1006, 'Abnormal Closure');
+
+        await expect(mutationPromise).rejects.toThrow(
+          'it may or may not have been applied'
+        );
+        expect(restStub).not.toHaveBeenCalled();
       });
     });
 
