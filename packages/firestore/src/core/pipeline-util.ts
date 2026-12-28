@@ -53,7 +53,6 @@ import { fail } from '../util/assert';
 
 import { Bound } from './bound';
 import { ListenOptions } from './event_manager';
-import { unwrapExpression } from './expressions';
 import {
   CompositeFilter as CompositeFilterInternal,
   CompositeOperator,
@@ -79,6 +78,7 @@ import {
   targetEquals,
   targetIsPipelineTarget
 } from './target';
+import { unwrapExpression } from './unwrap_expression';
 
 /* eslint @typescript-eslint/no-explicit-any: 0 */
 

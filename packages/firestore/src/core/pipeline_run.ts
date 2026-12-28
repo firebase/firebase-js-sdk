@@ -15,6 +15,7 @@
 
 import {
   BooleanFunctionExpression,
+  Expression,
   Field,
   Ordering
 } from '../lite-api/expressions';
@@ -37,16 +38,50 @@ import {
   valueCompare,
   valueEquals
 } from '../model/values';
+import { Value } from '../protos/firestore_proto_api';
+import { hardAssert } from '../util/assert';
 
 import {
-  EvaluationContext,
-  toEvaluable,
-  valueOrUndefined
+  EvaluableExpr,
+  EvaluateResult,
+  EvaluationContext
 } from './expressions';
 import { CorePipeline } from './pipeline';
 import { isPipeline, QueryOrPipeline } from './pipeline-util';
 import { queryMatches } from './query';
 export type PipelineInputOutput = MutableDocument;
+
+type ToEvaluable = (expr: Expression) => EvaluableExpr;
+
+let toEvaluableImpl: ToEvaluable | null = null;
+
+/**
+ * Sets the function that turns the expressions of a pipeline into evaluable
+ * ones. Must be called before any pipeline is evaluated locally.
+ *
+ * The evaluator is registered, rather than imported, to enable bundlers to
+ * tree-shake it, and its dependency on `re2js`, out of apps that never evaluate
+ * a pipeline locally.
+ */
+export function registerExpressionEvaluator(toEvaluable: ToEvaluable): void {
+  toEvaluableImpl = toEvaluable;
+}
+
+function toEvaluable(expr: Expression): EvaluableExpr {
+  hardAssert(
+    toEvaluableImpl !== null,
+    0x3ea0,
+    'No expression evaluator registered.'
+  );
+  return toEvaluableImpl(expr);
+}
+
+function valueOrUndefined(value: EvaluateResult): Value | undefined {
+  if (value.isErrorOrUnset()) {
+    return undefined;
+  }
+  return value.value!;
+}
 
 export function runPipeline(
   pipeline: CorePipeline,
