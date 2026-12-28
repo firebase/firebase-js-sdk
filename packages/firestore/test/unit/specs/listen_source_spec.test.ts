@@ -16,6 +16,7 @@
  */
 
 import { LimitType, queryWithLimit } from '../../../src/core/query';
+import { TimerId } from '../../../src/util/async_queue';
 import { doc, filter, orderBy, query } from '../../util/helpers';
 
 import { bundleWithDocumentAndQuery } from './bundle_spec.test';
@@ -583,6 +584,65 @@ describeSpec('Listens source options:', [], () => {
           .expectEvents(query1, { fromCache: false })
           .client(1)
           .expectEvents(query1, { fromCache: false })
+      );
+    }
+  );
+
+  specTest(
+    'Primary client can unlisten from cache after a secondary client stops listening to the same query',
+    ['multi-client'],
+    () => {
+      const query1 = query('collection');
+      const docA = doc('collection/a', 1000, { key: 'a' });
+
+      return (
+        client(0)
+          .becomeVisible()
+          .userListensToCache(query1)
+          .expectEvents(query1, { added: [], fromCache: true })
+          .client(1)
+          .userListens(query1)
+          .client(0)
+          .expectListen(query1)
+          .watchAcksFull(query1, 1000, docA)
+          .expectEvents(query1, { added: [docA] })
+          .client(1)
+          .expectEvents(query1, { added: [docA] })
+          .userUnlistens(query1)
+          // The primary client stops the watch but keeps the view of its own
+          // listener sourced from cache.
+          .client(0)
+          .expectUnlisten(query1)
+          .userUnlistensToCache(query1)
+          .expectUnlistenToCache(query1)
+          .userListensToCache(query1)
+          .expectEvents(query1, { added: [docA], fromCache: true })
+      );
+    }
+  );
+
+  specTest(
+    'Client can unlisten from cache after losing the primary lease',
+    ['multi-client'],
+    () => {
+      const query1 = query('collection');
+
+      return (
+        client(0)
+          .expectPrimaryState(true)
+          .userListensToCache(query1)
+          .expectEvents(query1, { added: [], fromCache: true })
+          .client(1)
+          .stealPrimaryLease()
+          .client(0)
+          .runTimer(TimerId.ClientMetadataRefresh)
+          .expectPrimaryState(false)
+          // The view of the listener sourced from cache survives the lease
+          // loss, so unlistening and listening again works.
+          .userUnlistensToCache(query1)
+          .expectUnlistenToCache(query1)
+          .userListensToCache(query1)
+          .expectEvents(query1, { added: [], fromCache: true })
       );
     }
   );
