@@ -333,6 +333,13 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
     const previouslyStoredUser =
       (this.assertedPersistence._consumeInitialUser() ??
         (await this.assertedPersistence.getCurrentUser())) as UserInternal | null;
+    // When nothing was stored there is nothing to clear, and clearing anyway
+    // could delete a user that another tab has stored since the read above. A
+    // stored value that isn't usable (e.g. a cookie with an invalid ID token)
+    // still has to be cleared.
+    const nothingToClear =
+      !previouslyStoredUser &&
+      !this.assertedPersistence._hasUnusableStoredValue;
     const initialUserJson = previouslyStoredUser
       ? JSON.stringify(previouslyStoredUser.toJSON())
       : null;
@@ -359,7 +366,11 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
 
     // If no user in persistence, there is no current user. Set to null.
     if (!futureCurrentUser) {
-      return this.directlySetCurrentUser(null);
+      return this.directlySetCurrentUser(
+        null,
+        /* persistBeforeUpdatingState */ false,
+        /* skipPersistence */ nothingToClear
+      );
     }
 
     if (!futureCurrentUser._redirectEventId) {
@@ -384,7 +395,11 @@ export class AuthImpl implements AuthInternal, _FirebaseService {
           futureCurrentUser === previouslyStoredUser ? initialUserJson : null
         );
       } else {
-        return this.directlySetCurrentUser(null);
+        return this.directlySetCurrentUser(
+          null,
+          /* persistBeforeUpdatingState */ false,
+          /* skipPersistence */ nothingToClear
+        );
       }
     }
 

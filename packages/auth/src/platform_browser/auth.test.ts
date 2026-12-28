@@ -627,6 +627,7 @@ describe('core/auth/initializeAuth', () => {
       it('Nulls current user if redirect blocked by middleware', async () => {
         const stub = _getInstance<PersistenceInternal>(inMemoryPersistence);
         vi.spyOn(stub, '_get').mockReturnValue(Promise.resolve(null));
+        const removeSpy = vi.spyOn(stub, '_remove');
         completeRedirectFnStub.mockImplementation((auth: AuthInternal) => {
           const user = testUser(auth, 'uid', 'redirectUser@test.com');
           return Promise.resolve(
@@ -646,6 +647,8 @@ describe('core/auth/initializeAuth', () => {
         );
         expect(completeRedirectFnStub).toHaveBeenCalled();
         expect(auth.currentUser).toBeNull();
+        // Nothing was stored, so there is nothing to remove.
+        expect(removeSpy).not.toHaveBeenCalled();
         expect(reload._reloadWithoutSaving).not.toHaveBeenCalled();
       });
     });
