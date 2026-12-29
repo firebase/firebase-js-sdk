@@ -16,6 +16,7 @@
  */
 
 import {
+  CitationMetadata,
   EnhancedGenerateContentResponse,
   GenerateContentCandidate,
   GenerateContentResponse,
@@ -29,7 +30,10 @@ import {
   createEnhancedContentResponse
 } from './response-helpers';
 import * as GoogleAIMapper from '../googleai-mappers';
-import { GoogleAIGenerateContentResponse } from '../types/googleai';
+import {
+  GoogleAICitationMetadata,
+  GoogleAIGenerateContentResponse
+} from '../types/googleai';
 import { ApiSettings } from '../types/internal';
 import {
   BackendType,
@@ -259,9 +263,15 @@ export function aggregateResponses(
           } as GenerateContentCandidate;
         }
 
-        // The backend only sends citationMetadata in the chunks that have citations, so don't
-        // overwrite it with undefined when a later chunk has none.
-        if (candidate.citationMetadata) {
+        // A later chunk can come without citationMetadata or with an empty list, so only overwrite
+        // it when the chunk has citations. Google AI chunks are not mapped yet at this point, and
+        // their list is citationSources.
+        const citationMetadata = candidate.citationMetadata as
+          Partial<CitationMetadata & GoogleAICitationMetadata> | undefined;
+        if (
+          citationMetadata?.citations?.length ||
+          citationMetadata?.citationSources?.length
+        ) {
           aggregatedResponse.candidates[i].citationMetadata =
             candidate.citationMetadata;
         }
