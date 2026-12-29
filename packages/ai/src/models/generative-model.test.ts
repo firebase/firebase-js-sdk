@@ -1046,7 +1046,9 @@ describe('GenerativeModel hybrid dispatch logic', () => {
     });
     it('should use on-device for generateContent when available', async () => {
       stubMakeRequest();
-      (mockChromeAdapter.isAvailable as any).mockResolvedValue(true);
+      (mockChromeAdapter.getOnDeviceStatus as any).mockResolvedValue(
+        'available'
+      );
       const model = new GenerativeModel(
         fakeAI,
         { model: 'model' },
@@ -1059,7 +1061,9 @@ describe('GenerativeModel hybrid dispatch logic', () => {
     });
     it('should use cloud for generateContent when on-device is not available', async () => {
       stubMakeRequest();
-      (mockChromeAdapter.isAvailable as any).mockResolvedValue(false);
+      (mockChromeAdapter.getOnDeviceStatus as any).mockResolvedValue(
+        'unavailable'
+      );
       const model = new GenerativeModel(
         fakeAI,
         { model: 'model' },
@@ -1072,7 +1076,9 @@ describe('GenerativeModel hybrid dispatch logic', () => {
     });
     it('should use on-device for generateContentStream when available', async () => {
       stubMakeRequest(true);
-      (mockChromeAdapter.isAvailable as any).mockResolvedValue(true);
+      (mockChromeAdapter.getOnDeviceStatus as any).mockResolvedValue(
+        'available'
+      );
       const model = new GenerativeModel(
         fakeAI,
         { model: 'model' },
@@ -1085,7 +1091,9 @@ describe('GenerativeModel hybrid dispatch logic', () => {
     });
     it('should use cloud for generateContentStream when on-device is not available', async () => {
       stubMakeRequest(true);
-      (mockChromeAdapter.isAvailable as any).mockResolvedValue(false);
+      (mockChromeAdapter.getOnDeviceStatus as any).mockResolvedValue(
+        'unavailable'
+      );
       const model = new GenerativeModel(
         fakeAI,
         { model: 'model' },

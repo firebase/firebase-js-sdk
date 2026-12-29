@@ -438,7 +438,10 @@ export type ResponseModality =
  * @remarks
  * <b>PREFER_ON_DEVICE:</b> Attempt to make inference calls using an
  * on-device model. If on-device inference is not available, the SDK
- * will fall back to using a cloud-hosted model.
+ * will fall back to using a cloud-hosted model. This is decided for each
+ * request: a request with content the on-device model doesn't support,
+ * such as an unsupported `inlineData` MIME type or a function response,
+ * is sent to the cloud even when the on-device model is available.
  * <br/>
  * <b>ONLY_ON_DEVICE:</b> Only attempt to make inference calls using an
  * on-device model. The SDK will not fall back to a cloud-hosted model.
