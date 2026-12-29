@@ -17,8 +17,16 @@
 
 import { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { ReadWriteLogRecord } from '@opentelemetry/sdk-logs';
-import { SeverityNumber } from '@opentelemetry/api';
+import { Attributes, SeverityNumber } from '@opentelemetry/api';
+import { hrTime } from '@opentelemetry/core';
+import { emptyResource } from '@opentelemetry/resources';
+import { LOG_ATTR_KEY } from './attributes-store';
+import { CRASHLYTICS_TYPE } from './constants';
 import { generateUuid } from './helpers';
+
+/** Body of the log record exported in place of the events dropped when the buffer is full. */
+export const LIMIT_LOG_BODY =
+  'Telemetry buffer limit reached. Some telemetry events were dropped.';
 
 /**
  * Represents the type of a telemetry event.
@@ -140,6 +148,10 @@ export class TelemetryStore {
   private readonly _telemetryBufferMap = new Map<EventId, EventData>();
   private _totalTelemetryCount = 0;
   private _shouldAddLimitLog = false; // Flag indicating whether a limit log entry should be added when buffer limits are exceeded.
+  // The first event dropped because the buffer was full. The limit log borrows its resource,
+  // instrumentation scope and session ID so that it can be processed and exported like any other
+  // log record.
+  private _firstDroppedEvent?: ReadableSpan | ReadWriteLogRecord;
 
   /**
    * Creates a new instance of TelemetryStore.
@@ -182,6 +194,7 @@ export class TelemetryStore {
     if (!this._bufferHasCapacity()) {
       if (this._isQueueEmpty()) {
         this._shouldAddLimitLog = true;
+        this._firstDroppedEvent ??= event;
         return;
       }
       this._evictOldest();
@@ -269,12 +282,7 @@ export class TelemetryStore {
     const logs: ReadWriteLogRecord[] = [];
 
     if (this._shouldAddLimitLog) {
-      const limitLog = {
-        severityNumber: SeverityNumber.INFO,
-        body: 'Telemetry buffer limit reached. Some telemetry events were dropped.'
-      } as ReadWriteLogRecord;
-
-      logs.push(limitLog);
+      logs.push(this._createLimitLog());
     }
 
     for (const key of this._rootTelemetryQueue.getValues()) {
@@ -294,6 +302,38 @@ export class TelemetryStore {
     this._telemetryBufferMap.clear();
     this._totalTelemetryCount = 0;
     this._shouldAddLimitLog = false;
+    this._firstDroppedEvent = undefined;
+  }
+
+  /**
+   * Creates the log record reporting that the buffer was full and events were dropped.
+   *
+   * It is not emitted through a logger, so it carries every field the log record processor, the
+   * session sampler and the OTLP serializer read (`resource`, `instrumentationScope`, `hrTime`,
+   * `attributes`), borrowed from the first dropped event (falling back to empty defaults if
+   * missing), and that event's session ID so that the backend can attribute it to the session.
+   */
+  private _createLimitLog(): ReadWriteLogRecord {
+    const droppedEvent = this._firstDroppedEvent;
+    const attributes: Attributes = {};
+    const sessionId = droppedEvent?.attributes?.[LOG_ATTR_KEY.SESSION_ID];
+    if (sessionId !== undefined) {
+      attributes[LOG_ATTR_KEY.SESSION_ID] = sessionId;
+    }
+    const now = hrTime();
+    return {
+      hrTime: now,
+      hrTimeObserved: now,
+      severityNumber: SeverityNumber.INFO,
+      severityText: 'INFO',
+      body: LIMIT_LOG_BODY,
+      attributes,
+      droppedAttributesCount: 0,
+      resource: droppedEvent?.resource ?? emptyResource(),
+      instrumentationScope: droppedEvent?.instrumentationScope ?? {
+        name: CRASHLYTICS_TYPE
+      }
+    } as unknown as ReadWriteLogRecord;
   }
 
   /**

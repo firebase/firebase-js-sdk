@@ -138,11 +138,7 @@ export type AddFieldsStageOptions = StageOptions & {
 };
 
 /**
- * @beta
- *
  * Defines a document-count based window frame relative to the position of the current document in the group.
- *
- * Window Functions SDK features are in preview until the backend feature launches. Look for launch announcement at: https://docs.cloud.google.com/firestore/docs/release-notes
  *
  * Specifying `sort` on the enclosing {@link @firebase/firestore/pipelines#WindowSpec} is optional for `documents` window frames; if no `sort` expressions are specified, documents are processed in incoming stream (fetch) order.
  */
@@ -151,9 +147,14 @@ export interface DocumentWindowFrame {
    * The lower bound (inclusive) of the window frame, relative to the current document's position.
    *
    * Can be:
-   * - A number specifying a document offset relative to the current document. A positive integer (e.g. `2`) includes up to that many documents before the current document. A negative integer (e.g. `-1`) indicates a boundary following the current document, enabling frames that start after the current document.
-   * - `'current'` to represent the current document's position only (documents tied on sort values are not included).
-   * - `'unbounded'` to include all documents from the first document in the group.
+   * <ul>
+   *   <li>A number specifying a document offset relative to the current document.
+   *     <p>A positive integer (e.g. `2`) includes up to that many documents before the current document.</p>
+   *     <p>A negative integer (e.g. `-1`) indicates a boundary following the current document, enabling frames that start after the current document.</p>
+   *   </li>
+   *   <li>`'current'` to represent the current document's position only (documents tied on sort values are not included).</li>
+   *   <li>`'unbounded'` to include all documents from the first document in the group.</li>
+   * </ul>
    */
   preceding: number | 'current' | 'unbounded' | Expression;
 
@@ -161,19 +162,20 @@ export interface DocumentWindowFrame {
    * The upper bound (inclusive) of the window frame, relative to the current document's position.
    *
    * Can be:
-   * - A number specifying a document offset relative to the current document. A positive integer (e.g. `2`) includes up to that many documents after the current document. A negative integer (e.g. `-1`) indicates a boundary preceding the current document, enabling frames that end before the current document (e.g. excluding the current document).
-   * - `'current'` to represent the current document's position only (documents tied on sort values are not included).
-   * - `'unbounded'` to include all documents to the last document in the group.
+   * <ul>
+   *   <li>A number specifying a document offset relative to the current document.
+   *     <p>A positive integer (e.g. `2`) includes up to that many documents after the current document.</p>
+   *     <p>A negative integer (e.g. `-1`) indicates a boundary preceding the current document, enabling frames that end before the current document (e.g. excluding the current document).</p>
+   *   </li>
+   *   <li>`'current'` to represent the current document's position only (documents tied on sort values are not included).</li>
+   *   <li>`'unbounded'` to include all documents to the last document in the group.</li>
+   * </ul>
    */
   following: number | 'current' | 'unbounded' | Expression;
 }
 
 /**
- * @beta
- *
  * Defines a range-value based window frame relative to the sort value(s) of the current document.
- *
- * Window Functions SDK features are in preview until the backend feature launches. Look for launch announcement at: https://docs.cloud.google.com/firestore/docs/release-notes
  *
  * One or more `sort` expressions must be specified on the enclosing {@link @firebase/firestore/pipelines#WindowSpec} when using a `range` window frame.
  * Range frames with numeric or time-unit offsets require a single numeric or timestamp `sort` expression, whereas frames bounded only by `'current'` and `'unbounded'` support multiple `sort` expressions and non-numeric sort values (such as strings or booleans).
@@ -183,9 +185,15 @@ export interface RangeWindowFrame {
    * The lower bound (inclusive) of the window frame, relative to the sort value(s) of the current document.
    *
    * Can be:
-   * - A number specifying the value-based offset from the current document's sort value. A positive offset subtracts from the current document's sort value (looking into the past). A negative offset adds to the current document's sort value (shifting the lower boundary past the current document).
-   * - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`).
-   * - `'unbounded'` to include all documents from the start of the group.
+   * <ul>
+   *   <li>A number specifying the value-based offset from the current document's sort value.
+   *     <p>A positive offset subtracts from the current document's sort value (looking into the past).</p>
+   *     <p>A negative offset adds to the current document's sort value (shifting the lower boundary past the current document).</p>
+   *     <p>For a descending sort, the direction is reversed.</p>
+   *   </li>
+   *   <li>`'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`, but also allowed with multiple or non-numeric sort keys).</li>
+   *   <li>`'unbounded'` to include all documents from the start of the group.</li>
+   * </ul>
    */
   preceding: number | 'current' | 'unbounded' | Expression;
 
@@ -193,14 +201,20 @@ export interface RangeWindowFrame {
    * The upper bound (inclusive) of the window frame, relative to the sort value(s) of the current document.
    *
    * Can be:
-   * - A number specifying the value-based offset from the current document's sort value. A positive offset adds to the current document's sort value (looking into the future). A negative offset subtracts from the current document's sort value (shifting the upper boundary before the current document).
-   * - `'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`).
-   * - `'unbounded'` to include all documents to the end of the group.
+   * <ul>
+   *   <li>A number specifying the value-based offset from the current document's sort value.
+   *     <p>A positive offset adds to the current document's sort value (looking into the future).</p>
+   *     <p>A negative offset subtracts from the current document's sort value (shifting the upper boundary before the current document).</p>
+   *     <p>For a descending sort, the direction is reversed.</p>
+   *   </li>
+   *   <li>`'current'` to include all documents tied with the current document's sort value(s) (peer-inclusive, equivalent to an offset of `0`, but also allowed with multiple or non-numeric sort keys).</li>
+   *   <li>`'unbounded'` to include all documents to the end of the group.</li>
+   * </ul>
    */
   following: number | 'current' | 'unbounded' | Expression;
 
   /**
-   * The unit used to calculate range boundaries when the `sort` field contains date or time values.
+   * The unit used to calculate range boundaries when the `sort` field contains date or time values. When a unit is specified, offsets must be whole numbers.
    */
   unit?:
     | 'microsecond'
@@ -212,20 +226,17 @@ export interface RangeWindowFrame {
     | 'week'
     | 'month'
     | 'quarter'
-    | 'year'
-    | Expression;
+    | 'year';
 }
 
 /**
- * @beta
- *
  * A type that specifies a window frame, over which a window function will be evaluated.
  *
- * Window Functions SDK features are in preview until the backend feature launches. Look for launch announcement at: https://docs.cloud.google.com/firestore/docs/release-notes
- *
  * Default frame behavior:
- * - If `sort` is not specified, the default frame is `documents` from `'unbounded'` preceding to `'unbounded'` following (the entire partition/group).
- * - If `sort` is specified, the default frame is `range` from `'unbounded'` preceding to `'current'` following (which includes all documents tied with the current document's sort value(s)).
+ * <ul>
+ *   <li>If `sort` is not specified, the default frame is `documents` from `'unbounded'` preceding to `'unbounded'` following (the entire partition/group).</li>
+ *   <li>If `sort` is specified, the default frame is `range` from `'unbounded'` preceding to `'current'` following (which includes all documents tied with the current document's sort value(s)).</li>
+ * </ul>
  */
 export type WindowSpec = {
   /**
@@ -237,6 +248,7 @@ export type WindowSpec = {
    * The sort order of the documents in each group.
    *
    * For `documents` window frames, `sort` is optional; if no `sort` expressions are specified, documents are processed in incoming stream (fetch) order.
+   *
    * For `range` window frames, one or more `sort` expressions are required. Range frames with numeric or time-unit offsets require a single numeric or timestamp `sort` expression, whereas range frames bounded only by `'current'` and `'unbounded'` support multiple `sort` expressions and non-numeric sort values (such as strings or booleans).
    *
    * Setting a value for `sort` changes the default window frame behavior when neither `documents` nor `range` is specified.
@@ -266,11 +278,7 @@ export type WindowSpec = {
 }>;
 
 /**
- * @beta
- *
  * Options defining how an AddWindowFieldsStage is evaluated. See {@link @firebase/firestore/pipelines#Pipeline.(addWindowFields:1)}.
- *
- * Window Functions SDK features are in preview until the backend feature launches. Look for launch announcement at: https://docs.cloud.google.com/firestore/docs/release-notes
  */
 export type AddWindowFieldsStageOptions = StageOptions & {
   /**

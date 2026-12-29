@@ -90,6 +90,10 @@ interface AppCheckProvider {
    * Returns an AppCheck token.
    */
   getToken(): Promise<AppCheckToken>;
+  /**
+   * Returns a limited-use App Check token.
+   */
+  getLimitedUseToken?(): Promise<AppCheckToken>;
 }
 
 export class ReCaptchaV3Provider {
@@ -113,6 +117,16 @@ interface CustomProviderOptions {
    * service.
    */
   getToken: () => Promise<AppCheckToken>;
+  /**
+   * Function to get a limited-use App Check token through a custom provider
+   * service.
+   * <br/>
+   * If you don't expect the consumers of your custom provider to request
+   * limited-use tokens, you can omit this method when implementing your custom
+   * provider. If you do so, whenever a limited-use token is requested, the
+   * `getToken` method will be invoked instead.
+   */
+  getLimitedUseToken?: () => Promise<AppCheckToken>;
 }
 
 /**

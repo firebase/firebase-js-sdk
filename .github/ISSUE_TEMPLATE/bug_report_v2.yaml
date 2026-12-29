@@ -54,7 +54,7 @@ body:
   - type: dropdown
     id: firebase-sdk-products
     attributes:
-      label: Firebase SDK Product(s)
+      label: 'Firebase SDK Product:'
       description: Select the Firebase product(s) relevant to your issue. You can select multiple options in the dropdown.
       multiple: true
       options:
@@ -93,6 +93,7 @@ body:
         - What actually happened.
         - Any error messages or unexpected behavior you observed.
         - Relevant log snippets or console output (if available).
+        - If found by reading code rather than hit in an app: describe in plain language how a real user runs into this and how common it is (see [AGENTS.md](https://github.com/firebase/firebase-js-sdk/blob/main/AGENTS.md#bugs-found-by-code-inspection-issues-and-prs)).
       placeholder: |
         What were you trying to accomplish? What happened? This should include a background description, log/console output, etc.
     validations:

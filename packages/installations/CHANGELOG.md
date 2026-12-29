@@ -1,5 +1,13 @@
 # @firebase/installations
 
+## 0.6.25
+
+### Patch Changes
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
 ## 0.6.24
 
 ### Patch Changes

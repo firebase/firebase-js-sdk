@@ -524,8 +524,12 @@ export class FirebaseAppCheckTokenProvider implements CredentialsProvider<string
       if (tokenResult.error != null) {
         logDebug(
           'FirebaseAppCheckTokenProvider',
-          `Error getting App Check token; using placeholder token instead. Error: ${tokenResult.error.message}`
+          `Error getting App Check token; keeping existing streams until App Check provides a valid token. Error: ${tokenResult.error.message}`
         );
+        // Do not restart active streams or overwrite latestAppCheckToken with a
+        // placeholder error token; when App Check recovers, the next real token
+        // will differ from the last valid one and restart the streams.
+        return Promise.resolve();
       }
       const tokenUpdated = tokenResult.token !== this.latestAppCheckToken;
       this.latestAppCheckToken = tokenResult.token;
@@ -594,7 +598,11 @@ export class FirebaseAppCheckTokenProvider implements CredentialsProvider<string
           'Invalid tokenResult returned from getToken()',
           { tokenResult }
         );
-        this.latestAppCheckToken = tokenResult.token;
+        // Only track real tokens so error placeholders don't replace the last
+        // valid token in latestAppCheckToken.
+        if (tokenResult.error == null) {
+          this.latestAppCheckToken = tokenResult.token;
+        }
         return new AppCheckToken(tokenResult.token);
       } else {
         return null;

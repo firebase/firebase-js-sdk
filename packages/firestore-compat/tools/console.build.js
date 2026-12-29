@@ -20,7 +20,7 @@
  * This file creates a build target for it.
  */
 const rollup = require('rollup');
-const { uglify } = require('rollup-plugin-uglify');
+const terser = require('@rollup/plugin-terser');
 const { nodeResolve } = require('@rollup/plugin-node-resolve');
 const typescriptPlugin = require('rollup-plugin-typescript2');
 const typescript = require('typescript');
@@ -48,9 +48,10 @@ const es6InputOptions = {
       transformers: [rollupUtil.removeAssertTransformer]
     }),
     json({ preferConst: true }),
-    uglify({
-      output: {
-        ascii_only: true // escape unicode chars
+    terser({
+      format: {
+        ascii_only: true, // escape unicode chars
+        comments: false
       }
     })
   ]

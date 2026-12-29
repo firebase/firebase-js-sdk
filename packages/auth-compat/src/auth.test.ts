@@ -163,4 +163,119 @@ describe('auth compat', () => {
       });
     });
   });
+
+  describe('setPersistence(LOCAL) with IndexedDB probe timeout', () => {
+    let underlyingAuth: exp.AuthImpl;
+    let app: FirebaseApp;
+    let providerStub: Provider<'auth'>;
+
+    beforeEach(() => {
+      app = {
+        name: 'compat-test-app',
+        options: { apiKey: 'api-key' }
+      } as FirebaseApp;
+      underlyingAuth = new exp.AuthImpl(
+        app,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: 'api-key'
+        } as exp.ConfigInternal
+      );
+      providerStub = {
+        isInitialized: vi.fn().mockReturnValue(true),
+        initialize: vi.fn(),
+        getImmediate: vi.fn().mockReturnValue(underlyingAuth),
+        get: vi.fn()
+      } as unknown as Provider<'auth'>;
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('keeps indexedDBLocalPersistence without switching to browserLocalPersistence when already on IndexedDB and probe times out', async () => {
+      const idb = exp._getInstance<exp.PersistenceInternal>(
+        exp.indexedDBLocalPersistence
+      );
+      vi.spyOn(idb, '_isAvailable').mockResolvedValue(false);
+      if (idb._probeAvailability) {
+        vi.spyOn(idb, '_probeAvailability').mockResolvedValue({
+          available: false,
+          timedOut: true
+        });
+      }
+      // Simulate Auth already initialized on indexedDBLocalPersistence
+      Object.defineProperty(underlyingAuth, '_initializationPromise', {
+        value: Promise.resolve(),
+        configurable: true
+      });
+      underlyingAuth._resolvePersistenceManagerAvailable?.();
+      vi.spyOn(underlyingAuth, '_getPersistence').mockReturnValue(idb);
+      const setPersistenceSpy = vi
+        .spyOn(underlyingAuth, 'setPersistence')
+        .mockResolvedValue();
+
+      const authCompat = new Auth(app, providerStub);
+      await authCompat.setPersistence(Auth.Persistence.LOCAL);
+
+      expect(setPersistenceSpy).toHaveBeenCalledWith(
+        exp.indexedDBLocalPersistence
+      );
+    });
+
+    it('falls back to browserLocalPersistence when switching from SESSION to LOCAL while IndexedDB probe times out', async () => {
+      const idb = exp._getInstance<exp.PersistenceInternal>(
+        exp.indexedDBLocalPersistence
+      );
+      const session = exp._getInstance<exp.PersistenceInternal>(
+        exp.browserSessionPersistence
+      );
+      vi.spyOn(idb, '_isAvailable').mockResolvedValue(false);
+      if (idb._probeAvailability) {
+        vi.spyOn(idb, '_probeAvailability').mockResolvedValue({
+          available: false,
+          timedOut: true
+        });
+      }
+      Object.defineProperty(underlyingAuth, '_initializationPromise', {
+        value: Promise.resolve(),
+        configurable: true
+      });
+      underlyingAuth._resolvePersistenceManagerAvailable?.();
+      vi.spyOn(underlyingAuth, '_getPersistence').mockReturnValue(session);
+      const setPersistenceSpy = vi
+        .spyOn(underlyingAuth, 'setPersistence')
+        .mockResolvedValue();
+
+      const authCompat = new Auth(app, providerStub);
+      await authCompat.setPersistence(Auth.Persistence.LOCAL);
+
+      expect(setPersistenceSpy).toHaveBeenCalledWith(
+        exp.browserLocalPersistence
+      );
+    });
+
+    it('does not hang when underlying auth is deleted before persistenceManager resolves', async () => {
+      const idb = exp._getInstance<exp.PersistenceInternal>(
+        exp.indexedDBLocalPersistence
+      );
+      vi.spyOn(idb, '_isAvailable').mockResolvedValue(false);
+      Object.defineProperty(underlyingAuth, '_initializationPromise', {
+        value: Promise.resolve(),
+        configurable: true
+      });
+      await underlyingAuth._delete();
+      const setPersistenceSpy = vi
+        .spyOn(underlyingAuth, 'setPersistence')
+        .mockResolvedValue();
+
+      const authCompat = new Auth(app, providerStub);
+      await authCompat.setPersistence(Auth.Persistence.LOCAL);
+
+      expect(setPersistenceSpy).toHaveBeenCalledWith(
+        exp.browserLocalPersistence
+      );
+    });
+  });
 });

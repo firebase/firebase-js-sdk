@@ -1,5 +1,30 @@
 # @firebase/app-check
 
+## 0.14.0
+
+### Minor Changes
+
+- [`964465c`](https://github.com/firebase/firebase-js-sdk/commit/964465c5332f96ffdfcc20f4832fa88f209af813) [#10722](https://github.com/firebase/firebase-js-sdk/pull/10722) - Added an optional `getLimitedUseToken` method to `CustomProviderOptions` (and the compat `AppCheckProvider` interface) so custom App Check providers can supply tokens suitable for limited-use consumption. When `getLimitedUseToken` is not provided and a limited-use token is requested, `CustomProvider` logs a debug message and falls back to `getToken`.
+
+### Patch Changes
+
+- [`ebac1ae`](https://github.com/firebase/firebase-js-sdk/commit/ebac1ae8ed0df0c1620bcad0a0ec9c6f7773ee2e) [#10679](https://github.com/firebase/firebase-js-sdk/pull/10679) (fixes [#10678](https://github.com/firebase/firebase-js-sdk/issues/10678)) - App Check now gives up on a token exchange after 60 seconds, so later token requests can retry without a page reload. `getToken()` rejects with `appCheck/exchange-timeout` when this happens.
+
+- [`3a72b22`](https://github.com/firebase/firebase-js-sdk/commit/3a72b22875a893038b1d084dd66765853b36711d) [#10708](https://github.com/firebase/firebase-js-sdk/pull/10708) - Fixed App Check issues affecting token refresh, reCAPTCHA script loading, and listener notifications:
+
+  - Stopped proactive refreshers no longer restart when an in-flight refresh settles.
+  - Failed reCAPTCHA executions that do not report a successful attestation now log a console warning and are rejected locally instead of being sent to the exchange endpoint, reducing failed exchange requests and invalid reCAPTCHA assessments.
+  - reCAPTCHA script load failures (including the second-stage client script or a stalled initialization) now reject and retry on later token requests.
+  - Firebase services initialized before `initializeAppCheck()` now receive token updates.
+  - Internal Firebase SDK listeners (Firestore, Realtime Database, Data Connect) now only receive new valid tokens rather than error placeholders or unchanged cached tokens.
+  - Debug-mode token exchanges now notify listeners.
+
+- [`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71) [#10727](https://github.com/firebase/firebase-js-sdk/pull/10727) - App Check now pauses proactive token refresh while the browser is offline and respects server throttle windows across reconnects. When the browser comes back online or the tab becomes visible, it refreshes right away if a refresh came due while offline or asleep, or if the last proactive refresh failed while offline or hidden, and re-arms drifted timers after partial sleep. It no longer overwrites expired tokens in IndexedDB, adopts newer valid tokens stored by other tabs, reschedules a sleeping refresher when an on-demand token arrives, and cleans up event listeners and in-flight exchanges on `deleteApp()`.
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
 ## 0.13.2
 
 ### Patch Changes

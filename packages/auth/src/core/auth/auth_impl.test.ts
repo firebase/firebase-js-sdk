@@ -87,6 +87,7 @@ describe('core/auth/auth_impl', () => {
   });
 
   afterEach(() => {
+    auth._stopProactiveRefresh();
     vi.restoreAllMocks();
   });
 
@@ -185,6 +186,189 @@ describe('core/auth/auth_impl', () => {
       expect(caughtError.message).toContain('IndexedDB access denied');
       expect(caughtError.customData?.originalError).toBe(originalError);
     });
+
+    it('preserves previous user, proactive refresh, and listeners when setCurrentUser fails during account switch', async () => {
+      auth._startProactiveRefresh();
+      const userA = testUser(auth, 'user-a', undefined, true);
+      const userB = testUser(auth, 'user-b', undefined, true);
+      await auth._updateCurrentUser(userA);
+
+      const stopASpy = vi.spyOn(userA, '_stopProactiveRefresh');
+      const startBSpy = vi.spyOn(userB, '_startProactiveRefresh');
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      auth.onAuthStateChanged(stateSpy);
+      auth.onIdTokenChanged(tokenSpy);
+      await auth.authStateReady();
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+
+      persistenceStub._set.mockRejectedValueOnce(new Error('DB_TIMEOUT'));
+      await expect(auth._updateCurrentUser(userB)).rejects.toThrow(
+        'DB_TIMEOUT'
+      );
+
+      expect(auth.currentUser).toBe(userA);
+      expect(stopASpy).not.toHaveBeenCalled();
+      expect(startBSpy).not.toHaveBeenCalled();
+      expect(stateSpy).not.toHaveBeenCalled();
+      expect(tokenSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not resurrect replaced or signed-out user if _persistUserIfCurrent races with pending signOut or switch', async () => {
+      const userA = testUser(auth, 'user-a', undefined, true);
+      const userB = testUser(auth, 'user-b', undefined, true);
+      await auth._updateCurrentUser(userA);
+
+      // Gate removeCurrentUser so signOut stays in flight while _persistUserIfCurrent(userA) is called
+      let releaseRemove!: () => void;
+      let removeStarted!: () => void;
+      const removeStartedPromise = new Promise<void>(res => {
+        removeStarted = res;
+      });
+      persistenceStub._remove.mockImplementationOnce(
+        () =>
+          new Promise<void>(res => {
+            releaseRemove = res;
+            removeStarted();
+          })
+      );
+      persistenceStub._set.mockClear();
+
+      const signOutPromise = auth.signOut();
+      await removeStartedPromise;
+      // While signOut is awaiting persistence, currentUser is still userA; concurrent refresh calls _persistUserIfCurrent
+      const stalePersistPromise = auth._persistUserIfCurrent(userA);
+      releaseRemove();
+      await Promise.all([signOutPromise, stalePersistPromise]);
+
+      expect(auth.currentUser).toBeNull();
+      expect(persistenceStub._set).not.toHaveBeenCalled();
+
+      // Same race during an account switch userA -> userB
+      await auth._updateCurrentUser(userA);
+      let releaseSwitchSet!: () => void;
+      let switchSetStarted!: () => void;
+      const switchSetStartedPromise = new Promise<void>(res => {
+        switchSetStarted = res;
+      });
+      persistenceStub._set.mockClear();
+      persistenceStub._set.mockImplementationOnce(
+        () =>
+          new Promise<void>(res => {
+            releaseSwitchSet = res;
+            switchSetStarted();
+          })
+      );
+
+      const switchPromise = auth._updateCurrentUser(userB);
+      await switchSetStartedPromise;
+      const staleSwitchPersist = auth._persistUserIfCurrent(userA);
+      releaseSwitchSet();
+      await Promise.all([switchPromise, staleSwitchPersist]);
+
+      expect(auth.currentUser).toBe(userB);
+      // Only userB should have been persisted, never a stale overwrite of userA
+      expect(persistenceStub._set).toHaveBeenCalledTimes(1);
+    });
+
+    it('adopts stored state instead of resurrecting user when _persistUserIfCurrent sees a UID mismatch in persistence', async () => {
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      let storedBlob: Record<string, unknown> | null = null;
+      const setIfSpy = vi.fn(
+        async (
+          _key: string,
+          value: Record<string, unknown>,
+          condition: (existing: unknown) => boolean
+        ) => {
+          if (!condition(storedBlob)) {
+            return { persisted: false, existingValue: storedBlob };
+          }
+          storedBlob = value;
+          return { persisted: true };
+        }
+      );
+      const conditionalPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _set: async (_key, val) => {
+          storedBlob = val as Record<string, unknown>;
+        },
+        _get: async <T>() => storedBlob as unknown as T,
+        _remove: async () => {
+          storedBlob = null;
+        },
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true,
+        _setIf: setIfSpy as PersistenceInternal['_setIf']
+      };
+
+      await authImpl._initializeWithPersistence([conditionalPersistence]);
+      authImpl._startProactiveRefresh();
+      const userA = testUser(authImpl, 'user-a', undefined, true);
+      const userB = testUser(authImpl, 'user-b', undefined, true);
+      await authImpl._updateCurrentUser(userA);
+
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      authImpl.onAuthStateChanged(stateSpy);
+      authImpl.onIdTokenChanged(tokenSpy);
+      await authImpl.authStateReady();
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+
+      // Case 1: External older-SDK tab signed out (storage is now null)
+      const stopASpy = vi.spyOn(userA, '_stopProactiveRefresh');
+      storedBlob = null;
+      await authImpl._persistUserIfCurrent(userA);
+
+      expect(setIfSpy).toHaveBeenCalledTimes(1);
+      expect(storedBlob).toBeNull();
+      expect(authImpl.currentUser).toBeNull();
+      expect(stopASpy).toHaveBeenCalledTimes(1);
+      expect(stateSpy).toHaveBeenCalledWith(null);
+      expect(tokenSpy).toHaveBeenCalledWith(null);
+
+      // Case 2: External older-SDK tab switched from userA to userB
+      await authImpl._updateCurrentUser(userA);
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+      storedBlob = userB.toJSON();
+      await authImpl._persistUserIfCurrent(userA);
+
+      expect((storedBlob as Record<string, unknown>)?.uid).toBe('user-b');
+      expect(authImpl.currentUser?.uid).toBe('user-b');
+      expect(stateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ uid: 'user-b' })
+      );
+
+      // Case 3: External tab switched to a user from a different tenant -> reject and preserve currentUser
+      const otherTenantUser = testUser(authImpl, 'user-c', undefined, true);
+      otherTenantUser.tenantId = 'other-tenant';
+      storedBlob = otherTenantUser.toJSON();
+      stateSpy.mockClear();
+      await expect(
+        authImpl._persistUserIfCurrent(authImpl._currentUser)
+      ).rejects.toThrow('(auth/tenant-id-mismatch)');
+      expect(authImpl.currentUser?.uid).toBe('user-b');
+      expect(stateSpy).not.toHaveBeenCalled();
+
+      authImpl._stopProactiveRefresh();
+    });
   });
 
   describe('#signOut', () => {
@@ -202,6 +386,28 @@ describe('core/auth/auth_impl', () => {
         })
       );
       await expect(auth.signOut()).rejects.toThrow(AuthErrorCode.LOGIN_BLOCKED);
+    });
+    it('preserves currentUser and proactive refresh if persistence remove fails', async () => {
+      const user = testUser(auth, 'test');
+      const stopRefreshSpy = vi.spyOn(user, '_stopProactiveRefresh');
+      await auth._updateCurrentUser(user);
+      const stateSpy = vi.fn();
+      auth.onAuthStateChanged(stateSpy);
+      await auth.authStateReady();
+      stateSpy.mockClear();
+
+      persistenceStub._remove.mockRejectedValueOnce(new Error('DB_TIMEOUT'));
+      await expect(auth.signOut()).rejects.toThrow('DB_TIMEOUT');
+
+      expect(auth.currentUser).toBe(user);
+      expect(stopRefreshSpy).not.toHaveBeenCalled();
+      expect(stateSpy).not.toHaveBeenCalled();
+
+      // Succeeds cleanly once persistence recovers
+      await auth.signOut();
+      expect(auth.currentUser).toBeNull();
+      expect(stopRefreshSpy).toHaveBeenCalledTimes(1);
+      expect(stateSpy).toHaveBeenCalledWith(null);
     });
   });
 
@@ -629,6 +835,107 @@ describe('core/auth/auth_impl', () => {
           // This should never be called on a storage event.
           expect(beforeStateCallback).not.toHaveBeenCalled();
         });
+
+        it('should reject with tenant-id-mismatch and preserve currentUser if storage user has a different tenant', async () => {
+          const newUser = testUser(auth, 'other-uid', undefined, true);
+          newUser.tenantId = 'other-tenant-id';
+          persistenceStub._get.mockReturnValue(
+            Promise.resolve(newUser.toJSON())
+          );
+
+          const promise = auth._onStorageEvent();
+          await expect(promise).rejects.toThrow('(auth/tenant-id-mismatch)');
+          await expect(promise).rejects.toBeInstanceOf(FirebaseError);
+          expect(auth.currentUser).toBe(user);
+          expect(authStateCallback).not.toHaveBeenCalled();
+          expect(idTokenCallback).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('does not echo-write back to persistence', () => {
+        it('updates in-memory state on sign-out and sign-in without calling _remove/_set even when writes fail', async () => {
+          persistenceStub._remove.mockClear();
+          persistenceStub._set.mockClear();
+          persistenceStub._remove.mockRejectedValue(new Error('DB_TIMEOUT'));
+          persistenceStub._set.mockRejectedValue(new Error('DB_TIMEOUT'));
+
+          // Cross-tab sign-out
+          persistenceStub._get.mockReturnValue(Promise.resolve(null));
+          await auth._onStorageEvent();
+          expect(auth.currentUser).toBeNull();
+          expect(authStateCallback).toHaveBeenCalledWith(null);
+          expect(persistenceStub._remove).not.toHaveBeenCalled();
+          expect(persistenceStub._set).not.toHaveBeenCalled();
+
+          // Cross-tab sign-in
+          authStateCallback.mockClear();
+          const otherUser = testUser(auth, 'other-uid', undefined, true);
+          persistenceStub._get.mockReturnValue(
+            Promise.resolve(otherUser.toJSON())
+          );
+          await auth._onStorageEvent();
+          expect(auth.currentUser?.uid).toBe('other-uid');
+          expect(authStateCallback).toHaveBeenCalled();
+          expect(persistenceStub._remove).not.toHaveBeenCalled();
+          expect(persistenceStub._set).not.toHaveBeenCalled();
+        });
+
+        it('syncs same-user non-expired token refresh without calling _set and avoids echo-write on subsequent getIdToken', async () => {
+          persistenceStub._remove.mockClear();
+          persistenceStub._set.mockClear();
+          persistenceStub._remove.mockRejectedValue(new Error('DB_TIMEOUT'));
+          persistenceStub._set.mockRejectedValue(new Error('DB_TIMEOUT'));
+
+          const userObj = user.toJSON();
+          (userObj['stsTokenManager'] as any)['accessToken'] =
+            'refreshed-cross-tab-token';
+          persistenceStub._get.mockReturnValue(Promise.resolve(userObj));
+
+          await auth._onStorageEvent();
+
+          expect(
+            (auth.currentUser as UserInternal)?.stsTokenManager.accessToken
+          ).toBe('refreshed-cross-tab-token');
+          expect(idTokenCallback).toHaveBeenCalledTimes(1);
+          expect(authStateCallback).not.toHaveBeenCalled();
+          expect(persistenceStub._set).not.toHaveBeenCalled();
+          expect(persistenceStub._remove).not.toHaveBeenCalled();
+
+          // Calling getIdToken() inside/after a listener must not echo-write or re-notify
+          const token = await auth.currentUser!.getIdToken();
+          expect(token).toBe('refreshed-cross-tab-token');
+          expect(persistenceStub._set).not.toHaveBeenCalled();
+          expect(idTokenCallback).toHaveBeenCalledTimes(1);
+        });
+
+        it('still refreshes and persists an expired same-user token received from storage', async () => {
+          mockFetch.setUp();
+          try {
+            const { apiKey, tokenApiHost, apiScheme } = auth.config;
+            const endpoint = `${apiScheme}://${tokenApiHost}${Endpoint.TOKEN}?key=${apiKey}`;
+            mockFetch.mock(endpoint, {
+              'access_token': 'sts-refreshed-token',
+              'refresh_token': 'sts-refresh-token',
+              'expires_in': '3600'
+            });
+
+            persistenceStub._set.mockClear();
+            const userObj = user.toJSON();
+            (userObj['stsTokenManager'] as any)['expirationTime'] = 1;
+            persistenceStub._get.mockReturnValue(Promise.resolve(userObj));
+
+            await auth._onStorageEvent();
+
+            expect(
+              (auth.currentUser as UserInternal)?.stsTokenManager.accessToken
+            ).toBe('sts-refreshed-token');
+            expect(persistenceStub._set).toHaveBeenCalledTimes(1);
+            expect(idTokenCallback).toHaveBeenCalledTimes(1);
+            expect(authStateCallback).not.toHaveBeenCalled();
+          } finally {
+            mockFetch.tearDown();
+          }
+        });
       });
     });
   });
@@ -673,6 +980,109 @@ describe('core/auth/auth_impl', () => {
       await (auth as AuthImpl)._delete();
       await auth._updateCurrentUser(testUser(auth, 'blah'));
       expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('ignores in-flight _onStorageEvent when deleted while awaiting storage', async () => {
+      auth._startProactiveRefresh();
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      auth.onAuthStateChanged(stateSpy);
+      auth.onIdTokenChanged(tokenSpy);
+      await auth.authStateReady();
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+
+      const incomingUser = testUser(auth, 'incoming-uid', undefined, true);
+      let resolveGet!: (val: unknown) => void;
+      let getStarted!: () => void;
+      const getStartedPromise = new Promise<void>(res => {
+        getStarted = res;
+      });
+      persistenceStub._get.mockImplementationOnce(
+        () =>
+          new Promise(res => {
+            resolveGet = res;
+            getStarted();
+          })
+      );
+
+      const storageEventPromise = auth._onStorageEvent();
+      await getStartedPromise;
+      await (auth as AuthImpl)._delete();
+      resolveGet(incomingUser.toJSON());
+      await storageEventPromise;
+
+      expect(auth.currentUser).toBeNull();
+      expect(stateSpy).not.toHaveBeenCalled();
+      expect(tokenSpy).not.toHaveBeenCalled();
+    });
+
+    it('skips post-queue getIdToken in _onStorageEvent if deleted before queue finishes', async () => {
+      const user = testUser(auth, 'uid', undefined, true);
+      await auth._updateCurrentUser(user);
+      const tokenSpy = vi.fn();
+      auth.onIdTokenChanged(tokenSpy);
+      await auth.authStateReady();
+      tokenSpy.mockClear();
+
+      const expiredObj = user.toJSON();
+      (expiredObj['stsTokenManager'] as any)['expirationTime'] = 1;
+      persistenceStub._get.mockReturnValue(Promise.resolve(expiredObj));
+
+      const getIdTokenSpy = vi.spyOn(user, 'getIdToken');
+      const originalAssign = user._assign.bind(user);
+      vi.spyOn(user, '_assign').mockImplementation(u => {
+        originalAssign(u);
+        void (auth as AuthImpl)._delete();
+      });
+
+      await auth._onStorageEvent();
+
+      expect(getIdTokenSpy).not.toHaveBeenCalled();
+      expect(tokenSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not start proactive refresh or notify listeners if deleted while _updateCurrentUser awaits persistence', async () => {
+      auth._startProactiveRefresh();
+      const userA = testUser(auth, 'user-a', undefined, true);
+      const userB = testUser(auth, 'user-b', undefined, true);
+      await auth._updateCurrentUser(userA);
+
+      const stateSpy = vi.fn();
+      const tokenSpy = vi.fn();
+      auth.onAuthStateChanged(stateSpy);
+      auth.onIdTokenChanged(tokenSpy);
+      await auth.authStateReady();
+      stateSpy.mockClear();
+      tokenSpy.mockClear();
+
+      const stopASpy = vi.spyOn(userA, '_stopProactiveRefresh');
+      const startBSpy = vi.spyOn(userB, '_startProactiveRefresh');
+
+      let releaseSet!: () => void;
+      let setStarted!: () => void;
+      const setStartedPromise = new Promise<void>(res => {
+        setStarted = res;
+      });
+      persistenceStub._set.mockImplementationOnce(
+        () =>
+          new Promise<void>(res => {
+            releaseSet = res;
+            setStarted();
+          })
+      );
+
+      const updatePromise = auth._updateCurrentUser(userB);
+      await setStartedPromise;
+      await (auth as AuthImpl)._delete();
+      releaseSet();
+      await updatePromise;
+
+      expect(stopASpy).toHaveBeenCalledTimes(1);
+      expect(startBSpy).not.toHaveBeenCalled();
+      expect(auth.currentUser).toBe(userA);
+      expect(stateSpy).not.toHaveBeenCalled();
+      expect(tokenSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -1428,6 +1838,269 @@ describe('core/auth/auth_impl', () => {
       expect(authImpl.currentUser).toBeNull();
       expect(removeSpy).toHaveBeenCalledTimes(1);
       expect(stateSpy).toHaveBeenCalledWith(null);
+    });
+
+    it('reuses initial user from PersistenceUserManager.create() when availability probe timed out and skips _set when reload leaves user unchanged', async () => {
+      vi.spyOn(reload, '_reloadWithoutSaving').mockResolvedValue();
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      const expectedUser = testUser(authImpl, 'startup-cached-uid');
+      const getSpy = vi.fn().mockResolvedValue(expectedUser.toJSON());
+      const setSpy = vi.fn().mockResolvedValue(undefined);
+      const mockPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => false,
+        _probeAvailability: async () => ({ available: false, timedOut: true }),
+        _set: setSpy,
+        _get: getSpy,
+        _remove: async () => {},
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      };
+
+      await authImpl._initializeWithPersistence([mockPersistence]);
+      await authImpl.authStateReady();
+
+      expect(authImpl.currentUser?.uid).toBe('startup-cached-uid');
+      expect(getSpy).toHaveBeenCalledTimes(1);
+      expect(setSpy).not.toHaveBeenCalled();
+    });
+
+    it('persists updated user during init when reload mutates user and preserves it if _set fails', async () => {
+      vi.spyOn(reload, '_reloadWithoutSaving').mockImplementation(
+        async user => {
+          user.displayName = 'Updated On Reload';
+        }
+      );
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      const expectedUser = testUser(authImpl, 'mutated-on-reload-uid');
+      const setSpy = vi.fn().mockRejectedValue(new Error('DB_TIMEOUT'));
+      const mockPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _set: setSpy,
+        _get: async <T>() => expectedUser.toJSON() as unknown as T,
+        _remove: async () => {},
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      };
+
+      await authImpl._initializeWithPersistence([mockPersistence]);
+      await authImpl.authStateReady();
+
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      expect(authImpl.currentUser?.uid).toBe('mutated-on-reload-uid');
+      expect(authImpl.currentUser?.displayName).toBe('Updated On Reload');
+    });
+
+    it('picks up a concurrent sign-in instead of removing it when startup initially reads null', async () => {
+      vi.spyOn(reload, '_reloadWithoutSaving').mockResolvedValue();
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      const userB = testUser(authImpl, 'concurrent-signin-uid');
+      let storedBlob: Record<string, unknown> | null = null;
+      const removeSpy = vi.fn(async () => {
+        storedBlob = null;
+      });
+      const mockPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _probeAvailability: async () => {
+          // Simulate another tab signing in after create()'s initial empty _get()
+          storedBlob = userB.toJSON();
+          return { available: true, timedOut: false };
+        },
+        _set: async (_key, val) => {
+          storedBlob = val as Record<string, unknown>;
+        },
+        _get: async <T>() => storedBlob as unknown as T,
+        _remove: removeSpy,
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      };
+
+      await authImpl._initializeWithPersistence([mockPersistence]);
+      await authImpl.authStateReady();
+
+      expect(removeSpy).not.toHaveBeenCalled();
+      expect(storedBlob).toEqual(userB.toJSON());
+      expect(authImpl.currentUser?.uid).toBe('concurrent-signin-uid');
+    });
+
+    it('re-reads storage after listener registration on unblocked signed-in startup to pick up a concurrent sign-out', async () => {
+      vi.spyOn(reload, '_reloadWithoutSaving').mockResolvedValue();
+      const authImpl = new AuthImpl(
+        FAKE_APP,
+        FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+        FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+        {
+          apiKey: FAKE_APP.options.apiKey!,
+          apiHost: DefaultConfig.API_HOST,
+          apiScheme: DefaultConfig.API_SCHEME,
+          tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+          clientPlatform: ClientPlatform.BROWSER,
+          sdkClientVersion: 'v'
+        }
+      );
+
+      const userA = testUser(authImpl, 'signed-out-during-probe-uid');
+      let storedBlob: Record<string, unknown> | null = userA.toJSON();
+      const mockPersistence: PersistenceInternal = {
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _probeAvailability: async () => {
+          // Simulate another tab signing out before _addListener() subscribes
+          storedBlob = null;
+          return { available: true, timedOut: false };
+        },
+        _set: async (_key, val) => {
+          storedBlob = val as Record<string, unknown>;
+        },
+        _get: async <T>() => storedBlob as unknown as T,
+        _remove: async () => {
+          storedBlob = null;
+        },
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      };
+
+      await authImpl._initializeWithPersistence([mockPersistence]);
+      await authImpl.authStateReady();
+
+      expect(authImpl.currentUser).toBeNull();
+    });
+
+    it('uses conditional persistence during mutated startup reload instead of overwriting concurrent sign-out or account switch', async () => {
+      const makeAuth = (): AuthImpl =>
+        new AuthImpl(
+          FAKE_APP,
+          FAKE_HEARTBEAT_CONTROLLER_PROVIDER,
+          FAKE_APP_CHECK_CONTROLLER_PROVIDER,
+          {
+            apiKey: FAKE_APP.options.apiKey!,
+            apiHost: DefaultConfig.API_HOST,
+            apiScheme: DefaultConfig.API_SCHEME,
+            tokenApiHost: DefaultConfig.TOKEN_API_HOST,
+            clientPlatform: ClientPlatform.BROWSER,
+            sdkClientVersion: 'v'
+          }
+        );
+
+      const makeConditionalPersistence = (
+        getBlob: () => Record<string, unknown> | null,
+        setBlob: (v: Record<string, unknown> | null) => void
+      ): PersistenceInternal => ({
+        type: PersistenceType.LOCAL,
+        _isAvailable: async () => true,
+        _set: async (_key, val) => {
+          setBlob(val as Record<string, unknown>);
+        },
+        _setIf: async (_key, val, condition) => {
+          const current = getBlob();
+          if (!condition(current)) {
+            return { persisted: false, existingValue: current };
+          }
+          setBlob(val as Record<string, unknown>);
+          return { persisted: true };
+        },
+        _get: async <T>() => getBlob() as unknown as T,
+        _remove: async () => {
+          setBlob(null);
+        },
+        _addListener: () => {},
+        _removeListener: () => {},
+        _shouldAllowMigration: true
+      });
+
+      // Case 1: Another tab signs out while startup reload mutates userA
+      const auth1 = makeAuth();
+      const userA1 = testUser(auth1, 'init-race-user-a');
+      let stored1: Record<string, unknown> | null = userA1.toJSON();
+      vi.spyOn(reload, '_reloadWithoutSaving').mockImplementationOnce(
+        async user => {
+          stored1 = null;
+          user.displayName = 'Mutated During Startup';
+        }
+      );
+      await auth1._initializeWithPersistence([
+        makeConditionalPersistence(
+          () => stored1,
+          v => {
+            stored1 = v;
+          }
+        )
+      ]);
+      await auth1.authStateReady();
+
+      expect(auth1._isInitialized).toBe(true);
+      expect(stored1).toBeNull();
+      expect(auth1.currentUser).toBeNull();
+
+      // Case 2: Another tab switches to userB while startup reload mutates userA
+      const auth2 = makeAuth();
+      const userA2 = testUser(auth2, 'init-race-user-a');
+      const userB = testUser(auth2, 'init-race-user-b');
+      let stored2: Record<string, unknown> | null = userA2.toJSON();
+      vi.spyOn(reload, '_reloadWithoutSaving').mockImplementationOnce(
+        async user => {
+          stored2 = userB.toJSON();
+          user.displayName = 'Mutated During Startup';
+        }
+      );
+      await auth2._initializeWithPersistence([
+        makeConditionalPersistence(
+          () => stored2,
+          v => {
+            stored2 = v;
+          }
+        )
+      ]);
+      await auth2.authStateReady();
+
+      expect(auth2._isInitialized).toBe(true);
+      expect(stored2?.uid).toBe('init-race-user-b');
+      expect(auth2.currentUser?.uid).toBe('init-race-user-b');
     });
   });
 

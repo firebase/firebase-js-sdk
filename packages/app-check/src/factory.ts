@@ -22,7 +22,8 @@ import {
   getToken,
   getLimitedUseToken,
   addTokenListener,
-  removeTokenListener
+  removeTokenListener,
+  cleanUpForDelete
 } from './internal-api';
 import { Provider } from '@firebase/component';
 import { getStateReference } from './state';
@@ -40,6 +41,7 @@ export class AppCheckService implements AppCheck, _FirebaseService {
     for (const tokenObserver of tokenObservers) {
       removeTokenListener(this.app, tokenObserver.next);
     }
+    cleanUpForDelete(this.app);
     return Promise.resolve();
   }
 }

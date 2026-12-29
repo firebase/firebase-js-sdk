@@ -20,6 +20,8 @@ import { resolve } from 'path';
 import { spawn } from 'child-process-promise';
 import * as yargs from 'yargs';
 
+import { getVitestArgs } from './run-tests-args';
+
 const argv = yargs
   .options({
     main: {
@@ -83,23 +85,18 @@ if (argv.firestoreEdition) {
   }
 }
 
-let executable = vitest;
-let args = ['run', '--project=node'];
-
-if (argv.debug) {
-  executable = 'node';
-  const vitestMjs = resolve(__dirname, '../../../node_modules/vitest/vitest.mjs');
-  args = ['--inspect-brk', vitestMjs, '--project=node', '--no-file-parallelism'];
-}
-
-if (argv.grep) {
-  args.push('-t', argv.grep);
-}
+const executable = argv.debug ? 'node' : vitest;
 
 const fileArgs = (argv._ as string[]).filter(
   pattern => !pattern.includes('{,!(browser|lite)')
 );
-args = args.concat(fileArgs);
+const args = getVitestArgs({
+  platform: argv.platform,
+  debug: argv.debug,
+  vitestMjs: resolve(__dirname, '../../../node_modules/vitest/vitest.mjs'),
+  grep: argv.grep,
+  files: fileArgs
+});
 
 const spawnPromise = spawn(executable, args, {
   stdio: 'inherit',

@@ -21,7 +21,7 @@ on:
 
 jobs:
   check-version:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || vars.ENTERPRISE_LINUX_RUNNER || 'ubuntu-latest' }}
     # Allow GITHUB_TOKEN to have write permissions
     permissions:
       contents: write

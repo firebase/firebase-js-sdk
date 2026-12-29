@@ -30,7 +30,7 @@ jobs:
   build:
     name: Build Firestore
 
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || vars.ENTERPRISE_LINUX_RUNNER || 'ubuntu-latest' }}
     outputs:
       changed: ${{ steps.set-output.outputs.CHANGED }}
 
@@ -41,10 +41,10 @@ jobs:
           # This makes Actions fetch all Git history so run-changed script can diff properly.
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Node (24)
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
+      - name: Set up CI environment
+        uses: ./.github/actions/setup-ci
         with:
-          node-version: 24.22.1
+          zstd: 'true'
       - name: Test setup and yarn install
         run: |
           cp config/ci.config.json config/project.json
@@ -66,35 +66,68 @@ jobs:
         id: set-output
         run: echo "CHANGED=true" >> "$GITHUB_OUTPUT";
       - name: Archive build
+        id: archive
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.check-changed.outcome != 'success' }}
         run: |
-          tar -cf build.tar --exclude=.git .
-          gzip build.tar
+          set -o pipefail
+          tar --exclude=.git -cf - . | zstd -T0 -q -f -o "${{ runner.temp }}/build.tar.zst"
       - name: Upload build archive
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.check-changed.outcome != 'success' }}
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # ratchet:actions/upload-artifact@v7
         with:
-          name: build.tar.gz
-          path: build.tar.gz
+          name: build.tar.zst
+          path: ${{ runner.temp }}/build.tar.zst
+          retention-days: ${{ env.artifactRetentionDays }}
+      - name: Upload build archive (enterprise / self-hosted)
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' && github.server_url != 'https://github.com' }}
+        uses: ./.github/actions/artifact
+        with:
+          mode: upload
+          name: build.tar.zst
+          path: ${{ runner.temp }}/build.tar.zst
           retention-days: ${{ env.artifactRetentionDays }}
 
   compat-test-chrome:
     name: Test Firestore Compatible
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || vars.ENTERPRISE_LINUX_RUNNER || 'ubuntu-latest' }}
     needs: build
     if: ${{ needs.build.outputs.changed == 'true'}}
     steps:
-      - name: Set up Node (24)
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
-        with:
-          node-version: 24.22.1
       - name: Download build archive
+        if: ${{ github.server_url == 'https://github.com' }}
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
         with:
-          name: build.tar.gz
+          name: build.tar.zst
+          path: ${{ runner.temp }}
+      - name: Checkout artifact action (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          path: _ci_actions
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download build archive (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./_ci_actions/.github/actions/artifact
+        with:
+          mode: download
+          name: build.tar.zst
+          path: ${{ runner.temp }}
       - name: Unzip build artifact
-        run: tar xf build.tar.gz
-      - name: Test setup and yarn install
+        run: |
+          set -o pipefail
+          if [ "${{ github.server_url }}" != "https://github.com" ]; then
+            rm -rf _ci_actions
+            command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          fi
+          zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
+          rm -f "${{ runner.temp }}/build.tar.zst"
+      - name: Set up CI environment
+        uses: ./.github/actions/setup-ci
+        with:
+          cache: ''
+          browser: 'chromium'
+      - name: Test setup
         run: cp config/ci.config.json config/project.json
       - name: Run compat tests
         run: cd packages/firestore-compat && yarn run test:ci
@@ -103,22 +136,47 @@ jobs:
     name: Test Firestore
     strategy:
       matrix:
-        test-name: ["assertion-id:check", "test:browser", "test:node:emulator", "test:lite:browser", "test:browser:prod:enterprise", "test:lite:browser:enterprise"]
-    runs-on: ubuntu-latest
+        test-name: ["assertion-id:check", "test:browser", "test:node:emulator", "test:lite:browser", "test:browser:prod:enterprise --shard=1/3", "test:browser:prod:enterprise --shard=2/3", "test:browser:prod:enterprise --shard=3/3", "test:lite:browser:enterprise"]
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || vars.ENTERPRISE_LINUX_RUNNER || 'ubuntu-latest' }}
     needs: build
     if: ${{ needs.build.outputs.changed == 'true'}}
     steps:
-      - name: Set up Node (24)
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
-        with:
-          node-version: 24.22.1
       - name: Download build archive
+        if: ${{ github.server_url == 'https://github.com' }}
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
         with:
-          name: build.tar.gz
+          name: build.tar.zst
+          path: ${{ runner.temp }}
+      - name: Checkout artifact action (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          path: _ci_actions
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download build archive (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./_ci_actions/.github/actions/artifact
+        with:
+          mode: download
+          name: build.tar.zst
+          path: ${{ runner.temp }}
       - name: Unzip build artifact
-        run: tar xf build.tar.gz
-      - name: Test setup and yarn install
+        run: |
+          set -o pipefail
+          if [ "${{ github.server_url }}" != "https://github.com" ]; then
+            rm -rf _ci_actions
+            command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          fi
+          zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
+          rm -f "${{ runner.temp }}/build.tar.zst"
+      - name: Set up CI environment
+        uses: ./.github/actions/setup-ci
+        with:
+          cache: ''
+          java-version: ${{ github.server_url != 'https://github.com' && matrix.test-name == 'test:node:emulator' && '22' || '' }}
+          browser: ${{ contains(matrix.test-name, 'browser') && 'chromium' || '' }}
+      - name: Test setup
         run: cp config/ci.config.json config/project.json
       - name: Run tests
         run: cd packages/firestore && yarn run ${{ matrix.test-name }}
@@ -131,100 +189,255 @@ jobs:
       matrix:
         test-name: ["test:browser:nightly"]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     needs: build
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name != 'pull_request' && github.server_url == 'https://github.com' }}
     steps:
+      - name: Download build archive
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        with:
+          name: build.tar.zst
+          path: ${{ runner.temp }}
+      - name: Unzip build artifact
+        run: |
+          set -o pipefail
+          zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
+          rm -f "${{ runner.temp }}/build.tar.zst"
       - name: Set up Node (24)
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
         with:
           node-version: 24.22.1
-      - name: Download build archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
-        with:
-          name: build.tar.gz
-      - name: Unzip build artifact
-        run: tar xf build.tar.gz
       - name: Test setup against nightly Firestore
         env:
           INTEG_TESTS_GOOGLE_SERVICES: ${{ secrets.FIRESTORE_SDK_NIGHTLY_PROJECT_JSON }}
         run: |
-          echo $INTEG_TESTS_GOOGLE_SERVICES > config/project.json
+          python3 - << 'PYEOF'
+          import json, os, re
+          raw = os.environ["INTEG_TESTS_GOOGLE_SERVICES"].strip()
+          try:
+              obj = json.loads(raw)
+          except json.JSONDecodeError:
+              fixed = re.sub(r"([{\[,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:", r'\1"\2":', raw)
+              fixed = re.sub(r"'([^'\\]*(?:\\.[^'\\]*)*)'", r'"\1"', fixed)
+              fixed = re.sub(r",\s*([}\]])", r"\1", fixed)
+              obj = json.loads(fixed)
+          with open("config/project.json", "w", encoding="utf-8") as f:
+              json.dump(obj, f, indent=2)
+          PYEOF
+      - name: Mint Firestore Nightly OAuth2 Token
+        id: nightly-auth
+        env:
+          FIRESTORE_NIGHTLY_CI_SA_KEY: ${{ secrets.FIRESTORE_NIGHTLY_CI_SA_KEY }}
+        run: |
+          python3 - << 'PYEOF'
+          import base64, json, os, subprocess, sys, time, urllib.parse
+
+          raw_key = os.environ.get("FIRESTORE_NIGHTLY_CI_SA_KEY", "").strip()
+          if not raw_key:
+              sys.stderr.write("ERROR: FIRESTORE_NIGHTLY_CI_SA_KEY secret is not configured.\n")
+              sys.exit(1)
+
+          key = json.loads(raw_key)
+          client_email = key["client_email"]
+          private_key = key["private_key"].encode("utf-8")
+          token_uri = key.get("token_uri", "https://oauth2.googleapis.com/token")
+
+          def b64url(data: bytes) -> str:
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+          now = int(time.time())
+          header_obj = {"alg": "RS256", "typ": "JWT"}
+          if key.get("private_key_id"):
+              header_obj["kid"] = key["private_key_id"]
+          header = b64url(json.dumps(header_obj, separators=(",", ":")).encode())
+          claims = b64url(json.dumps({
+              "iss": client_email,
+              "sub": client_email,
+              "scope": "https://www.googleapis.com/auth/datastore",
+              "aud": token_uri,
+              "iat": now,
+              "exp": now + 3600,
+          }, separators=(",", ":")).encode())
+          signing_input = f"{header}.{claims}".encode("ascii")
+
+          r_fd, w_fd = os.pipe()
+          os.write(w_fd, private_key)
+          os.close(w_fd)
+          try:
+              sig = subprocess.check_output(
+                  ["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{r_fd}"],
+                  input=signing_input,
+                  pass_fds=(r_fd,),
+              )
+          finally:
+              os.close(r_fd)
+
+          assertion = f"{header}.{claims}.{b64url(sig)}"
+          form_body = urllib.parse.urlencode({
+              "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+              "assertion": assertion,
+          }).encode("ascii")
+          resp_raw = subprocess.check_output(
+              ["curl", "-fsS", "-X", "POST", token_uri,
+               "-H", "Content-Type: application/x-www-form-urlencoded",
+               "--data-binary", "@-"],
+              input=form_body,
+          )
+          token = json.loads(resp_raw)["access_token"]
+          if "\n" in token or "\r" in token:
+              sys.stderr.write("ERROR: Unexpected newline in OAuth2 access token.\n")
+              sys.exit(1)
+          print(f"::add-mask::{token}", flush=True)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"access_token={token}\n")
+          PYEOF
       - name: Run tests
         run: cd packages/firestore && yarn run ${{ matrix.test-name }}
         env:
           EXPERIMENTAL_MODE: true
+          FIRESTORE_ACCESS_TOKEN: ${{ steps.nightly-auth.outputs.access_token }}
+      - name: Revoke Firestore Nightly OAuth2 Token
+        if: always() && steps.nightly-auth.outputs.access_token != ''
+        env:
+          FIRESTORE_ACCESS_TOKEN: ${{ steps.nightly-auth.outputs.access_token }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, subprocess, urllib.parse
+
+          token = os.environ.get("FIRESTORE_ACCESS_TOKEN", "")
+          if token:
+              body = urllib.parse.urlencode({"token": token}).encode("ascii")
+              subprocess.run(
+                  ["curl", "-s", "-X", "POST", "https://oauth2.googleapis.com/revoke",
+                   "-H", "Content-Type: application/x-www-form-urlencoded",
+                   "--data-binary", "@-"],
+                  input=body,
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+                  check=False,
+              )
+          PYEOF
 
 
   compat-test-firefox:
     name: Test Firestore Compatible on Firefox
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || vars.ENTERPRISE_LINUX_RUNNER || 'ubuntu-latest' }}
     needs: build
     if: ${{ needs.build.outputs.changed == 'true'}}
     steps:
-      - name: Set up Node (24)
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
-        with:
-          node-version: 24.22.1
       - name: Download build archive
+        if: ${{ github.server_url == 'https://github.com' }}
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
         with:
-          name: build.tar.gz
+          name: build.tar.zst
+          path: ${{ runner.temp }}
+      - name: Checkout artifact action (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          path: _ci_actions
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download build archive (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./_ci_actions/.github/actions/artifact
+        with:
+          mode: download
+          name: build.tar.zst
+          path: ${{ runner.temp }}
       - name: Unzip build artifact
-        run: tar xf build.tar.gz
-      - name: Test setup and yarn install
         run: |
-          cp config/ci.config.json config/project.json
-          npx playwright install firefox
+          set -o pipefail
+          if [ "${{ github.server_url }}" != "https://github.com" ]; then
+            rm -rf _ci_actions
+            command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          fi
+          zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
+          rm -f "${{ runner.temp }}/build.tar.zst"
+      - name: Set up CI environment
+        uses: ./.github/actions/setup-ci
+        with:
+          cache: ''
+          browser: 'firefox'
+      - name: Test setup
+        run: cp config/ci.config.json config/project.json
       - name: Run compat tests
         run: cd packages/firestore-compat && xvfb-run yarn run test:ci
         env:
-          BROWSERS: 'Firefox'
+          BROWSERS: 'firefox'
 
   test-firefox:
     name: Test Firestore on Firefox
     strategy:
       matrix:
-        test-name: ["test:browser", "test:node:emulator", "test:lite:browser", "test:browser:prod:enterprise", "test:lite:browser:enterprise"]
-    runs-on: ubuntu-latest
+        test-name: ["test:browser", "test:lite:browser", "test:browser:prod:enterprise --shard=1/3", "test:browser:prod:enterprise --shard=2/3", "test:browser:prod:enterprise --shard=3/3", "test:lite:browser:enterprise"]
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || vars.ENTERPRISE_LINUX_RUNNER || 'ubuntu-latest' }}
     needs: build
     if: ${{ needs.build.outputs.changed == 'true'}}
     steps:
       - name: Download build archive
+        if: ${{ github.server_url == 'https://github.com' }}
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
         with:
-          name: build.tar.gz
-      - name: Unzip build artifact
-        run: tar xf build.tar.gz
-      - name: Set up Node (24)
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
+          name: build.tar.zst
+          path: ${{ runner.temp }}
+      - name: Checkout artifact action (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
         with:
-          node-version: 24.22.1
-      - name: Test setup and yarn install
+          path: _ci_actions
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Download build archive (enterprise / self-hosted)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: ./_ci_actions/.github/actions/artifact
+        with:
+          mode: download
+          name: build.tar.zst
+          path: ${{ runner.temp }}
+      - name: Unzip build artifact
         run: |
-          cp config/ci.config.json config/project.json
-          npx playwright install firefox
+          set -o pipefail
+          if [ "${{ github.server_url }}" != "https://github.com" ]; then
+            rm -rf _ci_actions
+            command -v zstd >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          fi
+          zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
+          rm -f "${{ runner.temp }}/build.tar.zst"
+      - name: Set up CI environment
+        uses: ./.github/actions/setup-ci
+        with:
+          cache: ''
+          browser: 'firefox'
+      - name: Test setup
+        run: cp config/ci.config.json config/project.json
       - name: Run tests
         run: cd packages/firestore && xvfb-run yarn run ${{ matrix.test-name }}
         env:
-          BROWSERS: 'Firefox'
+          BROWSERS: 'firefox'
           EXPERIMENTAL_MODE: true
 
   compat-test-webkit:
     name: Test Firestore Compatible on Webkit
     runs-on: macos-latest
     needs: build
-    if: ${{ needs.build.outputs.changed == 'true'}}
+    if: ${{ needs.build.outputs.changed == 'true' && github.server_url == 'https://github.com' }}
     steps:
+      - name: Download build archive
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
+        with:
+          name: build.tar.zst
+          path: ${{ runner.temp }}
+      - name: Unzip build artifact
+        run: |
+          set -o pipefail
+          zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
+          rm -f "${{ runner.temp }}/build.tar.zst"
       - name: Set up Node (24)
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
         with:
           node-version: 24.22.1
-      - name: Download build archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
-        with:
-          name: build.tar.gz
-      - name: Unzip build artifact
-        run: tar xf build.tar.gz
+          cache: 'yarn'
       - name: Test setup
         run: |
           cp config/ci.config.json config/project.json
@@ -233,7 +446,7 @@ jobs:
       - name: Run compat tests
         run: cd packages/firestore-compat && yarn run test:ci
         env:
-          BROWSERS: 'WebkitHeadless'
+          BROWSERS: 'webkit'
 
   test-webkit:
     name: Test Firestore on Webkit
@@ -242,21 +455,26 @@ jobs:
         # TODO (dlarocque): Add test:travis once the browser tests are isolated
         # Exclude test:travis for now, since it includes node tests, which are failing for
         # some reason.
-        test-name: ["test:browser", "test:lite:browser", "test:browser:prod:enterprise", "test:lite:browser:enterprise"]
+        test-name: ["test:browser", "test:lite:browser", "test:browser:prod:enterprise --shard=1/2", "test:browser:prod:enterprise --shard=2/2", "test:lite:browser:enterprise"]
     runs-on: macos-latest
     needs: build
-    if: ${{ needs.build.outputs.changed == 'true'}}
+    if: ${{ needs.build.outputs.changed == 'true' && github.server_url == 'https://github.com' }}
     steps:
       - name: Download build archive
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # ratchet:actions/download-artifact@v8
         with:
-          name: build.tar.gz
+          name: build.tar.zst
+          path: ${{ runner.temp }}
       - name: Unzip build artifact
-        run: tar xf build.tar.gz
+        run: |
+          set -o pipefail
+          zstd -dc "${{ runner.temp }}/build.tar.zst" | tar -xf -
+          rm -f "${{ runner.temp }}/build.tar.zst"
       - name: Set up Node (24)
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
         with:
           node-version: 24.22.1
+          cache: 'yarn'
       - name: Test setup
         run: |
           cp config/ci.config.json config/project.json
@@ -265,12 +483,12 @@ jobs:
       - name: Run tests
         run: cd packages/firestore && yarn run ${{ matrix.test-name }}
         env:
-          BROWSERS: 'WebkitHeadless'
+          BROWSERS: 'webkit'
           EXPERIMENTAL_MODE: true
   # A job that fails if any required job in the test matrix fails,
   # to be used as a required check for merging.
   check-required-tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || vars.ENTERPRISE_LINUX_RUNNER || 'ubuntu-latest' }}
     if: always()
     name: Check all required tests results
     needs: [build, test-chrome, compat-test-chrome]

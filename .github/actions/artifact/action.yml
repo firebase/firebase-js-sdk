@@ -1,0 +1,35 @@
+name: Enterprise Artifact Upload/Download
+description: Uses upload-artifact@v3 / download-artifact@v3 on GitHub Enterprise Server instances that do not support v4+.
+
+inputs:
+  mode:
+    description: "'upload' or 'download'"
+    required: true
+  name:
+    description: Artifact name
+    required: true
+  path:
+    description: Artifact file or directory path
+    required: true
+  retention-days:
+    description: Retention days (upload only)
+    required: false
+    default: '14'
+
+runs:
+  using: composite
+  steps:
+    - name: Upload artifact (enterprise / self-hosted)
+      if: ${{ inputs.mode == 'upload' && github.server_url != 'https://github.com' }}
+      uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # ratchet:actions/upload-artifact@v3
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        retention-days: ${{ inputs.retention-days }}
+
+    - name: Download artifact (enterprise / self-hosted)
+      if: ${{ inputs.mode == 'download' && github.server_url != 'https://github.com' }}
+      uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # ratchet:actions/download-artifact@v3
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}

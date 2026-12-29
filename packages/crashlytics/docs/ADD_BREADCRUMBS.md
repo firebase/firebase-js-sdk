@@ -1,5 +1,8 @@
 ## Crashlytics Logs and Breadcrumbs
 
+> [!IMPORTANT]
+> Crashlytics Logs and Breadcrumbs is currently in **Private Preview** and available only for enrolled EAP (Early Access Program) customers. If you are not yet enrolled, please fill out the [sign-up form](https://forms.gle/FYADWGcA2k924Nqt7) to request access before configuring your application.
+
 ### What’s New: Session Breadcrumbs & Logs
 
 While standard Crashlytics captures errors and stack traces, **Session Breadcrumbs & Logs** automatically captures the chronological sequence of events leading up to an error:
@@ -15,16 +18,16 @@ Internally, network traces and session logs are stored in **Cloud Trace** and **
 
 ### Prerequisites
 
-1. You are a current member of the Crashlytics for Web Private Preview
+1. You are a current member of the Crashlytics Logs and Breadcrumbs Private Preview
 2. You have onboarded your web application with Crashlytics for Web
 
-If you have not completed these steps, follow the [general onboarding instructions](../README.md) before continuing with Logs and Breadcrumbs setup.
+If you have not completed these steps, follow the [Crashlytics for Web getting started guide](https://firebase.google.com/docs/crashlytics/web/get-started) before continuing with Logs and Breadcrumbs setup.
 
 **Don't want to do this manually?** Try pointing your agent at this doc to enable logs and breadcrumbs.
 
 ### Step 1: Enable Crashlytics Logs and Breadcrumbs
 
-Run the following command using **Firebase CLI v15.34.2 or later**:
+Run the following command using **Firebase CLI v15.35.0 or later**:
 
 ```sh
 # Enable the logs breadcrumbs experiment and APIs
@@ -41,7 +44,7 @@ npm install firebase
 
 ### Step 3: Add Breadcrumbs to your initialization
 
-Breadcrumbs are off by default. To turn them on, pass `features: [breadcrumbs()]` in the `CrashlyticsOptions` when initializing Crashlytics. Follow the guide for your framework:
+Breadcrumbs are off by default. To turn them on, pass `features: [breadcrumbs({ capture: all() })]` in the `CrashlyticsOptions` when initializing Crashlytics. The `capture` option chooses what is recorded via auto instrumentation libraries. `all()` adds all available instrumentations. Follow the guide for your framework:
 
 - 🔺 [Next.js Setup Guide](../src/next/_enable_breadcrumbs.md)
 - ⚛️ [**React Setup Guide**](../src/react/_enable_breadcrumbs.md)
@@ -51,13 +54,45 @@ If you initialize Crashlytics directly without a framework integration, pass the
 
 ```diff
 -import { getCrashlytics } from 'firebase/crashlytics';
-+import { getCrashlytics, breadcrumbs } from 'firebase/crashlytics';
++import { getCrashlytics, breadcrumbs, all } from 'firebase/crashlytics';
 
 -const crashlytics = getCrashlytics(app);
-+const crashlytics = getCrashlytics(app, { features: [breadcrumbs()] });
++const crashlytics = getCrashlytics(app, {
++  features: [breadcrumbs({ capture: all() })]
++});
 ```
 
-**Note:** Crashlytics must be initialized with the same options everywhere in your app. Calling `getCrashlytics()` with different options for the same app throws an error.
+**Note:** Crashlytics must be initialized with the same options everywhere in your app. Calling `getCrashlytics()` with different options for the same app throws an error. The `capture` set is part of the options (order does not matter).
+
+#### Choose what to capture
+
+To record only some breadcrumbs, pass the ones you want in `capture` instead of `all()`:
+
+```ts
+import {
+  getCrashlytics,
+  breadcrumbs,
+  userActions,
+  fetchRequests
+} from 'firebase/crashlytics';
+
+const crashlytics = getCrashlytics(app, {
+  features: [breadcrumbs({ capture: [userActions(), fetchRequests()] })]
+});
+```
+
+| Function              | What it records                                            |
+| --------------------- | ---------------------------------------------------------- |
+| `navigationTimings()` | Browser navigation timing for page loads                   |
+| `webVitals()`         | Core Web Vitals                                            |
+| `userActions()`       | Clicks                                                     |
+| `fetchRequests()`     | `fetch` requests                                           |
+| `xhrRequests()`       | `XMLHttpRequest` requests                                  |
+| `documentLoads()`     | Document load timing                                       |
+| `routeChanges()`      | Route navigations. Also needs navigation tracking (Step 5) |
+| `lifecycleEvents()`   | The page moving to the foreground or the background        |
+
+`breadcrumbs({ capture: [] })` records none of these. Custom logs (Step 6) are still recorded.
 
 ### Step 4: Verify Logs & Breadcrumbs appear
 
@@ -80,11 +115,13 @@ throw new Error('Testing Breadcrumbs');
 
 ### (Optional) Step 5: Setup Navigation Tracking&nbsp;
 
-By default, you will get activities like network tracing, click tracking, and document load times automatically. To enable navigation tracking, you will need to add framework specific configuration.
+With `capture: all()`, you get activities like network tracing, click tracking, and document load times automatically. Navigation tracking needs two things:
 
-- 🔺 [Next.js Setup Guide](../src/next/_navigation_tracking.md)
-- 🛣️ [**React Router Setup Guide**](../src/react-router/_navigation_tracking.md)
-- 🅰️ [**Angular Setup Guide**](../src/angular/_navigation_tracking.md)
+- `routeChanges()` in your `capture` list (`all()` includes it).
+- Framework-specific configuration:
+  - 🔺 [Next.js Setup Guide](../src/next/_navigation_tracking.md)
+  - 🛣️ [**React Router Setup Guide**](../src/react-router/_navigation_tracking.md)
+  - 🅰️ [**Angular Setup Guide**](../src/angular/_navigation_tracking.md)
 
 Repeat Step 3\. You should now see navigation events like
 
@@ -92,7 +129,7 @@ Repeat Step 3\. You should now see navigation events like
 
 ### (Optional) Step 6: Add custom logs
 
-In addition to automatic breadcrumbs (clicks, route changes, network requests, and page visibility events), you can emit custom diagnostic logs and attach key-value attributes anywhere in your application.
+In addition to the automatic breadcrumbs you chose to capture (such as clicks, route changes, network requests, and page lifecycle events), you can emit custom diagnostic logs and attach key-value attributes anywhere in your application.
 
 ```ts
 import { getCrashlytics, log } from 'firebase/crashlytics';
@@ -115,6 +152,6 @@ As a private preview customer, your feedback directly shapes this feature before
 
 - ✉️ **Email us**: [crashlytics-web@google.com](mailto:crashlytics-web@google.com)
 - 📝 **Feedback Form**: [Submit Feedback](https://forms.gle/Us8GM4YuYcYZyRNK9)
-- 📚 **GitHub Documentation**:
-  - [Advanced Usage Guide](https://github.com/firebase/firebase-js-sdk/blob/crashlytics2/packages/crashlytics/docs/ADVANCED_USAGE.md)
-  - [Configuration Guide](https://github.com/firebase/firebase-js-sdk/blob/crashlytics2/packages/crashlytics/docs/CONFIGURATION.md)
+- 📚 **Documentation**:
+  - [Get started with Crashlytics for Web](https://firebase.google.com/docs/crashlytics/web/get-started)
+  - [Customize crash reports for Web](https://firebase.google.com/docs/crashlytics/web/customize-crash-reports)

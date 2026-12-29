@@ -108,13 +108,16 @@ async function write(key: string, value: unknown): Promise<void> {
       resolve();
     };
 
-    transaction.onerror = event => {
+    const onError = (event: Event): void => {
       reject(
         ERROR_FACTORY.create(AppCheckError.STORAGE_WRITE, {
-          originalErrorMessage: (event.target as IDBRequest).error?.message
+          originalErrorMessage: (event.target as IDBTransaction | IDBRequest)
+            .error?.message
         })
       );
     };
+    transaction.onerror = onError;
+    transaction.onabort = onError;
   });
 }
 
@@ -136,13 +139,16 @@ async function read(key: string): Promise<unknown> {
       }
     };
 
-    transaction.onerror = event => {
+    const onError = (event: Event): void => {
       reject(
         ERROR_FACTORY.create(AppCheckError.STORAGE_GET, {
-          originalErrorMessage: (event.target as IDBRequest).error?.message
+          originalErrorMessage: (event.target as IDBTransaction | IDBRequest)
+            .error?.message
         })
       );
     };
+    transaction.onerror = onError;
+    transaction.onabort = onError;
   });
 }
 

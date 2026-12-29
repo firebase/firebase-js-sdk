@@ -228,8 +228,9 @@ describe('request methods', () => {
         apiSettings: {
           apiKey: 'key',
           project: 'myproject',
-          //@ts-ignore
-          getAppCheckToken: () => Promise.resolve()
+          appId: 'my-appid',
+          backend: new AgentPlatformBackend(),
+          getAppCheckToken: () => Promise.resolve(undefined)
         },
         stream: true,
         singleRequestOptions: undefined

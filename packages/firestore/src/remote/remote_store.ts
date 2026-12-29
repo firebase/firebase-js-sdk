@@ -22,15 +22,17 @@ import { OnlineState, RemoteTargetId, TargetId } from '../core/types';
 import { LocalStore } from '../local/local_store';
 import {
   localStoreGetLastRemoteSnapshotVersion,
-  localStoreGetNextMutationBatch
+  localStoreGetNextMutationBatch,
+  localStoreVerifyWriteAccess
 } from '../local/local_store_impl';
 import { isIndexedDbTransactionError } from '../local/simple_db';
 import { TargetData, TargetPurpose } from '../local/target_data';
 import { documentKeySet } from '../model/collections';
 import { MutationResult } from '../model/mutation';
 import { MutationBatch, MutationBatchResult } from '../model/mutation_batch';
+import { getDocument } from '../platform/dom';
 import { debugAssert, debugCast } from '../util/assert';
-import { AsyncQueue } from '../util/async_queue';
+import { AsyncQueue, TimerId } from '../util/async_queue';
 import { ByteString } from '../util/byte_string';
 import { FirestoreError } from '../util/error';
 import { logDebug } from '../util/log';
@@ -38,6 +40,7 @@ import { primitiveComparator } from '../util/misc';
 import { SortedMap } from '../util/sorted_map';
 import { BATCHID_UNKNOWN } from '../util/types';
 
+import { ExponentialBackoff } from './backoff';
 import { ConnectivityMonitor, NetworkStatus } from './connectivity_monitor';
 import {
   Datastore,
@@ -169,6 +172,28 @@ class RemoteStoreImpl implements RemoteStore {
 
   onlineStateTracker: OnlineStateTracker;
 
+  /**
+   * Backoff used to probe IndexedDB and to re-enable the network after an
+   * IndexedDB failure.
+   *
+   * The backoff is never reset. `ExponentialBackoff` deducts the time that has
+   * passed since the previous attempt from the delay, so a failure that occurs
+   * long after the previous one is still recovered from without delay. Only
+   * failures that follow each other closely are delayed, even if a watch
+   * snapshot was persisted in between. This keeps the client from restarting
+   * the watch stream (and re-sending all targets) in a tight loop.
+   */
+  indexedDbRecoveryBackoff: ExponentialBackoff;
+
+  /**
+   * Visibility handler that triggers an immediate attempt to recover from an
+   * IndexedDB failure. Meant to speed up recovery when we regain file system
+   * access after the page comes into foreground.
+   */
+  visibilityHandler: () => void = () => {
+    this.indexedDbRecoveryBackoff.skipBackoff();
+  };
+
   constructor(
     /**
      * The local store, used to fill the write pipeline with outbound mutations.
@@ -200,6 +225,16 @@ class RemoteStoreImpl implements RemoteStore {
       asyncQueue,
       onlineStateHandler
     );
+
+    this.indexedDbRecoveryBackoff = new ExponentialBackoff(
+      asyncQueue,
+      TimerId.IndexedDbRecoveryBackoff
+    );
+
+    const document = getDocument();
+    if (document && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this.visibilityHandler);
+    }
   }
 }
 
@@ -267,6 +302,14 @@ export async function remoteStoreShutdown(
   const remoteStoreImpl = debugCast(remoteStore, RemoteStoreImpl);
   logDebug(LOG_TAG, 'RemoteStore shutting down.');
   remoteStoreImpl.offlineCauses.add(OfflineCause.Shutdown);
+  remoteStoreImpl.indexedDbRecoveryBackoff.cancel();
+  const document = getDocument();
+  if (document && typeof document.removeEventListener === 'function') {
+    document.removeEventListener(
+      'visibilitychange',
+      remoteStoreImpl.visibilityHandler
+    );
+  }
   await disableNetworkInternal(remoteStoreImpl);
   remoteStoreImpl.connectivityMonitor.shutdown();
 
@@ -662,9 +705,16 @@ async function onWatchStreamChange(
 
 /**
  * Recovery logic for IndexedDB errors that takes the network offline until
- * `op` succeeds. Retries are scheduled with backoff using
- * `enqueueRetryable()`. If `op()` is not provided, IndexedDB access is
- * validated via a generic operation.
+ * IndexedDB access is restored.
+ *
+ * If `op()` is provided, it is retried with backoff using `enqueueRetryable()`
+ * and the network is re-enabled once it succeeds.
+ *
+ * If `op()` is not provided, IndexedDB access is validated via a generic
+ * operation that reads and writes. The generic operation can succeed even if
+ * the operation that originally failed would fail again. To prevent the
+ * network from being re-enabled in a tight loop in this case, the generic
+ * operation is scheduled with `indexedDbRecoveryBackoff`.
  *
  * The returned Promise is resolved once the network is disabled and before
  * any retry attempt.
@@ -685,24 +735,53 @@ async function disableNetworkUntilRecovery(
     await disableNetworkInternal(remoteStoreImpl);
     remoteStoreImpl.onlineStateTracker.set(OnlineState.Offline);
 
-    if (!op) {
-      // Use a simple read operation to determine if IndexedDB recovered.
-      // Ideally, we would expose a health check directly on SimpleDb, but
-      // RemoteStore only has access to persistence through LocalStore.
-      op = () =>
-        localStoreGetLastRemoteSnapshotVersion(remoteStoreImpl.localStore);
+    if (op) {
+      // Retry the operation that failed. The network is only re-enabled once
+      // that operation succeeded.
+      remoteStoreImpl.asyncQueue.enqueueRetryable(async () => {
+        logDebug(LOG_TAG, 'Retrying IndexedDB access');
+        await op();
+        remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
+        await enableNetworkInternal(remoteStoreImpl);
+      });
+    } else {
+      scheduleIndexedDbRecovery(remoteStoreImpl);
     }
-
-    // Probe IndexedDB periodically and re-enable network
-    remoteStoreImpl.asyncQueue.enqueueRetryable(async () => {
-      logDebug(LOG_TAG, 'Retrying IndexedDB access');
-      await op!();
-      remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
-      await enableNetworkInternal(remoteStoreImpl);
-    });
   } else {
     throw e;
   }
+}
+
+/**
+ * Probes IndexedDB with backoff and re-enables the network once IndexedDB can
+ * be read from and written to.
+ *
+ * The probe is not scheduled via `enqueueRetryable()`, since a probe that keeps
+ * failing would block all other retryable operations (such as credential
+ * changes), which may only require read access.
+ */
+function scheduleIndexedDbRecovery(remoteStoreImpl: RemoteStoreImpl): void {
+  // The very first attempt is not delayed.
+  remoteStoreImpl.indexedDbRecoveryBackoff.backoffAndRun(async () => {
+    logDebug(LOG_TAG, 'Retrying IndexedDB access');
+    try {
+      // Use a simple read-write operation to determine if IndexedDB recovered.
+      // A read is not sufficient, since writes can fail while reads still
+      // succeed (e.g. when the storage quota is exceeded).
+      // Ideally, we would expose a health check directly on SimpleDb, but
+      // RemoteStore only has access to persistence through LocalStore.
+      await localStoreVerifyWriteAccess(remoteStoreImpl.localStore);
+    } catch (e) {
+      if (isIndexedDbTransactionError(e as Error)) {
+        logDebug(LOG_TAG, 'Failed to access IndexedDB:', e);
+        scheduleIndexedDbRecovery(remoteStoreImpl);
+        return;
+      }
+      throw e;
+    }
+    remoteStoreImpl.offlineCauses.delete(OfflineCause.IndexedDbFailed);
+    await enableNetworkInternal(remoteStoreImpl);
+  });
 }
 
 /**
@@ -732,6 +811,28 @@ function raiseWatchSnapshot(
   const remoteEvent =
     remoteStoreImpl.watchChangeAggregator!.createRemoteEvent(snapshotVersion);
 
+  // The target data that is replaced below, keyed by remote target ID. It is
+  // restored if the RemoteEvent cannot be applied.
+  const replacedTargetData = new Map<
+    RemoteTargetId,
+    {
+      previous: TargetData<RemoteTargetId>;
+      current: TargetData<RemoteTargetId>;
+    }
+  >();
+  const replaceTargetData = (
+    remoteTargetId: RemoteTargetId,
+    previous: TargetData<RemoteTargetId>,
+    current: TargetData<RemoteTargetId>
+  ): void => {
+    remoteStoreImpl.listenTargets.set(remoteTargetId, current);
+    const replaced = replacedTargetData.get(remoteTargetId);
+    replacedTargetData.set(remoteTargetId, {
+      previous: replaced ? replaced.previous : previous,
+      current
+    });
+  };
+
   // Update in-memory resume tokens. LocalStore will update the
   // persistent view of these when applying the completed RemoteEvent.
   remoteEvent.targetChanges.forEach((change, remoteTargetId) => {
@@ -739,8 +840,9 @@ function raiseWatchSnapshot(
       const targetData = remoteStoreImpl.listenTargets.get(remoteTargetId);
       // A watched target might have been removed already.
       if (targetData) {
-        remoteStoreImpl.listenTargets.set(
+        replaceTargetData(
           remoteTargetId,
+          targetData,
           targetData.withResumeToken(change.resumeToken, snapshotVersion)
         );
       }
@@ -759,8 +861,9 @@ function raiseWatchSnapshot(
 
     // Clear the resume token for the target, since we're in a known mismatch
     // state.
-    remoteStoreImpl.listenTargets.set(
+    replaceTargetData(
       remoteTargetId,
+      targetData,
       targetData.withResumeToken(
         ByteString.EMPTY_BYTE_STRING,
         targetData.snapshotVersion
@@ -792,7 +895,18 @@ function raiseWatchSnapshot(
 
   const sdkEvent = toSdkRemoteEvent(remoteStoreImpl, remoteEvent);
 
-  return remoteStoreImpl.remoteSyncer.applyRemoteEvent!(sdkEvent);
+  return remoteStoreImpl.remoteSyncer.applyRemoteEvent!(sdkEvent).catch(e => {
+    // The RemoteEvent was not applied. Restore the in-memory target data, so
+    // that the changes in this event are requested again when the targets are
+    // re-sent (e.g. after the watch stream is restarted). Otherwise, the
+    // targets would resume from a snapshot that was never persisted.
+    replacedTargetData.forEach(({ previous, current }, remoteTargetId) => {
+      if (remoteStoreImpl.listenTargets.get(remoteTargetId) === current) {
+        remoteStoreImpl.listenTargets.set(remoteTargetId, previous);
+      }
+    });
+    throw e;
+  });
 }
 
 /**

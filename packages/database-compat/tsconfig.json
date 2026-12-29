@@ -4,10 +4,7 @@
     "outDir": "dist",
     "strict": false,
     "downlevelIteration": true,
-    "types": ["node", "trusted-types", "../../node_modules/vitest/globals"],
-    "paths": {
-      "@firebase/database": ["../database/src/index.ts"]
-    }
+    "types": ["node", "trusted-types", "../../node_modules/vitest/globals"]
   },
   "exclude": ["dist/**/*", "vitest.config.mjs"]
 }

@@ -21,7 +21,10 @@ import type {
   LogRecordExporter
 } from '@opentelemetry/sdk-logs';
 import type { TracerProvider } from '@opentelemetry/api';
+import type { Instrumentation } from '@opentelemetry/instrumentation';
+import type { Instrumentation as BrowserInstrumentation } from '@opentelemetry/browser-api';
 import {
+  BreadcrumbInstrumentation,
   Crashlytics,
   CrashlyticsFeature,
   CrashlyticsOptions
@@ -31,6 +34,44 @@ import { ALREADY_LOGGED_FLAG } from './constants';
 import type { OnErrorSpanProcessor } from './tracing/on-error-span-processor';
 import type { OnErrorLogRecordProcessor } from './logging/on-error-log-record-processor';
 import type { TelemetryStore } from './telemetry-store';
+import type { SessionSampler } from './sampling/session-sampler';
+import type { ClientConfigStore } from './sampling/client-config';
+
+/**
+ * Configuration that Crashlytics applies to network (Fetch and XMLHttpRequest) instrumentations.
+ *
+ * @internal
+ */
+export interface NetworkInstrumentationConfig {
+  ignoreUrls: RegExp[];
+}
+
+/**
+ * Internal view of the opaque {@link BreadcrumbInstrumentation} objects. `logger` instrumentations
+ * emit logs through the Crashlytics LoggerProvider and create a browser instrumentation, and
+ * `tracer` instrumentations emit spans through the Crashlytics TracerProvider and create a standard
+ * OpenTelemetry instrumentation. The other kinds have nothing to create: `framework`
+ * instrumentations are implemented by the framework integrations (such as route change logging),
+ * and `core` instrumentations are implemented by the Crashlytics core (such as visibility logging).
+ *
+ * @internal
+ */
+export interface BreadcrumbInstrumentationInternal extends BreadcrumbInstrumentation {
+  readonly name: string;
+  readonly kind: 'logger' | 'tracer' | 'framework' | 'core';
+  create?(
+    networkInstrumentationConfig?: NetworkInstrumentationConfig
+  ): Instrumentation | BrowserInstrumentation;
+}
+
+/**
+ * Names of the marker instrumentations: the `framework` and `core` kinds, which have nothing to
+ * create and only gate logs that are emitted elsewhere. This keeps them apart from the `logger` and
+ * `tracer` instrumentations, which Crashlytics creates and enables itself.
+ *
+ * @internal
+ */
+export type MarkerInstrumentationName = 'routeChanges' | 'lifecycleEvents';
 
 /**
  * Internal interface implemented by Crashlytics feature plugins (such as {@link breadcrumbs}).
@@ -39,20 +80,25 @@ import type { TelemetryStore } from './telemetry-store';
  */
 export interface CrashlyticsFeatureInternal extends CrashlyticsFeature {
   readonly name: string;
+  readonly instrumentations: BreadcrumbInstrumentation[];
   createTelemetryStore(): TelemetryStore;
   createLogRecordProcessor(
     exporter: LogRecordExporter,
     telemetryStore: TelemetryStore
   ): OnErrorLogRecordProcessor;
   initializeLoggerInstrumentations(loggerProvider: LoggerProvider): void;
+  initializeTracingInstrumentations(
+    networkInstrumentationConfig: NetworkInstrumentationConfig
+  ): void;
   createTracingProvider(
     app: FirebaseApp,
     crashlyticsOptions: CrashlyticsOptions,
     attributesStore: AttributesStore,
     telemetryStore: TelemetryStore,
-    dynamicHeaderProviders?: DynamicHeaderProvider[]
+    dynamicHeaderProviders?: DynamicHeaderProvider[],
+    sessionSampler?: SessionSampler
   ): {
-    tracingProvider: TracerProvider;
+    tracingProvider: TracerProvider | null;
     onErrorSpanProcessor?: OnErrorSpanProcessor;
   };
   unregisterInstrumentations(): void;
@@ -70,6 +116,8 @@ export interface CrashlyticsInternal extends Crashlytics {
   telemetryStore?: TelemetryStore;
   onErrorLogRecordProcessor?: OnErrorLogRecordProcessor;
   onErrorSpanProcessor?: OnErrorSpanProcessor;
+  clientConfigStore?: ClientConfigStore;
+  sessionSampler?: SessionSampler;
   options?: CrashlyticsOptions;
 }
 
