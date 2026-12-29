@@ -22,6 +22,7 @@ import {
   ProviderId,
   SignInMethod,
   TotpMultiFactorGenerator,
+  TotpSecret,
   getAuth,
   indexedDBLocalPersistence
 } from '../../index.web-extension';
@@ -31,13 +32,14 @@ describe('auth web-extension entry point', () => {
     expect(FactorId.TOTP).toBe('totp');
     expect(ProviderId.GOOGLE).toBe('google.com');
     expect(OperationType.SIGN_IN).toBe('signIn');
-    expect(SignInMethod).toBeDefined();
-    expect(ActionCodeOperation).toBeDefined();
+    expect(SignInMethod.EMAIL_PASSWORD).toBe('password');
+    expect(ActionCodeOperation.PASSWORD_RESET).toBe('PASSWORD_RESET');
   });
 
   it('exports web-extension platform pieces', () => {
     expect(getAuth).toBeDefined();
     expect(indexedDBLocalPersistence).toBeDefined();
     expect(TotpMultiFactorGenerator).toBeDefined();
+    expect(TotpSecret).toBeDefined();
   });
 });
