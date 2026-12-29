@@ -69,6 +69,14 @@ function getDBPromise(): Promise<IDBDatabase> {
     }
   });
 
+  // Don't cache a failed open, so a later call can retry.
+  const pending = dbPromise;
+  pending.catch(() => {
+    if (dbPromise === pending) {
+      dbPromise = null;
+    }
+  });
+
   return dbPromise;
 }
 

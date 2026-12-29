@@ -47,6 +47,10 @@ function getDbPromise(): Promise<IDBPDatabase<InstallationsDB>> {
             db.createObjectStore(OBJECT_STORE_NAME);
         }
       }
+    }).catch(e => {
+      // Don't cache a failed open, so a later call can retry.
+      dbPromise = null;
+      throw e;
     });
   }
   return dbPromise;
