@@ -16,6 +16,8 @@
  */
 
 const assert = require('assert');
+const { getApps, initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
 const { onRequest, onCall } = require('firebase-functions/v2/https');
 
 /*
@@ -134,3 +136,115 @@ exports.timeoutTestv2 = onRequest({ cors: true }, (request, response) => {
 exports.callTestv2 = onCall(request => {
   return { word: 'hellooo' };
 });
+
+const TEST_EMAIL_PATTERN = /^test\.email\.[^@]+@test\.com$/i;
+const INVALID_TOKEN_ERROR_CODES = new Set([
+  'auth/argument-error',
+  'auth/id-token-expired',
+  'auth/invalid-id-token',
+  'auth/id-token-revoked',
+  'auth/user-disabled',
+  'auth/user-not-found'
+]);
+const KEY_FETCH_ERROR_PATTERN =
+  /^Error (fetching public keys|while making request)/;
+
+function isClientTokenError(err) {
+  if (!err || !INVALID_TOKEN_ERROR_CODES.has(err.code)) {
+    return false;
+  }
+  if (
+    err.code === 'auth/argument-error' &&
+    KEY_FETCH_ERROR_PATTERN.test(err.message || '')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function getAdminAuth() {
+  if (!getApps().length) {
+    initializeApp();
+  }
+  return getAuth();
+}
+
+// Marks an ephemeral Auth integration test account's email as verified.
+// Scoped to the caller's own UID and to test.email.*@test.com addresses.
+exports.verifyTestUserEmail = onRequest(
+  {
+    cors: true,
+    maxInstances: 2,
+    concurrency: 20,
+    timeoutSeconds: 10,
+    memory: '256MiB'
+  },
+  async (request, response) => {
+    if (request.method !== 'POST') {
+      response.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+
+    const authHeader = request.get('Authorization') || '';
+    const match = authHeader.match(/^Bearer\s+(\S+)$/i);
+    if (!match) {
+      response.status(401).json({ error: 'Missing Bearer ID token' });
+      return;
+    }
+
+    const auth = getAdminAuth();
+    let decodedToken;
+    try {
+      decodedToken = await auth.verifyIdToken(match[1]);
+    } catch (err) {
+      if (isClientTokenError(err)) {
+        console.warn('Rejected ID token:', err.code, err.message);
+        response.status(401).json({ error: 'Invalid ID token' });
+        return;
+      }
+      console.error('Failed to verify ID token:', err);
+      response.status(500).json({ error: 'Internal error' });
+      return;
+    }
+
+    let userRecord;
+    try {
+      userRecord = await auth.getUser(decodedToken.uid);
+    } catch (err) {
+      if (err && err.code === 'auth/user-not-found') {
+        response.status(404).json({ error: 'User not found' });
+        return;
+      }
+      console.error('Failed to look up user:', err);
+      response.status(500).json({ error: 'Internal error' });
+      return;
+    }
+
+    if (
+      !userRecord.email ||
+      !decodedToken.email ||
+      userRecord.email.toLowerCase() !== decodedToken.email.toLowerCase() ||
+      !TEST_EMAIL_PATTERN.test(userRecord.email)
+    ) {
+      response
+        .status(403)
+        .json({ error: 'Email not eligible for test verification' });
+      return;
+    }
+
+    try {
+      if (!userRecord.emailVerified) {
+        await auth.updateUser(userRecord.uid, {
+          email: userRecord.email,
+          emailVerified: true
+        });
+      }
+    } catch (err) {
+      console.error('Failed to verify user email:', err);
+      response.status(500).json({ error: 'Internal error' });
+      return;
+    }
+
+    response.status(200).json({ verified: true });
+  }
+);
