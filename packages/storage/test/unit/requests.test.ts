@@ -36,8 +36,14 @@ import {
   getBytes
 } from '../../src/implementation/requests';
 import { makeUrl } from '../../src/implementation/url';
-import { unknown, StorageErrorCode } from '../../src/implementation/error';
+import {
+  unknown,
+  StorageError,
+  StorageErrorCode
+} from '../../src/implementation/error';
 import { RequestInfo } from '../../src/implementation/requestinfo';
+import { makeRequest } from '../../src/implementation/request';
+import { TestingConnection, newTestConnection } from './connection';
 import { Metadata } from '../../src/metadata';
 import { FirebaseStorageImpl } from '../../src/service';
 import {
@@ -407,6 +413,60 @@ describe('Firebase Storage > Requests', () => {
   it('deleteObject handler', () => {
     const requestInfo = deleteObject(storageService, locationNormal);
     checkNoOpHandler(requestInfo);
+  });
+  describe('deleteObject retries', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function makeDeleteRequest(statuses: number[]): {
+      promise: Promise<void>;
+      sentStatuses: number[];
+    } {
+      const sentStatuses: number[] = [];
+      const send = (connection: TestingConnection): void => {
+        const status = statuses[sentStatuses.length];
+        sentStatuses.push(status);
+        connection.simulateResponse(status, '', {});
+      };
+      const promise = makeRequest(
+        deleteObject(storageService, locationNormal),
+        null,
+        null,
+        null,
+        () => newTestConnection(send)
+      ).getPromise();
+      return { promise, sentStatuses };
+    }
+
+    it('resolves when a retry finds the object already deleted', async () => {
+      // The first DELETE removed the object, but the client saw a 503, so the
+      // retry gets a 404 for the object it just deleted.
+      const { promise, sentStatuses } = makeDeleteRequest([503, 404]);
+      const settled = promise.then(
+        () => 'resolved',
+        (e: StorageError) => e.code
+      );
+      await vi.runAllTimersAsync();
+      expect(sentStatuses).toEqual([503, 404]);
+      expect(await settled).toBe('resolved');
+    });
+
+    it('rejects with object-not-found when the first attempt gets a 404', async () => {
+      const { promise, sentStatuses } = makeDeleteRequest([404]);
+      const settled = promise.then(
+        () => 'resolved',
+        (e: StorageError) => e.code
+      );
+      await vi.runAllTimersAsync();
+      expect(sentStatuses).toEqual([404]);
+      expect(await settled).toBe(
+        'storage/' + StorageErrorCode.OBJECT_NOT_FOUND
+      );
+    });
   });
   it('multipartUpload request info', () => {
     const multipartHeaderRegex =
