@@ -99,6 +99,23 @@ describe('Gtag wrapping functions', () => {
     expect(findGtagScriptOnPage('NON_EXISTENT_DATA_LAYER_ID')).toBeNull();
   });
 
+  it('findGtagScriptOnPage compares the l parameter, defaulting to dataLayer', () => {
+    const addScript = (query: string): void => {
+      const script = document.createElement('script');
+      script.src = `${GTAG_URL}?${query}`;
+      document.head.appendChild(script);
+    };
+
+    addScript(`id=${fakeMeasurementId}`);
+    expect(findGtagScriptOnPage('dataLayer')).not.toBeNull();
+    removeGtagScripts();
+
+    addScript(`l=dataLayerCustom&id=${fakeMeasurementId}`);
+    expect(findGtagScriptOnPage('dataLayer')).toBeNull();
+    expect(findGtagScriptOnPage('dataLayerCustom')).not.toBeNull();
+    expect(findGtagScriptOnPage('Custom')).toBeNull();
+  });
+
   describe('wrapOrCreateGtag() when user has not previously inserted a gtag script tag on this page', () => {
     afterEach(() => {
       delete window['gtag'];
