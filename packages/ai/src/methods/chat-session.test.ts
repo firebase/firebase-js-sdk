@@ -23,7 +23,9 @@ import * as mockGenerateContent from './generate-content';
 vi.mock('./generate-content', { spy: true });
 
 import {
+  BlockReason,
   Content,
+  FinishReason,
   FunctionCallPart,
   FunctionDeclaration,
   FunctionResponsePart,
@@ -518,9 +520,14 @@ describe('ChatSession', () => {
 
       // Simulate a response that is technically valid enough to resolve aggregation,
       // but malformed in a way that causes the history update logic to throw.
-      // Passing `null` as a candidate causes `{ ...response.candidates[0].content }` to throw.
       const malformedResponse = {
-        candidates: [null]
+        candidates: [
+          {
+            get content(): never {
+              throw new TypeError('malformed content');
+            }
+          }
+        ]
       };
 
       vi.spyOn(mockGenerateContent, 'generateContentStream').mockResolvedValue({
@@ -544,10 +551,8 @@ describe('ChatSession', () => {
       const errorArg = loggerStub.mock.calls[0][0];
       expect(errorArg).to.be.instanceOf(TypeError);
 
-      // The user message WAS added before the crash, but the response wasn't.
       const finalHistory = await chatSession.getHistory();
-      expect(finalHistory.length).to.equal(initialHistoryLength + 1);
-      expect(finalHistory[finalHistory.length - 1].role).to.equal('user');
+      expect(finalHistory.length).to.equal(initialHistoryLength);
     });
     it('error from stream promise should not be logged', async () => {
       const consoleStub = vi
@@ -1113,6 +1118,190 @@ describe('ChatSession', () => {
         expect(greetingSpy).not.toHaveBeenCalled();
       });
     });
+  });
+  describe('blocked responses', () => {
+    const blockedResponse = {
+      candidates: [],
+      promptFeedback: { blockReason: BlockReason.SAFETY }
+    };
+    const toolsParams = {
+      tools: [
+        {
+          functionDeclarations: [
+            { name: 'getGreeting', description: 'greeting' }
+          ]
+        }
+      ]
+    };
+    for (const [label, params] of [
+      ['with tools', toolsParams],
+      ['without tools', undefined]
+    ] as const) {
+      it(`sendMessage() resolves and warns ${label}`, async () => {
+        const warnStub = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        vi.spyOn(mockGenerateContent, 'generateContent').mockResolvedValue({
+          // @ts-ignore
+          response: blockedResponse
+        });
+        const chatSession = new ChatSessionImpl(
+          fakeApiSettings,
+          'a-model',
+          undefined,
+          params
+        );
+        const result = await chatSession.sendMessage('hello');
+        expect(result.response.promptFeedback?.blockReason).to.equal(
+          BlockReason.SAFETY
+        );
+        expect(warnStub).toHaveBeenCalledWith(
+          expect.stringContaining(
+            'sendMessage() was unsuccessful. Response was blocked due to SAFETY'
+          )
+        );
+        expect(await chatSession.getHistory()).to.deep.equal([]);
+      });
+      it(`sendMessageStream() resolves and warns ${label}`, async () => {
+        const warnStub = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        vi.spyOn(
+          mockGenerateContent,
+          'generateContentStream'
+        ).mockResolvedValue({
+          stream: (async function* () {})(),
+          firstValue: blockedResponse,
+          response: Promise.resolve(blockedResponse)
+        } as unknown as GenerateContentStreamResult);
+        const chatSession = new ChatSessionImpl(
+          fakeApiSettings,
+          'a-model',
+          undefined,
+          params
+        );
+        const result = await chatSession.sendMessageStream('hello');
+        await expect(result.response).resolves.toEqual(blockedResponse);
+        expect(await chatSession.getHistory()).to.deep.equal([]);
+        expect(warnStub).toHaveBeenCalledWith(
+          expect.stringContaining(
+            'sendMessageStream() was unsuccessful. Response was blocked due to SAFETY'
+          )
+        );
+      });
+      it(`sendMessage() resolves when the candidate has no content ${label}`, async () => {
+        const noContentResponse = {
+          candidates: [{ index: 0, finishReason: FinishReason.SAFETY }]
+        };
+        vi.spyOn(mockGenerateContent, 'generateContent').mockResolvedValue({
+          // @ts-ignore
+          response: noContentResponse
+        });
+        const chatSession = new ChatSessionImpl(
+          fakeApiSettings,
+          'a-model',
+          undefined,
+          params
+        );
+        const result = await chatSession.sendMessage('hello');
+        // @ts-ignore
+        expect(result.response).to.equal(noContentResponse);
+        expect(await chatSession.getHistory()).to.deep.equal([]);
+      });
+    }
+    const noContentResponse = {
+      candidates: [{ index: 0, finishReason: FinishReason.SAFETY }]
+    };
+    const okResponse = {
+      candidates: [
+        { index: 0, content: { role: 'model', parts: [{ text: 'ok' }] } }
+      ]
+    };
+    const functionCallResponse = {
+      candidates: [
+        {
+          index: 0,
+          content: {
+            role: 'model',
+            parts: [
+              {
+                functionCall: { name: 'getGreeting', args: { username: 'Bob' } }
+              }
+            ]
+          }
+        }
+      ]
+    };
+    const mockResponses = (...responses: object[]): void => {
+      const contentStub = vi.spyOn(mockGenerateContent, 'generateContent');
+      const streamStub = vi.spyOn(mockGenerateContent, 'generateContentStream');
+      for (const response of responses) {
+        contentStub.mockResolvedValueOnce({ response } as any);
+        streamStub.mockResolvedValueOnce({
+          stream: (async function* () {})(),
+          firstValue: response,
+          response: Promise.resolve(response)
+        } as any);
+      }
+    };
+    for (const [method, stubName] of [
+      ['sendMessage', 'generateContent'],
+      ['sendMessageStream', 'generateContentStream']
+    ] as const) {
+      const send = async (
+        chatSession: ChatSessionImpl,
+        message: string
+      ): Promise<void> => {
+        await (
+          await chatSession[method](message)
+        ).response;
+      };
+      for (const [label, response] of [
+        ['empty candidates', blockedResponse],
+        ['a candidate with no content', noContentResponse]
+      ] as const) {
+        it(`${method}() does not resend a prompt blocked with ${label}`, async () => {
+          vi.spyOn(logger, 'warn').mockImplementation(() => {});
+          mockResponses(response, okResponse);
+          const chatSession = new ChatSessionImpl(fakeApiSettings, 'a-model');
+          await send(chatSession, 'blocked');
+          await send(chatSession, 'next');
+          expect(mockGenerateContent[stubName]).toHaveBeenCalledTimes(2);
+          const nextRequest = vi.mocked(mockGenerateContent[stubName]).mock
+            .calls[1][2];
+          expect(nextRequest.contents).to.deep.equal([
+            { role: 'user', parts: [{ type: 'text', text: 'next' }] }
+          ]);
+          expect(await chatSession.getHistory()).to.deep.equal([
+            { role: 'user', parts: [{ type: 'text', text: 'next' }] },
+            { role: 'model', parts: [{ type: 'text', text: 'ok' }] }
+          ]);
+        });
+      }
+      it(`${method}() drops function call turns when the final response is blocked`, async () => {
+        vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        mockResponses(functionCallResponse, blockedResponse);
+        const greetingSpy = vi.fn(getGreeting);
+        const chatSession = new ChatSessionImpl(
+          fakeApiSettings,
+          'a-model',
+          undefined,
+          {
+            tools: [
+              {
+                functionDeclarations: [
+                  {
+                    name: 'getGreeting',
+                    description: 'greeting',
+                    functionReference: greetingSpy
+                  }
+                ]
+              }
+            ]
+          }
+        );
+        await send(chatSession, 'My name is Bob');
+        expect(greetingSpy).toHaveBeenCalledWith({ username: 'Bob' });
+        expect(mockGenerateContent[stubName]).toHaveBeenCalledTimes(2);
+        expect(await chatSession.getHistory()).to.deep.equal([]);
+      });
+    }
   });
   describe('_getCallableFunctionCalls()', () => {
     it('returns all functions if they have references', async () => {
