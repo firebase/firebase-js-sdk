@@ -43,13 +43,24 @@ describe('Error handling', () => {
       expect(err?.message).toBe('explicit ok [0]');
       expect(err?.code).toBe('functions/ok');
     });
-    it('returns error if json error is present even with data and a 2xx status', () => {
+    it('returns internal error if json error has no status, even with data and a 2xx status', () => {
       const err = _errorForResponse(200, {
         data: 'ignored',
-        error: { message: 'nope' }
+        error: { message: 'nope', details: 'v1' }
       });
       expect(err?.message).toBe('nope [200]');
-      expect(err?.code).toBe('functions/ok');
+      expect(err?.code).toBe('functions/internal');
+      expect(err?.details).toBe('v1');
+    });
+    it('returns internal error if json error is empty and httpStatus is 2xx', () => {
+      const err = _errorForResponse(200, { error: {} });
+      expect(err?.message).toBe('internal [200]');
+      expect(err?.code).toBe('functions/internal');
+    });
+    it('keeps the http status code if json error has no status and httpStatus is not 2xx', () => {
+      const err = _errorForResponse(404, { error: { message: 'nope' } });
+      expect(err?.message).toBe('nope [404]');
+      expect(err?.code).toBe('functions/not-found');
     });
     it('returns not-found error if 404', () => {
       const err = _errorForResponse(404, null, 'http://wrong-url.com');

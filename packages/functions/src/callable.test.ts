@@ -306,6 +306,19 @@ describe('Firebase Functions > Call', () => {
     });
   });
 
+  it('rejects with internal when the server error has no status', async () => {
+    const functions = createTestService(app, region);
+    const mockFetch = vi
+      .spyOn(functions, 'fetchImpl' as any)
+      .mockResolvedValue({
+        status: 200,
+        json: async () => ({ data: 'ignored', error: { message: 'no status' } })
+      } as Response);
+    const func = httpsCallable(functions, 'errorWithoutStatus');
+    await expectError(func(), 'internal', 'no status', 200);
+    mockFetch.mockRestore();
+  });
+
   it('http error', async () => {
     const functions = createTestService(app, region);
     const func = httpsCallable(functions, 'httpErrorTestv2');
@@ -617,6 +630,44 @@ describe('Firebase Functions > Stream', () => {
       streamResult.stream[Symbol.asyncIterator]().next(),
       'ok',
       'explicit ok',
+      0
+    );
+
+    await Promise.all([dataErrorPromise, streamErrorPromise]);
+  });
+
+  it('rejects with internal when the server error has no status', async () => {
+    const mockResponse = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode('data: {"error":{"message":"no status"}}\n')
+        );
+        controller.close();
+      }
+    });
+
+    mockFetch.mockResolvedValue({
+      body: mockResponse,
+      headers: new Headers({ 'Content-Type': 'text/event-stream' }),
+      status: 200,
+      statusText: 'OK'
+    } as Response);
+
+    const func = httpsCallable<Record<string, any>, string, string>(
+      functions,
+      'stream'
+    );
+    const streamResult = await func.stream({});
+    const dataErrorPromise = expectError(
+      streamResult.data,
+      'internal',
+      'no status',
+      0
+    );
+    const streamErrorPromise = expectError(
+      streamResult.stream[Symbol.asyncIterator]().next(),
+      'internal',
+      'no status',
       0
     );
 

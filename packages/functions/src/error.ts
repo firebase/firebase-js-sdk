@@ -173,6 +173,9 @@ export function _errorForResponse(
         // TODO(klimt): Add better default descriptions for error enums.
         // The default description needs to be updated for the new code.
         description = `Backend error status: ${statusText}`;
+      } else if (code === 'ok') {
+        code = 'internal';
+        description = code;
       }
 
       const message = errorJSON.message;
