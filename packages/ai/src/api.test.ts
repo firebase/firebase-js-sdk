@@ -33,10 +33,16 @@ import { logger } from './logger';
 import {
   FirebaseApp,
   deleteApp,
-  _addOrOverwriteComponent
+  _addOrOverwriteComponent,
+  _getProvider
 } from '@firebase/app';
-import { Component, ComponentType } from '@firebase/component';
+import {
+  Component,
+  ComponentType,
+  InstantiationMode
+} from '@firebase/component';
 import { FirebaseAppCheckInternal } from '@firebase/app-check-interop-types';
+import { FirebaseAuthInternal } from '@firebase/auth-interop-types';
 
 describe('Top level API', () => {
   describe('getAI()', () => {
@@ -162,9 +168,70 @@ describe('Top level API', () => {
       const model = getGenerativeModel(ai, { model: 'my-model' });
 
       const result = await model._apiSettings.getAppCheckToken!();
-      expect(result.token).to.equal('limited-use-token');
+      expect(result?.token).to.equal('limited-use-token');
       expect(getLimitedUseToken).toHaveBeenCalledOnce();
       expect(getToken).not.toHaveBeenCalled();
+    });
+    it('attaches App Check and Auth tokens when initialized after getAI() and getGenerativeModel()', async () => {
+      const getAppCheckToken = vi
+        .fn()
+        .mockResolvedValue({ token: 'standard-token' });
+      const getLimitedUseToken = vi
+        .fn()
+        .mockResolvedValue({ token: 'late-limited-token' });
+      const getAuthToken = vi
+        .fn()
+        .mockResolvedValue({ accessToken: 'late-auth-token' });
+      _addOrOverwriteComponent(
+        app,
+        //@ts-ignore
+        new Component(
+          'app-check-internal',
+          () =>
+            ({
+              getToken: getAppCheckToken,
+              getLimitedUseToken,
+              addTokenListener: () => {},
+              removeTokenListener: () => {}
+            }) as FirebaseAppCheckInternal,
+          ComponentType.PUBLIC
+        ).setInstantiationMode(InstantiationMode.EXPLICIT)
+      );
+      _addOrOverwriteComponent(
+        app,
+        //@ts-ignore
+        new Component(
+          'auth-internal',
+          () =>
+            ({
+              getToken: getAuthToken,
+              getUid: () => null,
+              addAuthTokenListener: () => {},
+              removeAuthTokenListener: () => {}
+            }) as FirebaseAuthInternal,
+          ComponentType.PRIVATE
+        ).setInstantiationMode(InstantiationMode.EXPLICIT)
+      );
+
+      const ai = getAI(app, { useLimitedUseAppCheckTokens: true });
+      const model = getGenerativeModel(ai, { model: 'my-model' });
+
+      expect(await model._apiSettings.getAppCheckToken!()).toBeUndefined();
+      expect(await model._apiSettings.getAuthToken!()).toBeNull();
+
+      _getProvider(app, 'app-check-internal').initialize();
+      _getProvider(app, 'auth-internal').initialize();
+
+      expect(await model._apiSettings.getAppCheckToken!()).toEqual({
+        token: 'late-limited-token'
+      });
+      expect(getLimitedUseToken).toHaveBeenCalledOnce();
+      expect(getAppCheckToken).not.toHaveBeenCalled();
+
+      expect(await model._apiSettings.getAuthToken!()).toEqual({
+        accessToken: 'late-auth-token'
+      });
+      expect(getAuthToken).toHaveBeenCalledOnce();
     });
   });
   it('getGenerativeModel throws if no model is provided', () => {

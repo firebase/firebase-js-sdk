@@ -1,5 +1,22 @@
 # @firebase/crashlytics
 
+## 0.2.1
+
+### Patch Changes
+
+- [`8080b94`](https://github.com/firebase/firebase-js-sdk/commit/8080b94b674931ed5131d7471890a16817298f39) [#10664](https://github.com/firebase/firebase-js-sdk/pull/10664) - Improve collection of app version string for Crashlytics
+
+- [`ef88796`](https://github.com/firebase/firebase-js-sdk/commit/ef887969e32a3ebc52d49f0be1d463748205db04) [#10752](https://github.com/firebase/firebase-js-sdk/pull/10752) - Add client-side session sampling: the SDK fetches the app's telemetry configuration, drops telemetry for unsampled sessions on-device, and stamps `session.sampling.rate` on exported logs and spans.
+
+- [`5b2e788`](https://github.com/firebase/firebase-js-sdk/commit/5b2e788c0207c20540bdd8a2295627d1845e9835) [#10717](https://github.com/firebase/firebase-js-sdk/pull/10717) - Implemented `SpanProcessor` directly in `OnErrorSpanProcessor` instead of extending `BatchSpanProcessor`, removing redundant span queueing and flush timers.
+
+- [`15799da`](https://github.com/firebase/firebase-js-sdk/commit/15799daaa1a95751c5dbbce6a33d6c61f5b53ee8) [#10703](https://github.com/firebase/firebase-js-sdk/pull/10703) - Removed unused `@opentelemetry/exporter-logs-otlp-http` and `@opentelemetry/exporter-trace-otlp-proto` dependencies.
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/util@1.15.4
+  - @firebase/installations@0.6.25
+  - @firebase/component@0.7.6
+
 ## 0.2.0
 
 ### Minor Changes

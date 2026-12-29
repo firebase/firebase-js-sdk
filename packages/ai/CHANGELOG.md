@@ -1,5 +1,24 @@
 # @firebase/ai
 
+## 3.2.0
+
+### Minor Changes
+
+- [`a763b47`](https://github.com/firebase/firebase-js-sdk/commit/a763b47128a76c703bdfa4e2710ee2a8745cf951) [#10643](https://github.com/firebase/firebase-js-sdk/pull/10643) (fixes [#10635](https://github.com/firebase/firebase-js-sdk/issues/10635)) - Fixed `InferenceMode.ONLY_ON_DEVICE` sending requests to the cloud when the on-device model API isn't available (for example, in browsers without Chrome's `LanguageModel` API, or in Node). `generateContent()`, `generateContentStream()`, chat, and `initializeDeviceModel()` now throw an `AIError` with code `API_NOT_ENABLED`, and `countTokens()` throws its existing `UNSUPPORTED` error.
+
+  In `ONLY_ON_DEVICE` mode, inference methods also now throw an `AIError` with the new code `DEVICE_MODEL_NOT_INITIALIZED` if the on-device model needs to be downloaded and `initializeDeviceModel()` hasn't been called to start the download.
+
+### Patch Changes
+
+- [`8fec55e`](https://github.com/firebase/firebase-js-sdk/commit/8fec55e05abbd5bd807be274d8ea9e4c0639641c) [#10723](https://github.com/firebase/firebase-js-sdk/pull/10723) - Fixed an issue where App Check and Auth tokens were never attached to AI requests if `getAI()` was called before `initializeAppCheck()` or `getAuth()`. These tokens are now sent as soon as App Check or Auth is initialized, even if that happens after `getAI()` or `getGenerativeModel()`.
+
+- [`6ae441a`](https://github.com/firebase/firebase-js-sdk/commit/6ae441ab3b503e4173e628a518180229951f4fca) [#10399](https://github.com/firebase/firebase-js-sdk/pull/10399) - Preserve `usageMetadata` (token counts) on the aggregated response in streaming content generation.
+
+- Updated dependencies [[`06fa13b`](https://github.com/firebase/firebase-js-sdk/commit/06fa13b3d8b0dfbb974e9f7948523883a1af9b71), [`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/app-check-interop-types@0.3.6
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
 ## 3.1.0
 
 ### Minor Changes

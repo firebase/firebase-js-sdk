@@ -1,6 +1,7 @@
 {
   "name": "firebase-dataconnect-kokoro-test",
   "version": "1.0.0",
+  "private": true,
   "description": "",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
@@ -17,5 +18,8 @@
   },
   "dependencies": {
     "firebase": "latest"
-  }
+  },
+  "workspaces": [
+    "dataconnect-generated/js/*"
+  ]
 }

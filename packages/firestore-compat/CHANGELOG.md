@@ -1,5 +1,14 @@
 # @firebase/firestore-compat
 
+## 0.4.19
+
+### Patch Changes
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4), [`b614826`](https://github.com/firebase/firebase-js-sdk/commit/b61482639cc492cb69d7ddcab3a6e2e786361d1b), [`cb84bcb`](https://github.com/firebase/firebase-js-sdk/commit/cb84bcbe923fdeca8f52cfdc1086cb015f7e3eaf), [`c892af1`](https://github.com/firebase/firebase-js-sdk/commit/c892af1683ac9e57ab978af2ff7a3c608dcaf27b), [`059eb62`](https://github.com/firebase/firebase-js-sdk/commit/059eb62a113def2fb6bdc87750e63369d620c4e4), [`6e8b0eb`](https://github.com/firebase/firebase-js-sdk/commit/6e8b0eb9e64365fb7c4b44359949a83f865c41c4)]:
+  - @firebase/util@1.15.4
+  - @firebase/firestore@4.21.0
+  - @firebase/component@0.7.6
+
 ## 0.4.18
 
 ### Patch Changes

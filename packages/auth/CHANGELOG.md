@@ -1,5 +1,25 @@
 # @firebase/auth
 
+## 1.13.13
+
+### Patch Changes
+
+- [`5cced22`](https://github.com/firebase/firebase-js-sdk/commit/5cced22ec950f7d79a935162259c901fcbcefddb) [#10779](https://github.com/firebase/firebase-js-sdk/pull/10779) (fixes [#10407](https://github.com/firebase/firebase-js-sdk/issues/10407)) - Fixed an issue where `signInWithPopup()`, `linkWithPopup()`, and `reauthenticateWithPopup()` could reject with `auth/popup-closed-by-user` and log an unhandled `INTERNAL ASSERTION FAILED: Pending promise was never set` error, even though sign-in succeeded, when sign-in took more than 8 seconds to finish after the popup closed (#10407). When a user closes the popup, `auth/popup-closed-by-user` is now reported about 6 seconds sooner (#8061).
+
+- [`b72f9dc`](https://github.com/firebase/firebase-js-sdk/commit/b72f9dc6a52f473a906926f6a4b39b7e633ded40) [#10780](https://github.com/firebase/firebase-js-sdk/pull/10780) - Fixed an issue where Auth stopped refreshing ID tokens in the background after a temporary server error (HTTP `429` or `5xx`, `auth/too-many-requests`, `auth/quota-exceeded`, or `auth/try-again-later`). Auth now retries these errors with exponential backoff, and background refresh can start again after a permanent error instead of staying off for the rest of the session.
+
+## 1.13.12
+
+### Patch Changes
+
+- [`cf27d0a`](https://github.com/firebase/firebase-js-sdk/commit/cf27d0a7a5e10c1db71c9c45fcdadfb64c6ceeac) [#10743](https://github.com/firebase/firebase-js-sdk/pull/10743) (fixes [#10691](https://github.com/firebase/firebase-js-sdk/issues/10691)) - Fixed an issue where a signed-out user could be signed back in on the next page load if IndexedDB was busy when the page started (#10691). Auth now syncs sign-in state across tabs with `BroadcastChannel` instead of polling IndexedDB every 800 ms, so background tabs no longer hold IndexedDB locks that block other tabs (#10540). While IndexedDB stays blocked, `signOut()` now rejects with `auth/internal-error` instead of appearing to succeed.
+
+- [`f889cf1`](https://github.com/firebase/firebase-js-sdk/commit/f889cf1dfd6ada9759e183090596eb0f307e4045) [#10765](https://github.com/firebase/firebase-js-sdk/pull/10765) (fixes [#10764](https://github.com/firebase/firebase-js-sdk/issues/10764)) - Fix `@firebase/auth/web-extension` (and `firebase/auth/web-extension`) TypeScript type definitions and runtime exports: fix `"types:"` typos in `package.json` `exports`, re-export `./index.shared` from `index.web-extension.ts` so public types and enum maps (`FactorId`, `ProviderId`, `SignInMethod`, `OperationType`, `ActionCodeOperation`) are exported, and emit the web-extension `.d.ts` rollup under `dist/web-extension-cjs/` for CommonJS compatibility under `moduleResolution: node16`/`nodenext`.
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
 ## 1.13.11
 
 ### Patch Changes

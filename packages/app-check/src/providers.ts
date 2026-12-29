@@ -29,15 +29,15 @@ import {
 } from './client';
 import { ONE_DAY } from './constants';
 import { AppCheckError, ERROR_FACTORY } from './errors';
-import { CustomProviderOptions } from './public-types';
+import { logger } from './logger';
+import { AppCheckToken, CustomProviderOptions } from './public-types';
 import {
   getToken as getReCAPTCHAToken,
   initializeV3 as initializeRecaptchaV3,
   initializeEnterprise as initializeRecaptchaEnterprise
 } from './recaptcha';
-import { getStateReference } from './state';
 import { AppCheckProvider, AppCheckTokenInternal, ThrottleData } from './types';
-import { getDurationString } from './util';
+import { getDurationString, throwIfGivenUp } from './util';
 
 /**
  * App Check provider that can obtain a reCAPTCHA V3 token and exchange it
@@ -64,22 +64,15 @@ export class ReCaptchaV3Provider implements AppCheckProvider {
    * @internal
    */
   async getToken(
-    isLimitedUse: boolean = false
+    isLimitedUse: boolean = false,
+    signal?: AbortSignal
   ): Promise<AppCheckTokenInternal> {
     throwIfThrottled(this._throttleData);
 
     // Top-level `getToken()` has already checked that App Check is initialized
     // and therefore this._app and this._heartbeatServiceProvider are available.
-    const attestedClaimsToken = await getReCAPTCHAToken(this._app!).catch(
-      _e => {
-        // reCaptcha.execute() throws null which is not very descriptive.
-        throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-      }
-    );
-    // Check if a failure state was set by the recaptcha "error-callback".
-    if (!getStateReference(this._app!).reCAPTCHAState?.succeeded) {
-      throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-    }
+    const attestedClaimsToken = await getReCAPTCHAToken(this._app!, signal);
+    throwIfGivenUp(signal);
     let result;
     try {
       const request = getExchangeRecaptchaV3TokenRequest(
@@ -89,9 +82,15 @@ export class ReCaptchaV3Provider implements AppCheckProvider {
       if (isLimitedUse) {
         request.body['limited_use'] = true;
       }
-      result = await exchangeToken(request, this._heartbeatServiceProvider!);
+      result = await exchangeToken(
+        request,
+        this._heartbeatServiceProvider!,
+        signal
+      );
     } catch (e) {
+      // An attempt that was given up on must not change the throttle state.
       if (
+        !signal?.aborted &&
         (e as FirebaseError).code?.includes(AppCheckError.FETCH_STATUS_ERROR)
       ) {
         this._throttleData = setBackoff(
@@ -102,14 +101,17 @@ export class ReCaptchaV3Provider implements AppCheckProvider {
           time: getDurationString(
             this._throttleData.allowRequestsAfter - Date.now()
           ),
-          httpStatus: this._throttleData.httpStatus
+          httpStatus: this._throttleData.httpStatus,
+          allowRequestsAfter: this._throttleData.allowRequestsAfter
         });
       } else {
         throw e;
       }
     }
     // If successful, clear throttle data.
-    this._throttleData = null;
+    if (!signal?.aborted) {
+      this._throttleData = null;
+    }
     return result;
   }
 
@@ -161,21 +163,14 @@ export class ReCaptchaEnterpriseProvider implements AppCheckProvider {
    * @internal
    */
   async getToken(
-    isLimitedUse: boolean = false
+    isLimitedUse: boolean = false,
+    signal?: AbortSignal
   ): Promise<AppCheckTokenInternal> {
     throwIfThrottled(this._throttleData);
     // Top-level `getToken()` has already checked that App Check is initialized
     // and therefore this._app and this._heartbeatServiceProvider are available.
-    const attestedClaimsToken = await getReCAPTCHAToken(this._app!).catch(
-      _e => {
-        // reCaptcha.execute() throws null which is not very descriptive.
-        throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-      }
-    );
-    // Check if a failure state was set by the recaptcha "error-callback".
-    if (!getStateReference(this._app!).reCAPTCHAState?.succeeded) {
-      throw ERROR_FACTORY.create(AppCheckError.RECAPTCHA_ERROR);
-    }
+    const attestedClaimsToken = await getReCAPTCHAToken(this._app!, signal);
+    throwIfGivenUp(signal);
     let result;
     try {
       const request = getExchangeRecaptchaEnterpriseTokenRequest(
@@ -185,9 +180,15 @@ export class ReCaptchaEnterpriseProvider implements AppCheckProvider {
       if (isLimitedUse) {
         request.body['limited_use'] = true;
       }
-      result = await exchangeToken(request, this._heartbeatServiceProvider!);
+      result = await exchangeToken(
+        request,
+        this._heartbeatServiceProvider!,
+        signal
+      );
     } catch (e) {
+      // An attempt that was given up on must not change the throttle state.
       if (
+        !signal?.aborted &&
         (e as FirebaseError).code?.includes(AppCheckError.FETCH_STATUS_ERROR)
       ) {
         this._throttleData = setBackoff(
@@ -198,14 +199,17 @@ export class ReCaptchaEnterpriseProvider implements AppCheckProvider {
           time: getDurationString(
             this._throttleData.allowRequestsAfter - Date.now()
           ),
-          httpStatus: this._throttleData.httpStatus
+          httpStatus: this._throttleData.httpStatus,
+          allowRequestsAfter: this._throttleData.allowRequestsAfter
         });
       } else {
         throw e;
       }
     }
     // If successful, clear throttle data.
-    this._throttleData = null;
+    if (!signal?.aborted) {
+      this._throttleData = null;
+    }
     return result;
   }
 
@@ -244,9 +248,25 @@ export class CustomProvider implements AppCheckProvider {
   /**
    * @internal
    */
-  async getToken(): Promise<AppCheckTokenInternal> {
+  async getToken(
+    isLimitedUse: boolean = false
+  ): Promise<AppCheckTokenInternal> {
     // custom provider
-    const customToken = await this._customProviderOptions.getToken();
+    let customToken: AppCheckToken;
+    if (isLimitedUse && this._customProviderOptions.getLimitedUseToken) {
+      customToken = await this._customProviderOptions.getLimitedUseToken();
+    } else {
+      if (isLimitedUse) {
+        logger.debug(
+          'A limited-use token was requested, but this CustomProvider does not implement ' +
+            'getLimitedUseToken, so getToken was invoked instead. The returned token may ' +
+            "not be suitable for the requester's limited-use scenario. If you encounter " +
+            'errors, supply getLimitedUseToken when constructing CustomProvider to return ' +
+            'a token suitable for limited-use consumption.'
+        );
+      }
+      customToken = await this._customProviderOptions.getToken();
+    }
     // Try to extract IAT from custom token, in case this token is not
     // being newly issued. JWT timestamps are in seconds since epoch.
     const issuedAtTimeSeconds = issuedAtTime(customToken.token);
@@ -276,7 +296,9 @@ export class CustomProvider implements AppCheckProvider {
     if (otherProvider instanceof CustomProvider) {
       return (
         this._customProviderOptions.getToken.toString() ===
-        otherProvider._customProviderOptions.getToken.toString()
+          otherProvider._customProviderOptions.getToken.toString() &&
+        this._customProviderOptions.getLimitedUseToken?.toString() ===
+          otherProvider._customProviderOptions.getLimitedUseToken?.toString()
       );
     } else {
       return false;
@@ -333,7 +355,8 @@ function throwIfThrottled(throttleData: ThrottleData | null): void {
       // If before, throw.
       throw ERROR_FACTORY.create(AppCheckError.THROTTLED, {
         time: getDurationString(throttleData.allowRequestsAfter - Date.now()),
-        httpStatus: throttleData.httpStatus
+        httpStatus: throttleData.httpStatus,
+        allowRequestsAfter: throttleData.allowRequestsAfter
       });
     }
   }

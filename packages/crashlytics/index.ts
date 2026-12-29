@@ -28,7 +28,15 @@ registerCrashlytics();
 
 export * from './src/api';
 export {
+  all,
   breadcrumbs,
-  unregisterLoggerInstrumentations
+  documentLoads,
+  fetchRequests,
+  lifecycleEvents,
+  navigationTimings,
+  routeChanges,
+  userActions,
+  webVitals,
+  xhrRequests
 } from './src/breadcrumbs';
 export * from './src/public-types';

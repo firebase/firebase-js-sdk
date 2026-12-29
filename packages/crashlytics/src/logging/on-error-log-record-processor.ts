@@ -21,11 +21,16 @@ import {
   LogRecordExporter,
   ReadWriteLogRecord
 } from '@opentelemetry/sdk-logs';
+import { ERROR_LOGGER_NAME } from '../constants';
 import { TelemetryStore } from '../telemetry-store';
 
 /**
  * A BatchLogRecordProcessor that buffers all log records in memory until an error occurs.
  * Once an error occurs, it releases all buffered log records to the exporter batch processor queue.
+ *
+ * Error records emitted by `recordError()` are not buffered: they go straight to the export queue,
+ * so they are exported even when they belong to a trace that has not completed yet, or when the
+ * buffer is full.
  */
 export class OnErrorLogRecordProcessor extends BatchLogRecordProcessor {
   private _store: TelemetryStore;
@@ -40,6 +45,10 @@ export class OnErrorLogRecordProcessor extends BatchLogRecordProcessor {
 
   override onEmit(logRecord: ReadWriteLogRecord): void {
     if (logRecord.attributes?.['browser.web_vital.rating'] === 'good') {
+      return;
+    }
+    if (logRecord.instrumentationScope?.name === ERROR_LOGGER_NAME) {
+      super.onEmit(logRecord);
       return;
     }
     this._store.add(logRecord);

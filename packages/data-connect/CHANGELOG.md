@@ -1,5 +1,15 @@
 ## Unreleased
 
+## 0.7.5
+
+### Patch Changes
+
+- [`5774594`](https://github.com/firebase/firebase-js-sdk/commit/5774594e08db8277e61d4ed408e325692398945c) [#10650](https://github.com/firebase/firebase-js-sdk/pull/10650) (fixes [#10630](https://github.com/firebase/firebase-js-sdk/issues/10630)) - Fix a bug where a query subscription whose initial transport connection failed was left registered, causing later subscriptions to the same query to never reach the transport.
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4)]:
+  - @firebase/util@1.15.4
+  - @firebase/component@0.7.6
+
 ## 0.7.4
 
 ### Patch Changes

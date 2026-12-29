@@ -55,7 +55,12 @@ export class AppCheckService
     ) {
       provider = siteKeyOrProvider;
     } else {
-      provider = new CustomProvider({ getToken: siteKeyOrProvider.getToken });
+      provider = new CustomProvider({
+        getToken: siteKeyOrProvider.getToken,
+        ...(siteKeyOrProvider.getLimitedUseToken
+          ? { getLimitedUseToken: siteKeyOrProvider.getLimitedUseToken }
+          : {})
+      });
     }
     this._delegate = initializeAppCheck(this.app, {
       provider,

@@ -45,8 +45,7 @@ const buildPlugins = [
     abortOnError: false,
     tsconfigOverride: {
       compilerOptions: {
-        rootDir: '..',
-        paths: {}
+        rootDir: '..'
       },
       exclude: [...(tsconfig.exclude || []), 'test/**', '**/*.test.ts']
     }

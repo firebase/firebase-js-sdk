@@ -37,6 +37,7 @@ import {
   DEFAULT_SETTINGS,
   TARGET_DB_ID
 } from '../integration/util/settings';
+import { attachTestAuthIfConfigured } from '../util/test_auth';
 
 let appCount = 0;
 
@@ -49,6 +50,7 @@ export async function withTestDbSettings(
     { apiKey: 'fake-api-key', projectId },
     'test-app-' + appCount++
   );
+  attachTestAuthIfConfigured(app);
 
   const firestore = initializeFirestore(app, settings, TARGET_DB_ID);
   return fn(firestore);

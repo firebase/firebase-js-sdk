@@ -21,6 +21,16 @@ import { AIService } from '../service';
 import { initApiSettings } from './utils';
 import { fakeAI } from '../../test-utils/get-fake-firebase-services';
 
+interface MutableFakeAI extends AI {
+  appCheck: {
+    getToken: ReturnType<typeof vi.fn>;
+    getLimitedUseToken: ReturnType<typeof vi.fn>;
+  } | null;
+  auth: {
+    getToken: ReturnType<typeof vi.fn>;
+  } | null;
+}
+
 describe('initApiSettings', () => {
   it('calls regular app check token when option is set', async () => {
     const getTokenStub = vi.fn().mockResolvedValue(undefined);
@@ -117,5 +127,72 @@ describe('initApiSettings', () => {
     } catch (e) {
       expect((e as AIError).code).to.equal(AIErrorCode.NO_APP_ID);
     }
+  });
+  it('lazily resolves appCheck per request for standard tokens', async () => {
+    const mutableAI: MutableFakeAI = {
+      ...fakeAI,
+      options: { useLimitedUseAppCheckTokens: false },
+      appCheck: null,
+      auth: null
+    };
+    const apiSettings = initApiSettings(mutableAI);
+    expect(await apiSettings.getAppCheckToken!()).toBeUndefined();
+
+    const getTokenStub = vi.fn().mockResolvedValue({ token: 'standard-token' });
+    const getLimitedUseTokenStub = vi.fn();
+    mutableAI.appCheck = {
+      getToken: getTokenStub,
+      getLimitedUseToken: getLimitedUseTokenStub
+    };
+
+    expect(await apiSettings.getAppCheckToken!()).toEqual({
+      token: 'standard-token'
+    });
+    expect(getTokenStub).toHaveBeenCalledTimes(1);
+    expect(getLimitedUseTokenStub).not.toHaveBeenCalled();
+  });
+  it('lazily resolves appCheck per request for limited-use tokens', async () => {
+    const mutableAI: MutableFakeAI = {
+      ...fakeAI,
+      options: { useLimitedUseAppCheckTokens: true },
+      appCheck: null,
+      auth: null
+    };
+    const apiSettings = initApiSettings(mutableAI);
+    expect(await apiSettings.getAppCheckToken!()).toBeUndefined();
+
+    const getTokenStub = vi.fn();
+    const getLimitedUseTokenStub = vi
+      .fn()
+      .mockResolvedValue({ token: 'limited-token' });
+    mutableAI.appCheck = {
+      getToken: getTokenStub,
+      getLimitedUseToken: getLimitedUseTokenStub
+    };
+
+    expect(await apiSettings.getAppCheckToken!()).toEqual({
+      token: 'limited-token'
+    });
+    expect(getLimitedUseTokenStub).toHaveBeenCalledTimes(1);
+    expect(getTokenStub).not.toHaveBeenCalled();
+  });
+  it('lazily resolves auth per request', async () => {
+    const mutableAI: MutableFakeAI = {
+      ...fakeAI,
+      appCheck: null,
+      auth: null
+    };
+    const apiSettings = initApiSettings(mutableAI);
+    expect(await apiSettings.getAuthToken!()).toBeNull();
+
+    const getTokenStub = vi
+      .fn()
+      .mockResolvedValue({ accessToken: 'auth-token' });
+    mutableAI.auth = { getToken: getTokenStub };
+
+    expect(await apiSettings.getAuthToken!()).toEqual({
+      accessToken: 'auth-token'
+    });
+    expect(getTokenStub).toHaveBeenCalledTimes(1);
   });
 });

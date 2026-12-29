@@ -15,34 +15,136 @@
  * limitations under the License.
  */
 
-import fs from 'fs';
+import https from 'https';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import ts from 'typescript';
 import createBaseConfig, {
-  applyProjectDefaults
+  applyProjectDefaults,
+  isCoverageEnabled
 } from '../../config/vitest.base.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// The `test-firestore` job in `.github/workflows/test-all.yml` runs
-// `find ./packages/firestore/coverage -type f -name "lcov.info"`, which fails
-// if the `coverage` directory does not exist. Create an empty placeholder in CI
-// until Vitest coverage is configured.
-// TODO: Re-enable test coverage reporting across all migrated packages as a
-// follow-up task after the main unit test migration is complete.
-if (process.env.CI) {
-  const coverageDir = path.resolve(__dirname, 'coverage');
-  fs.mkdirSync(coverageDir, { recursive: true });
-  const lcovPath = path.resolve(coverageDir, 'lcov.info');
-  if (!fs.existsSync(lcovPath)) {
-    fs.writeFileSync(lcovPath, '');
-  }
+const SANDBOX_PROXY_PREFIX = '/__firestore_sandbox_proxy';
+const SANDBOX_PROXY_URL_RE =
+  /^\/([a-z0-9-]+\.sandbox\.googleapis\.com)(\/.*)$/i;
+const STRIPPED_REQ_HEADERS = new Set([
+  'host',
+  'origin',
+  'referer',
+  'cookie',
+  'connection',
+  'keep-alive',
+  'proxy-connection',
+  'upgrade',
+  'sec-fetch-site',
+  'sec-fetch-mode',
+  'sec-fetch-dest',
+  'sec-ch-ua',
+  'sec-ch-ua-mobile',
+  'sec-ch-ua-platform'
+]);
+const STRIPPED_RES_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+  'upgrade',
+  'alt-svc'
+]);
+
+/**
+ * Same-origin Vite dev server proxy for `https://*.sandbox.googleapis.com`
+ * used by browser tests when `FIRESTORE_TARGET_BACKEND === 'nightly'`
+ * and `FIRESTORE_ACCESS_TOKEN` is set (nightly CI).
+ * Attaches the `Authorization: Bearer` header server-side in Node so browser
+ * requests avoid unauthenticated cross-origin CORS preflights.
+ */
+function sandboxAuthProxyPlugin(accessToken) {
+  return {
+    name: 'firestore-sandbox-auth-proxy',
+    configureServer(server) {
+      const agent = new https.Agent({ keepAlive: true, maxSockets: 64 });
+      server.httpServer?.once('close', () => agent.destroy());
+
+      server.middlewares.use(SANDBOX_PROXY_PREFIX, (req, res) => {
+        const match = SANDBOX_PROXY_URL_RE.exec(req.url || '');
+        if (!match) {
+          res.statusCode = 400;
+          res.end('Invalid sandbox proxy target');
+          return;
+        }
+        const [, targetHost, targetPath] = match;
+
+        const headers = {};
+        for (const [key, value] of Object.entries(req.headers)) {
+          const lower = key.toLowerCase();
+          if (value !== undefined && !STRIPPED_REQ_HEADERS.has(lower)) {
+            headers[lower] = value;
+          }
+        }
+        headers.host = targetHost;
+        if (!headers.authorization) {
+          headers.authorization = `Bearer ${accessToken}`;
+        }
+
+        const upstreamReq = https.request(
+          {
+            protocol: 'https:',
+            hostname: targetHost,
+            port: 443,
+            method: req.method,
+            path: targetPath,
+            headers,
+            agent
+          },
+          upstreamRes => {
+            const responseHeaders = {};
+            for (const [key, value] of Object.entries(upstreamRes.headers)) {
+              const lower = key.toLowerCase();
+              if (value !== undefined && !STRIPPED_RES_HEADERS.has(lower)) {
+                responseHeaders[lower] = value;
+              }
+            }
+            res.socket?.setNoDelay(true);
+            res.writeHead(upstreamRes.statusCode || 502, responseHeaders);
+            res.flushHeaders();
+            upstreamRes.pipe(res);
+            upstreamRes.on('error', err => {
+              if (!res.destroyed) {
+                res.destroy(err);
+              }
+            });
+          }
+        );
+
+        upstreamReq.setTimeout(0);
+        upstreamReq.on('error', err => {
+          if (!res.headersSent) {
+            res.statusCode = 502;
+            res.end(`Sandbox proxy error: ${err.message}`);
+          } else if (!res.destroyed) {
+            res.destroy(err);
+          }
+        });
+
+        req.on('aborted', () => upstreamReq.destroy());
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            upstreamReq.destroy();
+          }
+        });
+
+        req.pipe(upstreamReq);
+      });
+    }
+  };
 }
 
 function stripTypeExportsPlugin() {
   // TODO: Use ts.transpileModule per file, for speed
   let program;
+  const enableSourceMap = isCoverageEnabled();
   return {
     name: 'strip-type-exports',
     enforce: 'pre',
@@ -63,7 +165,8 @@ function stripTypeExportsPlugin() {
           ...parsedConfig.options,
           module: ts.ModuleKind.ESNext,
           target: ts.ScriptTarget.ESNext,
-          sourceMap: false,
+          sourceMap: enableSourceMap,
+          inlineSources: enableSourceMap,
           inlineSourceMap: false
         });
       }
@@ -72,13 +175,24 @@ function stripTypeExportsPlugin() {
         return null;
       }
       let emittedCode = null;
+      let emittedMap = null;
       program.emit(sf, (fileName, data) => {
         if (fileName.endsWith('.js')) {
           emittedCode = data;
+        } else if (fileName.endsWith('.js.map')) {
+          emittedMap = data;
         }
       });
       if (emittedCode !== null) {
-        return { code: emittedCode, map: null };
+        let map = null;
+        if (emittedMap) {
+          map = JSON.parse(emittedMap);
+          // tsc writes `sources` relative to the outDir output path; point them
+          // at the module itself so Vite and coverage resolve the right file.
+          map.sources = [cleanId];
+          delete map.sourceRoot;
+        }
+        return { code: emittedCode, map };
       }
       return null;
     }
@@ -137,6 +251,11 @@ const hasExplicitSuiteArg = process.argv.some(
   arg => arg.includes('test/integration') || arg.includes('test/lite')
 );
 
+const nightlyAccessToken =
+  process.env.FIRESTORE_TARGET_BACKEND === 'nightly'
+    ? process.env.FIRESTORE_ACCESS_TOKEN
+    : undefined;
+
 config.test.projects = config.test.projects.map(project => {
   const isBrowser = project.test?.name === 'browser';
   const platformDir = isLite ? `${project.test.name}_lite` : project.test.name;
@@ -145,6 +264,11 @@ config.test.projects = config.test.projects.map(project => {
   if (!isBrowser && process.env.USE_MOCK_PERSISTENCE === 'YES') {
     setupFiles.unshift(
       path.resolve(__dirname, 'test/util/node_persistence.ts')
+    );
+  }
+  if (isBrowser && nightlyAccessToken) {
+    setupFiles.unshift(
+      path.resolve(__dirname, 'test/util/browser_sandbox_auth.ts')
     );
   }
 
@@ -171,6 +295,7 @@ config.test.projects = config.test.projects.map(project => {
               FIRESTORE_TARGET_DB_ID: process.env.FIRESTORE_TARGET_DB_ID,
               RUN_ENTERPRISE_TESTS: process.env.RUN_ENTERPRISE_TESTS,
               FIRESTORE_TARGET_BACKEND: process.env.FIRESTORE_TARGET_BACKEND,
+              FIRESTORE_ACCESS_TOKEN: nightlyAccessToken,
               FIRESTORE_EMULATOR_PORT: process.env.FIRESTORE_EMULATOR_PORT,
               FIRESTORE_EMULATOR_PROJECT_ID:
                 process.env.FIRESTORE_EMULATOR_PROJECT_ID,
@@ -198,7 +323,10 @@ config.test.projects = config.test.projects.map(project => {
     plugins: [
       ...(project.plugins || []),
       platformBase64Plugin(isBrowser),
-      ...(isBrowser ? [stripTypeExportsPlugin()] : [])
+      ...(isBrowser ? [stripTypeExportsPlugin()] : []),
+      ...(isBrowser && nightlyAccessToken
+        ? [sandboxAuthProxyPlugin(nightlyAccessToken)]
+        : [])
     ],
     resolve: {
       ...project.resolve,
@@ -213,24 +341,7 @@ config.test.projects = config.test.projects.map(project => {
     test: {
       ...project.test,
       setupFiles,
-      ...(isBrowser
-        ? {
-            browser: {
-              ...project.test.browser,
-              instances: [
-                {
-                  browser:
-                    process.env.BROWSERS === 'WebkitHeadless'
-                      ? 'webkit'
-                      : process.env.BROWSERS === 'Firefox'
-                        ? 'firefox'
-                        : 'chromium'
-                }
-              ]
-            },
-            isolate: false
-          }
-        : {}),
+      ...(isBrowser ? { isolate: false } : {}),
       ...(isLite ? { include: ['test/lite/**/*.test.ts'] } : {}),
       exclude
     }

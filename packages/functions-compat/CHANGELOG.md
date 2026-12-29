@@ -1,5 +1,14 @@
 # @firebase/functions-compat
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [[`0a0f0a7`](https://github.com/firebase/firebase-js-sdk/commit/0a0f0a72fe1e509d29c99f1efbaebf57b81048a4), [`6f79a31`](https://github.com/firebase/firebase-js-sdk/commit/6f79a318f0f71e1dfad2028ae5d255c06c70ba55)]:
+  - @firebase/util@1.15.4
+  - @firebase/functions@0.15.0
+  - @firebase/component@0.7.6
+
 ## 0.5.0
 
 ### Minor Changes

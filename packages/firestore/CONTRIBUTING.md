@@ -65,8 +65,8 @@ Use these variables to change the target backend or database:
 - **`FIRESTORE_TARGET_BACKEND`**: Set to `emulator`, `prod`, or `nightly`. `nightly` is only available to Googlers.
 - **`FIRESTORE_TARGET_DB_ID`**: Targets a specific database ID (default is `(default)`).
 - **`--firestoreEdition=enterprise`**: Enables enterprise-specific tests (sets `RUN_ENTERPRISE_TESTS=true`).
-- **`BROWSERS`**: (Browser tests only) A comma-separated list of browsers: `ChromeHeadless`, `Firefox`, `WebkitHeadless`.
-  - Example: `BROWSERS=Firefox,WebkitHeadless yarn test:browser`
+- **`BROWSERS`**: (Browser tests only) A comma-separated list of browsers: `chromium`, `firefox`, `webkit`.
+  - Example: `BROWSERS=firefox,webkit yarn test:browser`
 
 ### Persistence
 

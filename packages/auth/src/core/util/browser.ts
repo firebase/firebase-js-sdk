@@ -156,12 +156,18 @@ export function _isMobileBrowser(ua: string = getUA()): boolean {
   );
 }
 
-export function _isIframe(): boolean {
+export function _isIframe(win?: Window): boolean {
+  const targetWindow =
+    win ?? (typeof window !== 'undefined' ? window : undefined);
+  if (!targetWindow) {
+    return false;
+  }
   try {
     // Check that the current window is not the top window.
     // If so, return true.
-    return !!(window && window !== window.top);
+    return targetWindow !== targetWindow.top;
   } catch (e) {
-    return false;
+    // Accessing window.top can throw in restricted cross-origin iframes.
+    return true;
   }
 }
