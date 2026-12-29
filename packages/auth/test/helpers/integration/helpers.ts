@@ -19,9 +19,13 @@ import { FirebaseServerApp, deleteApp, initializeApp } from '@firebase/app';
 // eslint-disable-next-line import/no-extraneous-dependencies
 import { Auth, User } from '@firebase/auth';
 
-import { getAuth, connectAuthEmulator } from '../../../'; // Use browser OR node dist entrypoint depending on test env.
+import {
+  getAuth,
+  connectAuthEmulator,
+  createUserWithEmailAndPassword
+} from '../../../'; // Use browser OR node dist entrypoint depending on test env.
 import { _generateEventId } from '../../../src/core/util/event_id';
-import { getAppConfig, getEmulatorUrl } from './settings';
+import { getAppConfig, getEmulatorUrl, PROJECT_ID } from './settings';
 import { resetEmulator } from './emulator_rest_helpers';
 // @ts-ignore - ignore types since this is only used in tests.
 import totp from 'totp-generator';
@@ -34,6 +38,10 @@ interface IntegrationTestAuth extends Auth {
 
 export function randomEmail(): string {
   return `${_generateEventId('test.email.')}@test.com`;
+}
+
+export function randomPassword(): string {
+  return _generateEventId('aA0!');
 }
 
 export function getTestInstance(requireEmulator = false): Auth {
@@ -71,12 +79,10 @@ export function getTestInstance(requireEmulator = false): Auth {
       } else {
         // Clear out any new users that were created in the course of the test
         for (const user of createdUsers) {
-          if (!user.email?.includes('donotdelete')) {
-            try {
-              await user.delete();
-            } catch {
-              // Best effort. Maybe the test already deleted the user ¯\_(ツ)_/¯
-            }
+          try {
+            await user.delete();
+          } catch {
+            // Best effort. Maybe the test already deleted the user ¯\_(ツ)_/¯
           }
         }
       }
@@ -148,10 +154,54 @@ export function getTotpCode(
 
   return token;
 }
-export const email = 'totpuser-donotdelete@test.com';
-export const password = 'password';
-//1000000 is always incorrect since it has 7 digits and we expect 6.
+// 1000000 is always incorrect since it has 7 digits and we expect 6.
 export const incorrectTotpCode = '1000000';
+
+/**
+ * Marks an ephemeral `test.email.*@test.com` user's email as verified via the
+ * project's `verifyTestUserEmail` Cloud Function.
+ */
+export async function verifyUserEmail(user: User): Promise<void> {
+  if (getEmulatorUrl()) {
+    throw new Error(
+      'verifyUserEmail is only supported against the production backend.'
+    );
+  }
+
+  const idToken = await user.getIdToken();
+  const response = await fetch(
+    `https://us-central1-${PROJECT_ID}.cloudfunctions.net/verifyTestUserEmail`,
+    {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${idToken}`
+      }
+    }
+  );
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(
+      `verifyTestUserEmail failed with status ${response.status}: ${body}`
+    );
+  }
+
+  await user.getIdToken(true);
+  await user.reload();
+}
+
+/**
+ * Creates an ephemeral email/password user on the production backend and marks
+ * its email address as verified.
+ */
+export async function createVerifiedEmailPasswordUser(
+  auth: Auth
+): Promise<{ user: User; email: string; password: string }> {
+  const email = randomEmail();
+  const password = randomPassword();
+  const { user } = await createUserWithEmailAndPassword(auth, email, password);
+  await verifyUserEmail(user);
+  return { user, email, password };
+}
 
 /**
  * Generates a valid password for the project or tenant password policy in the Auth instance.
