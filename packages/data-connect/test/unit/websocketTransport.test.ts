@@ -192,6 +192,69 @@ describe('WebSocketTransport', () => {
     });
   });
 
+  describe('superseded sockets', () => {
+    it('should ignore a late onclose from a replaced socket', async () => {
+      const first = transport.openConnection();
+      const socketA = transport.connection!;
+      await socketA.simulateOpen();
+      await first;
+
+      // Close socket A locally; its close event has not fired yet.
+      await transport.closeConnection();
+      expect(transport.connection).toBeUndefined();
+
+      // A new send opens socket B.
+      const second = transport.openConnection();
+      const socketB = transport.connection!;
+      expect(socketB).not.toBe(socketA);
+      await socketB.simulateOpen();
+      await second;
+
+      const rejectSpy = vi.spyOn(transport, 'rejectAllRequests');
+      // Socket A's late close must not tear down socket B.
+      await socketA.simulateClose();
+
+      expect(transport.connection).toBe(socketB);
+      expect(transport.streamIsReady).toBe(true);
+      expect(rejectSpy).not.toHaveBeenCalled();
+    });
+
+    it('should ignore a late onerror and onmessage from a replaced socket', async () => {
+      const first = transport.openConnection();
+      const socketA = transport.connection!;
+      await socketA.simulateOpen();
+      await first;
+      await transport.closeConnection();
+
+      const second = transport.openConnection();
+      const socketB = transport.connection!;
+      await socketB.simulateOpen();
+      await second;
+
+      await socketA.simulateError(new Error('late error'));
+      await socketA.simulateMessage('not json');
+
+      expect(transport.connection).toBe(socketB);
+      expect(socketB.close).not.toHaveBeenCalled();
+    });
+
+    it('should reject a pending attempt when its socket is replaced and closes', async () => {
+      const pending = transport.openConnection();
+      const socketA = transport.connection!;
+      const settled = expect(pending).rejects.toThrow();
+      await transport.closeConnection();
+
+      const second = transport.openConnection();
+      const socketB = transport.connection!;
+      await socketA.simulateClose();
+      await settled;
+
+      await socketB.simulateOpen();
+      await expect(second).resolves.not.toThrow();
+      expect(transport.connection).toBe(socketB);
+    });
+  });
+
   describe('sendMessage', () => {
     const payload: DataConnectStreamRequest<unknown> = {
       requestId: '1',
