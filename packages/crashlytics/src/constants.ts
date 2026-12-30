@@ -154,3 +154,15 @@ export const WEB_VITAL_EVENT_NAME = 'browser.web_vital';
 
 /** OpenTelemetry attribute key for the Web Vital metric name (`cls`, `fcp`, `inp`, `lcp`, `ttfb`). */
 export const WEB_VITAL_NAME_ATTR = 'browser.web_vital.name';
+
+/** OpenTelemetry event name emitted by `NavigationTimingInstrumentation`. */
+export const NAVIGATION_TIMING_EVENT_NAME = 'browser.navigation_timing';
+
+/** OpenTelemetry attribute key for the navigation timing type (`navigate`, `reload`, `back_forward`, `prerender`). */
+export const NAVIGATION_TIMING_TYPE_ATTR = 'browser.navigation_timing.type';
+
+/** OpenTelemetry span name emitted by `DocumentLoadInstrumentation` for page loads. */
+export const DOCUMENT_LOAD_SPAN_NAME = 'documentLoad';
+
+/** OpenTelemetry span name emitted by `DocumentLoadInstrumentation` for the main document fetch. */
+export const DOCUMENT_FETCH_SPAN_NAME = 'documentFetch';

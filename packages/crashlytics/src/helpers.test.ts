@@ -28,7 +28,8 @@ import {
   isClientConfigUrl,
   isOtlpExportUrl,
   sanitizeUrlsInJson,
-  stripUrlQueryAndFragment
+  stripUrlQueryAndFragment,
+  templateUrlPathname
 } from './helpers';
 import { AUTO_CONSTANTS } from './auto-constants';
 import { CrashlyticsService } from './service';
@@ -607,6 +608,95 @@ describe('helpers', () => {
       expect(isClientConfigUrl(null)).toBe(false);
       expect(isClientConfigUrl(12345)).toBe(false);
       expect(isClientConfigUrl('')).toBe(false);
+    });
+  });
+
+  describe('templateUrlPathname', () => {
+    it('should keep https origin and replace pathname while preserving query and fragment', () => {
+      expect(
+        templateUrlPathname(
+          'https://app.example.com/users/12345/profile?page=2&token=abc#bio',
+          '/users/:id/profile'
+        )
+      ).toBe('https://app.example.com/users/:id/profile?page=2&token=abc#bio');
+    });
+
+    it('should keep http origin and replace pathname', () => {
+      expect(
+        templateUrlPathname(
+          'http://app.example.com/users/123?page=2#top',
+          '/users/:id'
+        )
+      ).toBe('http://app.example.com/users/:id?page=2#top');
+    });
+
+    it('should preserve non-default port in origin', () => {
+      expect(
+        templateUrlPathname(
+          'https://app.example.com:8443/users/123?page=2#top',
+          '/users/:id'
+        )
+      ).toBe('https://app.example.com:8443/users/:id?page=2#top');
+    });
+
+    it('should handle root route pattern', () => {
+      expect(
+        templateUrlPathname('https://app.example.com/users/123?page=2', '/')
+      ).toBe('https://app.example.com/?page=2');
+    });
+
+    it('should normalize route patterns without a leading slash', () => {
+      expect(
+        templateUrlPathname(
+          'https://app.example.com/users/123?page=2',
+          'users/:id'
+        )
+      ).toBe('https://app.example.com/users/:id?page=2');
+    });
+
+    it('should preserve dynamic bracket and wildcard syntax without percent-encoding', () => {
+      expect(
+        templateUrlPathname(
+          'https://app.example.com/users/123/docs/a/b',
+          '/users/[id]/docs/:parts*'
+        )
+      ).toBe('https://app.example.com/users/[id]/docs/:parts*');
+    });
+
+    it('should preserve fragment-before-query suffix', () => {
+      expect(
+        templateUrlPathname(
+          'https://app.example.com/users/123#section?page=2',
+          '/users/:id'
+        )
+      ).toBe('https://app.example.com/users/:id#section?page=2');
+    });
+
+    it('should return original URL unchanged when pathname is empty', () => {
+      expect(
+        templateUrlPathname('https://app.example.com/users/123?page=2', '')
+      ).toBe('https://app.example.com/users/123?page=2');
+    });
+
+    it('should return original URL unchanged for unparseable, relative, or non-http(s) URLs', () => {
+      expect(templateUrlPathname('not-a-url', '/users/:id')).toBe('not-a-url');
+      expect(templateUrlPathname('/users/123?page=2', '/users/:id')).toBe(
+        '/users/123?page=2'
+      );
+      expect(
+        templateUrlPathname('file:///Users/alice/index.html', '/users/:id')
+      ).toBe('file:///Users/alice/index.html');
+      expect(templateUrlPathname('about:blank', '/users/:id')).toBe(
+        'about:blank'
+      );
+      expect(
+        templateUrlPathname(
+          'blob:https://app.example.com/550e8400-e29b-41d4-a716-446655440000',
+          '/users/:id'
+        )
+      ).toBe(
+        'blob:https://app.example.com/550e8400-e29b-41d4-a716-446655440000'
+      );
     });
   });
 

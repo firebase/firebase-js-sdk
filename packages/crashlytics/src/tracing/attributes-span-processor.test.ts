@@ -196,6 +196,144 @@ describe('FirebaseAttributesSpanProcessor', () => {
     expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(fullUrl);
   });
 
+  describe('url.full templating', () => {
+    it.each(['documentLoad', 'documentFetch'])(
+      'should template url.full in onEnd and strip query/fragment on %s spans when redactUrls is true',
+      spanName => {
+        attributesStore.setRoutePathProvider(() => '/users/:id');
+        const processor = new FirebaseAttributesSpanProcessor(
+          attributesStore,
+          true
+        );
+        const mockSpan = {
+          name: spanName,
+          attributes: {} as Record<string, unknown>,
+          setAttribute: (key: string, value: unknown) => {
+            mockSpan.attributes[key] = value;
+          }
+        };
+
+        // Mirrors DocumentLoadInstrumentation: startSpan() -> setAttribute(url.full) -> end()
+        processor.onStart(mockSpan as unknown as Span, ROOT_CONTEXT);
+        mockSpan.setAttribute(
+          ATTR_URL_FULL,
+          'https://app.example.com/users/12345?page=2#bio'
+        );
+        processor.onEnd(mockSpan as unknown as ReadableSpan);
+
+        expect(mockSpan.attributes[SPAN_ATTR_KEY.APP_SCREEN_ID]).toBe(
+          '/users/:id'
+        );
+        expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(
+          'https://app.example.com/users/:id'
+        );
+      }
+    );
+
+    it.each(['documentLoad', 'documentFetch'])(
+      'should template url.full in onEnd and preserve query/fragment on %s spans when redactUrls is false',
+      spanName => {
+        attributesStore.setRoutePathProvider(() => '/users/:id');
+        const processor = new FirebaseAttributesSpanProcessor(
+          attributesStore,
+          false
+        );
+        const mockSpan = {
+          name: spanName,
+          attributes: {} as Record<string, unknown>,
+          setAttribute: (key: string, value: unknown) => {
+            mockSpan.attributes[key] = value;
+          }
+        };
+
+        processor.onStart(mockSpan as unknown as Span, ROOT_CONTEXT);
+        mockSpan.setAttribute(
+          ATTR_URL_FULL,
+          'https://app.example.com/users/12345?page=2#bio'
+        );
+        processor.onEnd(mockSpan as unknown as ReadableSpan);
+
+        expect(mockSpan.attributes[SPAN_ATTR_KEY.APP_SCREEN_ID]).toBe(
+          '/users/:id'
+        );
+        expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(
+          'https://app.example.com/users/:id?page=2#bio'
+        );
+      }
+    );
+
+    it('should not template url.full during onStart (templating runs only in onEnd)', () => {
+      attributesStore.setRoutePathProvider(() => '/users/:id');
+      const processor = new FirebaseAttributesSpanProcessor(attributesStore);
+      const mockSpan = {
+        name: 'documentLoad',
+        attributes: {
+          [ATTR_URL_FULL]: 'https://app.example.com/users/12345'
+        } as Record<string, unknown>,
+        setAttribute: (key: string, value: unknown) => {
+          mockSpan.attributes[key] = value;
+        }
+      };
+
+      processor.onStart(mockSpan as unknown as Span, ROOT_CONTEXT);
+      expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(
+        'https://app.example.com/users/12345'
+      );
+
+      processor.onEnd(mockSpan as unknown as ReadableSpan);
+      expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(
+        'https://app.example.com/users/:id'
+      );
+    });
+
+    it('should omit app.screen.id and leave url.full pathname unchanged when no router pattern is resolved', () => {
+      const processor = new FirebaseAttributesSpanProcessor(attributesStore);
+      const mockSpan = {
+        name: 'documentLoad',
+        attributes: {} as Record<string, unknown>,
+        setAttribute: (key: string, value: unknown) => {
+          mockSpan.attributes[key] = value;
+        }
+      };
+
+      processor.onStart(mockSpan as unknown as Span, ROOT_CONTEXT);
+      mockSpan.setAttribute(
+        ATTR_URL_FULL,
+        'https://app.example.com/users/12345'
+      );
+      processor.onEnd(mockSpan as unknown as ReadableSpan);
+
+      expect(mockSpan.attributes[SPAN_ATTR_KEY.APP_SCREEN_ID]).toBeUndefined();
+      expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(
+        'https://app.example.com/users/12345'
+      );
+    });
+
+    it.each([
+      ['resourceFetch', 'https://cdn.example.com/static/app.js'],
+      ['GET', 'https://api.example.com/v1/users/12345'],
+      ['POST', 'https://api.example.com/v1/orders/67890']
+    ])(
+      'should not template url.full on non-page %s spans even when app.screen.id is set',
+      (spanName, url) => {
+        attributesStore.setRoutePathProvider(() => '/users/:id');
+        const processor = new FirebaseAttributesSpanProcessor(attributesStore);
+        const mockSpan = {
+          name: spanName,
+          attributes: { [ATTR_URL_FULL]: url } as Record<string, unknown>,
+          setAttribute: (key: string, value: unknown) => {
+            mockSpan.attributes[key] = value;
+          }
+        };
+
+        processor.onStart(mockSpan as unknown as Span, ROOT_CONTEXT);
+        processor.onEnd(mockSpan as unknown as ReadableSpan);
+
+        expect(mockSpan.attributes[ATTR_URL_FULL]).toBe(url);
+      }
+    );
+  });
+
   it('should gracefully handle forceFlush and shutdown calls', async () => {
     const processor = new FirebaseAttributesSpanProcessor(attributesStore);
     await processor.forceFlush();

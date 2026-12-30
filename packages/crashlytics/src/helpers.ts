@@ -412,6 +412,30 @@ export function isClientConfigUrl(url: unknown): boolean {
 }
 
 /**
+ * Replaces the pathname of an `http:` or `https:` URL with a templated route pattern while
+ * preserving its origin, query string, and fragment. Returns the original URL unchanged if
+ * `pathname` is empty, the URL cannot be parsed, or the URL does not use `http:` or `https:`.
+ *
+ * @internal
+ */
+export function templateUrlPathname(url: string, pathname: string): string {
+  if (!pathname) {
+    return url;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return url;
+  }
+  const normalizedPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  return `${parsed.origin}${normalizedPath}${parsed.search}${parsed.hash}`;
+}
+
+/**
  * Strips query strings and fragments from a URL by removing everything from the first `?` or `#`
  * onward.
  *

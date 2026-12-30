@@ -22,13 +22,23 @@ import {
 import { AnyValue, Context, trace } from '@opentelemetry/api';
 import { ATTR_URL_FULL } from '@opentelemetry/semantic-conventions';
 import { AttributesStore, LOG_ATTR_KEY } from '../attributes-store';
-import { WEB_VITAL_EVENT_NAME, WEB_VITAL_NAME_ATTR } from '../constants';
-import { sanitizeUrlsInJson, stripUrlQueryAndFragment } from '../helpers';
+import {
+  NAVIGATION_TIMING_EVENT_NAME,
+  NAVIGATION_TIMING_TYPE_ATTR,
+  WEB_VITAL_EVENT_NAME,
+  WEB_VITAL_NAME_ATTR
+} from '../constants';
+import {
+  sanitizeUrlsInJson,
+  stripUrlQueryAndFragment,
+  templateUrlPathname
+} from '../helpers';
 
 /**
  * An OpenTelemetry LogRecordProcessor that enriches log records with dynamic Firebase attributes
- * (such as Installation ID, active session ID, trace context, and custom attributes) and strips
- * query strings and fragments from `url.full` upon emission.
+ * (such as Installation ID, active session ID, trace context, and custom attributes), templates
+ * `url.full` with `app.screen.id` on navigation timing logs, and strips query strings and
+ * fragments from `url.full` upon emission.
  *
  * @internal
  */
@@ -61,6 +71,20 @@ export class FirebaseAttributesLogProcessor implements LogRecordProcessor {
       logRecord.attributes[LOG_ATTR_KEY.TRACE] ??=
         `projects/${this.projectId}/traces/${spanContext.traceId}`;
       logRecord.attributes[LOG_ATTR_KEY.SPAN_ID] ??= spanContext.spanId;
+    }
+
+    if (
+      logRecord.eventName === NAVIGATION_TIMING_EVENT_NAME ||
+      logRecord.attributes[NAVIGATION_TIMING_TYPE_ATTR] !== undefined
+    ) {
+      const urlFull = logRecord.attributes[ATTR_URL_FULL];
+      const screenId = logRecord.attributes[LOG_ATTR_KEY.APP_SCREEN_ID];
+      if (typeof urlFull === 'string' && typeof screenId === 'string') {
+        const templated = templateUrlPathname(urlFull, screenId);
+        if (templated !== urlFull) {
+          logRecord.attributes[ATTR_URL_FULL] = templated;
+        }
+      }
     }
 
     if (this.redactUrls) {

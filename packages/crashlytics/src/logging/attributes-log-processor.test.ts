@@ -275,6 +275,127 @@ describe('FirebaseAttributesLogProcessor', () => {
     expect(logRecord.body).toBe(rawBody);
   });
 
+  describe('url.full templating', () => {
+    it('should template url.full with app.screen.id and strip query/fragment on browser.navigation_timing logs when redactUrls is true', () => {
+      attributesStore.setRoutePathProvider(() => '/users/:id');
+      const processor = new FirebaseAttributesLogProcessor(
+        attributesStore,
+        'test-project',
+        true
+      );
+      const logRecord = {
+        eventName: 'browser.navigation_timing',
+        attributes: {
+          'browser.navigation_timing.type': 'navigate',
+          [ATTR_URL_FULL]: 'https://app.example.com/users/12345?page=2#bio'
+        }
+      } as unknown as ReadWriteLogRecord;
+
+      processor.onEmit(logRecord);
+
+      expect(logRecord.attributes?.[LOG_ATTR_KEY.APP_SCREEN_ID]).toBe(
+        '/users/:id'
+      );
+      expect(logRecord.attributes?.[ATTR_URL_FULL]).toBe(
+        'https://app.example.com/users/:id'
+      );
+    });
+
+    it('should template url.full with app.screen.id and preserve query/fragment on browser.navigation_timing logs when redactUrls is false', () => {
+      attributesStore.setRoutePathProvider(() => '/users/:id');
+      const processor = new FirebaseAttributesLogProcessor(
+        attributesStore,
+        'test-project',
+        false
+      );
+      const logRecord = {
+        eventName: 'browser.navigation_timing',
+        attributes: {
+          'browser.navigation_timing.type': 'navigate',
+          [ATTR_URL_FULL]: 'https://app.example.com/users/12345?page=2#bio'
+        }
+      } as unknown as ReadWriteLogRecord;
+
+      processor.onEmit(logRecord);
+
+      expect(logRecord.attributes?.[LOG_ATTR_KEY.APP_SCREEN_ID]).toBe(
+        '/users/:id'
+      );
+      expect(logRecord.attributes?.[ATTR_URL_FULL]).toBe(
+        'https://app.example.com/users/:id?page=2#bio'
+      );
+    });
+
+    it('should template url.full when identified by browser.navigation_timing.type attribute without eventName', () => {
+      attributesStore.setRoutePathProvider(() => '/users/:id');
+      const processor = new FirebaseAttributesLogProcessor(
+        attributesStore,
+        'test-project'
+      );
+      const logRecord = {
+        attributes: {
+          'browser.navigation_timing.type': 'reload',
+          [ATTR_URL_FULL]: 'https://app.example.com/users/12345'
+        }
+      } as unknown as ReadWriteLogRecord;
+
+      processor.onEmit(logRecord);
+
+      expect(logRecord.attributes?.[ATTR_URL_FULL]).toBe(
+        'https://app.example.com/users/:id'
+      );
+    });
+
+    it('should omit app.screen.id and leave url.full pathname unchanged when no router pattern is resolved', () => {
+      const processor = new FirebaseAttributesLogProcessor(
+        attributesStore,
+        'test-project'
+      );
+      const logRecord = {
+        eventName: 'browser.navigation_timing',
+        attributes: {
+          'browser.navigation_timing.type': 'navigate',
+          [ATTR_URL_FULL]: 'https://app.example.com/users/12345'
+        }
+      } as unknown as ReadWriteLogRecord;
+
+      processor.onEmit(logRecord);
+
+      expect(
+        logRecord.attributes?.[LOG_ATTR_KEY.APP_SCREEN_ID]
+      ).toBeUndefined();
+      expect(logRecord.attributes?.[ATTR_URL_FULL]).toBe(
+        'https://app.example.com/users/12345'
+      );
+    });
+
+    it.each<[string | undefined, string]>([
+      ['browser.web_vital', 'https://cdn.example.com/assets/hero.png'],
+      ['browser.user_action.click', 'https://app.example.com/users/12345'],
+      ['custom.event', 'https://api.example.com/v1/items/99'],
+      [undefined, 'https://api.example.com/v1/orders/67890']
+    ])(
+      'should not template url.full on non-page %s logs even when app.screen.id is set',
+      (eventName, url) => {
+        attributesStore.setRoutePathProvider(() => '/users/:id');
+        const processor = new FirebaseAttributesLogProcessor(
+          attributesStore,
+          'test-project'
+        );
+        const logRecord = {
+          eventName,
+          attributes: {
+            [ATTR_URL_FULL]: url
+          }
+        } as unknown as ReadWriteLogRecord;
+
+        processor.onEmit(logRecord);
+
+        expect(logRecord.attributes?.[ATTR_URL_FULL]).toBe(url);
+      }
+    );
+  });
+
   it('should gracefully handle flush and shutdown calls', async () => {
     const processor = new FirebaseAttributesLogProcessor(
       attributesStore,

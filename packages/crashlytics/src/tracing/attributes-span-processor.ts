@@ -21,12 +21,17 @@ import {
   ATTR_URL_FULL,
   ATTR_USER_AGENT_ORIGINAL
 } from '@opentelemetry/semantic-conventions';
-import { AttributesStore } from '../attributes-store';
-import { stripUrlQueryAndFragment } from '../helpers';
+import { AttributesStore, SPAN_ATTR_KEY } from '../attributes-store';
+import {
+  DOCUMENT_FETCH_SPAN_NAME,
+  DOCUMENT_LOAD_SPAN_NAME
+} from '../constants';
+import { stripUrlQueryAndFragment, templateUrlPathname } from '../helpers';
 
 /**
  * An OpenTelemetry SpanProcessor that enriches spans with dynamic Firebase attributes
- * on start, strips query strings and fragments from `url.full`, and removes unwanted
+ * on start, templates `url.full` with `app.screen.id` on `documentLoad` and `documentFetch`
+ * spans on end, strips query strings and fragments from `url.full`, and removes unwanted
  * attributes (such as `user_agent.original`) on end.
  *
  * @internal
@@ -60,6 +65,21 @@ export class FirebaseAttributesSpanProcessor implements SpanProcessor {
     if (span.attributes) {
       const attributes = span.attributes as Record<string, unknown>;
       delete attributes[ATTR_USER_AGENT_ORIGINAL];
+
+      if (
+        span.name === DOCUMENT_LOAD_SPAN_NAME ||
+        span.name === DOCUMENT_FETCH_SPAN_NAME
+      ) {
+        const urlFull = attributes[ATTR_URL_FULL];
+        const screenId = attributes[SPAN_ATTR_KEY.APP_SCREEN_ID];
+        if (typeof urlFull === 'string' && typeof screenId === 'string') {
+          const templated = templateUrlPathname(urlFull, screenId);
+          if (templated !== urlFull) {
+            attributes[ATTR_URL_FULL] = templated;
+          }
+        }
+      }
+
       if (this.redactUrls) {
         const urlFull = attributes[ATTR_URL_FULL];
         if (typeof urlFull === 'string') {
