@@ -24,6 +24,7 @@ export interface FunctionCallPart
 |  --- | --- | --- |
 |  [functionCall](./ai.functioncallpart.md#functioncallpartfunctioncall) | [FunctionCall](./ai.functioncall.md#functioncall_interface) |  |
 |  [thought](./ai.functioncallpart.md#functioncallpartthought) | boolean |  |
+|  [thoughtSignature](./ai.functioncallpart.md#functioncallpartthoughtsignature) | string | Opaque signature from the model. Send it back unchanged in later turns. |
 |  [type](./ai.functioncallpart.md#functioncallparttype) | 'functionCall' |  |
 
 ## FunctionCallPart.functionCall
@@ -40,6 +41,16 @@ functionCall: FunctionCall;
 
 ```typescript
 thought?: boolean;
+```
+
+## FunctionCallPart.thoughtSignature
+
+Opaque signature from the model. Send it back unchanged in later turns.
+
+<b>Signature:</b>
+
+```typescript
+thoughtSignature?: string;
 ```
 
 ## FunctionCallPart.type

@@ -212,6 +212,7 @@ export interface CodeExecutionResult {
 export interface CodeExecutionResultPart {
     // (undocumented)
     codeExecutionResult: CodeExecutionResult;
+    thoughtSignature?: string;
     // (undocumented)
     type: 'codeExecutionResult';
 }
@@ -298,6 +299,7 @@ export interface ExecutableCode {
 export interface ExecutableCodePart {
     // (undocumented)
     executableCode: ExecutableCode;
+    thoughtSignature?: string;
     // (undocumented)
     type: 'executableCode';
 }
@@ -316,6 +318,7 @@ export interface FileDataPart {
     fileData: FileData;
     // (undocumented)
     thought?: boolean;
+    thoughtSignature?: string;
     // (undocumented)
     type: 'fileData';
 }
@@ -379,6 +382,7 @@ export interface FunctionCallPart {
     functionCall: FunctionCall;
     // (undocumented)
     thought?: boolean;
+    thoughtSignature?: string;
     // (undocumented)
     type: 'functionCall';
 }
@@ -783,6 +787,7 @@ export interface InlineDataPart {
     inlineData: GenerativeContentBlob;
     // (undocumented)
     thought?: boolean;
+    thoughtSignature?: string;
     // (undocumented)
     type: 'inlineData';
     videoMetadata?: VideoMetadata;
@@ -1443,7 +1448,6 @@ export interface TextPart {
     text: string;
     // (undocumented)
     thought?: boolean;
-    // @internal (undocumented)
     thoughtSignature?: string;
     // (undocumented)
     type: 'text';

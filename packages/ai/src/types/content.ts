@@ -77,9 +77,7 @@ export interface TextPart {
   type: 'text';
   text: string;
   thought?: boolean;
-  /**
-   * @internal
-   */
+  /** Opaque signature from the model. Send it back unchanged in later turns. */
   thoughtSignature?: string;
   /**
    * Structured speech metadata used to guide speech generation for this text.
@@ -122,6 +120,8 @@ export interface InlineDataPart {
    */
   videoMetadata?: VideoMetadata;
   thought?: boolean;
+  /** Opaque signature from the model. Send it back unchanged in later turns. */
+  thoughtSignature?: string;
 }
 
 /**
@@ -149,6 +149,8 @@ export interface FunctionCallPart {
   type: 'functionCall';
   functionCall: FunctionCall;
   thought?: boolean;
+  /** Opaque signature from the model. Send it back unchanged in later turns. */
+  thoughtSignature?: string;
 }
 
 /**
@@ -169,6 +171,8 @@ export interface FileDataPart {
   type: 'fileData';
   fileData: FileData;
   thought?: boolean;
+  /** Opaque signature from the model. Send it back unchanged in later turns. */
+  thoughtSignature?: string;
 }
 
 /**
@@ -179,6 +183,8 @@ export interface FileDataPart {
 export interface ExecutableCodePart {
   type: 'executableCode';
   executableCode: ExecutableCode;
+  /** Opaque signature from the model. Send it back unchanged in later turns. */
+  thoughtSignature?: string;
 }
 
 /**
@@ -189,6 +195,8 @@ export interface ExecutableCodePart {
 export interface CodeExecutionResultPart {
   type: 'codeExecutionResult';
   codeExecutionResult: CodeExecutionResult;
+  /** Opaque signature from the model. Send it back unchanged in later turns. */
+  thoughtSignature?: string;
 }
 
 /**

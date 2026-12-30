@@ -174,6 +174,10 @@ export function stripPartType(part: Part | UnknownPart): UnknownPart {
   } else {
     wirePart = part;
   }
+  if ('thoughtSignature' in wirePart && wirePart.thoughtSignature == null) {
+    const { thoughtSignature: _sig, ...rest } = wirePart;
+    wirePart = rest;
+  }
   if (wirePart.functionResponse) {
     wirePart = {
       ...wirePart,

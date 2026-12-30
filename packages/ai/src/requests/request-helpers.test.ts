@@ -16,11 +16,19 @@
  */
 
 import {
+  CodeExecutionResultPart,
   Content,
   CountTokensRequest,
+  ExecutableCodePart,
+  FileDataPart,
+  FunctionCallPart,
   FunctionResponse,
   GenerateContentRequest,
-  Part
+  InlineDataPart,
+  Language,
+  Outcome,
+  Part,
+  TextPart
 } from '../types';
 import { TemplateRequestInternal } from '../public-types';
 import {
@@ -596,6 +604,40 @@ describe('request formatting methods', () => {
       const stripped = stripPartType(untagged);
       expect(stripped).to.deep.equal({ text: 'untagged text' });
     });
+
+    it('strips null thoughtSignature without mutating input and preserves empty string', () => {
+      const nullSigPart: TextPart = {
+        type: 'text',
+        text: 'hi',
+        thoughtSignature: null as unknown as string
+      };
+      const untaggedNullSigPart = {
+        text: 'hi',
+        thoughtSignature: null as unknown as string
+      };
+      const emptySigPart: TextPart = {
+        type: 'text',
+        text: 'hi',
+        thoughtSignature: ''
+      };
+
+      const strippedTagged = stripPartType(nullSigPart);
+      expect(strippedTagged).to.deep.equal({ text: 'hi' });
+      expect('thoughtSignature' in strippedTagged).to.be.false;
+      expect(nullSigPart.thoughtSignature).to.be.null;
+      expect(nullSigPart.type).to.equal('text');
+
+      const strippedUntagged = stripPartType(untaggedNullSigPart);
+      expect(strippedUntagged).to.deep.equal({ text: 'hi' });
+      expect('thoughtSignature' in strippedUntagged).to.be.false;
+      expect(untaggedNullSigPart.thoughtSignature).to.be.null;
+
+      const strippedEmpty = stripPartType(emptySigPart);
+      expect(strippedEmpty).to.deep.equal({
+        text: 'hi',
+        thoughtSignature: ''
+      });
+    });
   });
 
   describe('cleanContentForWire', () => {
@@ -762,6 +804,116 @@ describe('request formatting methods', () => {
         response: { result: 123 }
       };
       expect(cleanFunctionResponseForWire(fnResponse)).to.equal(fnResponse);
+    });
+  });
+
+  describe('thoughtSignature preservation across Part types', () => {
+    it('preserves public thoughtSignature on all 6 model-signed Part interfaces', () => {
+      const textPart: TextPart = {
+        type: 'text',
+        text: 'hello',
+        thoughtSignature: 'sig-text'
+      };
+      const inlinePart: InlineDataPart = {
+        type: 'inlineData',
+        inlineData: { mimeType: 'image/png', data: 'AAAA' },
+        thoughtSignature: 'sig-inline'
+      };
+      const filePart: FileDataPart = {
+        type: 'fileData',
+        fileData: { mimeType: 'image/jpeg', fileUri: 'gs://bucket/img.jpg' },
+        thoughtSignature: 'sig-file'
+      };
+      const fnCallPart: FunctionCallPart = {
+        type: 'functionCall',
+        functionCall: { name: 'getWeather', args: { city: 'MTV' }, id: 'c1' },
+        thoughtSignature: 'sig-fc'
+      };
+      const execCodePart: ExecutableCodePart = {
+        type: 'executableCode',
+        executableCode: { language: Language.PYTHON, code: 'print(1)' },
+        thoughtSignature: 'sig-exec'
+      };
+      const execResultPart: CodeExecutionResultPart = {
+        type: 'codeExecutionResult',
+        codeExecutionResult: { outcome: Outcome.OK, output: '1' },
+        thoughtSignature: 'sig-result'
+      };
+
+      const parts: Part[] = [
+        textPart,
+        inlinePart,
+        filePart,
+        fnCallPart,
+        execCodePart,
+        execResultPart
+      ];
+
+      const formatted = formatGenerateContentInput({
+        contents: [{ role: 'model', parts }]
+      });
+      const wireCleaned = cleanGenerateContentRequestForWire(formatted);
+      const wireParts = wireCleaned.contents[0].parts;
+
+      expect(wireParts).to.deep.equal([
+        { text: 'hello', thoughtSignature: 'sig-text' },
+        {
+          inlineData: { mimeType: 'image/png', data: 'AAAA' },
+          thoughtSignature: 'sig-inline'
+        },
+        {
+          fileData: { mimeType: 'image/jpeg', fileUri: 'gs://bucket/img.jpg' },
+          thoughtSignature: 'sig-file'
+        },
+        {
+          functionCall: { name: 'getWeather', args: { city: 'MTV' }, id: 'c1' },
+          thoughtSignature: 'sig-fc'
+        },
+        {
+          executableCode: { language: Language.PYTHON, code: 'print(1)' },
+          thoughtSignature: 'sig-exec'
+        },
+        {
+          codeExecutionResult: { outcome: Outcome.OK, output: '1' },
+          thoughtSignature: 'sig-result'
+        }
+      ]);
+    });
+
+    it('omits undefined thoughtSignature on JSON serialization and preserves empty string and empty-text carrier', () => {
+      const undefinedSigPart: TextPart = {
+        type: 'text',
+        text: 'plain',
+        thoughtSignature: undefined
+      };
+      const emptySigPart: TextPart = {
+        type: 'text',
+        text: 'with-empty-sig',
+        thoughtSignature: ''
+      };
+      const emptyTextCarrier: TextPart = {
+        type: 'text',
+        text: '',
+        thoughtSignature: 'sig'
+      };
+
+      const formatted = formatGenerateContentInput({
+        contents: [
+          {
+            role: 'model',
+            parts: [undefinedSigPart, emptySigPart, emptyTextCarrier]
+          }
+        ]
+      });
+      const wireCleaned = cleanGenerateContentRequestForWire(formatted);
+      const serialized = JSON.parse(JSON.stringify(wireCleaned));
+
+      expect(serialized.contents[0].parts).to.deep.equal([
+        { text: 'plain' },
+        { text: 'with-empty-sig', thoughtSignature: '' },
+        { text: '', thoughtSignature: 'sig' }
+      ]);
+      expect('thoughtSignature' in serialized.contents[0].parts[0]).to.be.false;
     });
   });
 });

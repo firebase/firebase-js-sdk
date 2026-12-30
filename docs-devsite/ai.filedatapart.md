@@ -24,6 +24,7 @@ export interface FileDataPart
 |  --- | --- | --- |
 |  [fileData](./ai.filedatapart.md#filedatapartfiledata) | [FileData](./ai.filedata.md#filedata_interface) |  |
 |  [thought](./ai.filedatapart.md#filedatapartthought) | boolean |  |
+|  [thoughtSignature](./ai.filedatapart.md#filedatapartthoughtsignature) | string | Opaque signature from the model. Send it back unchanged in later turns. |
 |  [type](./ai.filedatapart.md#filedataparttype) | 'fileData' |  |
 
 ## FileDataPart.fileData
@@ -40,6 +41,16 @@ fileData: FileData;
 
 ```typescript
 thought?: boolean;
+```
+
+## FileDataPart.thoughtSignature
+
+Opaque signature from the model. Send it back unchanged in later turns.
+
+<b>Signature:</b>
+
+```typescript
+thoughtSignature?: string;
 ```
 
 ## FileDataPart.type

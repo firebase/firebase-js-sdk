@@ -27,6 +27,8 @@ import {
   GenerateContentResponse,
   InlineDataPart,
   FunctionCallPart,
+  Language,
+  Outcome,
   Part,
   UnknownPart
 } from '../types';
@@ -451,6 +453,109 @@ describe('response-helpers methods', () => {
       };
       const result = assignPartType(part);
       expect(result.type).to.equal('codeExecutionResult');
+    });
+    it('preserves thoughtSignature across all 6 model-signed part types', () => {
+      const cases: Array<{ input: UnknownPart; expected: Part }> = [
+        {
+          input: { text: 'hello', thoughtSignature: 'sig-text' },
+          expected: {
+            type: 'text',
+            text: 'hello',
+            thoughtSignature: 'sig-text'
+          }
+        },
+        {
+          input: {
+            inlineData: { mimeType: 'image/png', data: 'AAAA' },
+            thoughtSignature: 'sig-inline'
+          },
+          expected: {
+            type: 'inlineData',
+            inlineData: { mimeType: 'image/png', data: 'AAAA' },
+            thoughtSignature: 'sig-inline'
+          }
+        },
+        {
+          input: {
+            functionCall: {
+              name: 'getWeather',
+              args: { city: 'MTV' },
+              id: 'c1'
+            },
+            thoughtSignature: 'sig-fc'
+          },
+          expected: {
+            type: 'functionCall',
+            functionCall: {
+              name: 'getWeather',
+              args: { city: 'MTV' },
+              id: 'c1'
+            },
+            thoughtSignature: 'sig-fc'
+          }
+        },
+        {
+          input: {
+            fileData: {
+              mimeType: 'image/jpeg',
+              fileUri: 'gs://bucket/img.jpg'
+            },
+            thoughtSignature: 'sig-file'
+          },
+          expected: {
+            type: 'fileData',
+            fileData: {
+              mimeType: 'image/jpeg',
+              fileUri: 'gs://bucket/img.jpg'
+            },
+            thoughtSignature: 'sig-file'
+          }
+        },
+        {
+          input: {
+            executableCode: { language: Language.PYTHON, code: 'print(1)' },
+            thoughtSignature: 'sig-exec'
+          },
+          expected: {
+            type: 'executableCode',
+            executableCode: { language: Language.PYTHON, code: 'print(1)' },
+            thoughtSignature: 'sig-exec'
+          }
+        },
+        {
+          input: {
+            codeExecutionResult: { outcome: Outcome.OK, output: '1' },
+            thoughtSignature: 'sig-result'
+          },
+          expected: {
+            type: 'codeExecutionResult',
+            codeExecutionResult: { outcome: Outcome.OK, output: '1' },
+            thoughtSignature: 'sig-result'
+          }
+        }
+      ];
+
+      for (const { input, expected } of cases) {
+        expect(assignPartType(input)).to.deep.equal(expected);
+      }
+    });
+    it('preserves empty thoughtSignature and empty-text carrier parts', () => {
+      const emptySig: UnknownPart = { text: 'hello', thoughtSignature: '' };
+      expect(assignPartType(emptySig)).to.deep.equal({
+        type: 'text',
+        text: 'hello',
+        thoughtSignature: ''
+      });
+
+      const emptyTextCarrier: UnknownPart = {
+        text: '',
+        thoughtSignature: 'sig'
+      };
+      expect(assignPartType(emptyTextCarrier)).to.deep.equal({
+        type: 'text',
+        text: '',
+        thoughtSignature: 'sig'
+      });
     });
     it('is idempotent and leaves already-tagged Part untouched', () => {
       const part: Part = { type: 'text', text: 'hello' };
