@@ -37,7 +37,7 @@ import {
 } from '../types';
 import { AIError } from '../errors';
 import { ApiSettings } from '../types/internal';
-import { AgentPlatformBackend } from '../backend';
+import { AgentPlatformBackend, GoogleAIBackend } from '../backend';
 
 const fakeApiSettings: ApiSettings = {
   apiKey: 'key',
@@ -324,6 +324,51 @@ describe('processStream', () => {
     }
     expect(foundCitationMetadata).to.be.true;
   });
+  it('keeps citations when later chunks have none', async () => {
+    const fakeResponse = getMockResponseStreaming(
+      'googleAI',
+      'streaming-success-citations.txt'
+    );
+    const result = await processStream(fakeResponse as Response, {
+      ...fakeApiSettings,
+      backend: new GoogleAIBackend()
+    });
+    const aggregatedResponse = await result.response;
+    expect(
+      aggregatedResponse.candidates?.[0].citationMetadata?.citations.length
+    ).to.equal(1);
+  });
+  // Google AI responses are aggregated before `citationSources` is mapped to `citations`.
+  for (const [backend, citationsKey] of [
+    [new AgentPlatformBackend(), 'citations'],
+    [new GoogleAIBackend(), 'citationSources']
+  ] as const) {
+    it(`keeps citations when a later chunk has an empty ${citationsKey} list`, async () => {
+      const citation = { startIndex: 0, endIndex: 20, uri: 'sourceurl' };
+      const body = getChunkedStream(
+        [[citation], []]
+          .map(citations => ({
+            candidates: [
+              {
+                index: 0,
+                content: { role: 'model', parts: [{ text: 'hello' }] },
+                citationMetadata: { [citationsKey]: citations }
+              }
+            ]
+          }))
+          .map(chunk => `data: ${JSON.stringify(chunk)}\r\n\r\n`)
+          .join('')
+      );
+      const result = await processStream({ body } as Response, {
+        ...fakeApiSettings,
+        backend
+      });
+      const aggregatedResponse = await result.response;
+      expect(
+        aggregatedResponse.candidates?.[0].citationMetadata?.citations
+      ).to.deep.equal([citation]);
+    });
+  }
   it('removes empty text parts', async () => {
     const fakeResponse = getMockResponseStreaming(
       'vertexAI',
