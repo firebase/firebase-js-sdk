@@ -90,17 +90,22 @@ describe('getInstallationEntry', () => {
   });
 
   it('saves the InstallationEntry in the database if app is offline', async () => {
+    vi.useRealTimers();
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-
-    const oldDbEntry = await get(appConfig);
-    expect(oldDbEntry).toBeUndefined();
-
-    const { installationEntry, registrationPromise } =
-      await getInstallationEntry(fakeInstallations);
-
-    const newDbEntry = await get(appConfig);
-    expect(newDbEntry).toEqual(installationEntry);
-    await expect(registrationPromise).rejects.toThrow('Application offline');
+    const onUnhandledRejection = vi.fn();
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    try {
+      expect(await get(appConfig)).toBeUndefined();
+      const { installationEntry, registrationPromise } =
+        await getInstallationEntry(fakeInstallations);
+      await expect(registrationPromise).rejects.toMatchObject({
+        code: 'installations/app-offline'
+      });
+      expect(await get(appConfig)).toEqual(installationEntry);
+      expect(onUnhandledRejection).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+    }
   });
 
   it('saves the InstallationEntry in the database when registration completes', async () => {

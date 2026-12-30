@@ -104,15 +104,14 @@ export async function _initializeAnalytics(
   // Add to list to track state of all dynamic config promises.
   dynamicConfigPromisesList.push(dynamicConfigPromise);
 
-  const fidPromise: Promise<string | undefined> = validateIndexedDB().then(
-    envIsValid => {
-      if (envIsValid) {
-        return installations.getId();
-      } else {
+  const fidPromise = validateIndexedDB()
+    .then(envIsValid => (envIsValid ? installations.getId() : undefined))
+    .catch(error => {
+      if (error?.code === 'installations/app-offline') {
         return undefined;
       }
-    }
-  );
+      throw error;
+    });
 
   const [dynamicConfig, fid] = await Promise.all([
     dynamicConfigPromise,
