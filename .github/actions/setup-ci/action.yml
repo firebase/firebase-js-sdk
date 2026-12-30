@@ -31,7 +31,7 @@ runs:
   using: composite
   steps:
     - name: Set up Node
-      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # ratchet:actions/setup-node@v7
       with:
         node-version: ${{ inputs.node-version }}
         cache: ${{ github.server_url == 'https://github.com' && inputs.cache || '' }}
@@ -43,7 +43,7 @@ runs:
 
     - name: Restore Yarn cache (self-hosted)
       if: ${{ github.server_url != 'https://github.com' && inputs.cache == 'yarn' }}
-      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # ratchet:actions/setup-node@v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # ratchet:actions/setup-node@v7
       with:
         node-version: ${{ inputs.node-version }}
         cache: 'yarn'
