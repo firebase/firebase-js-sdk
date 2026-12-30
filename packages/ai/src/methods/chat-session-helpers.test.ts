@@ -16,7 +16,7 @@
  */
 
 import { validateChatHistory } from './chat-session-helpers';
-import { Content } from '../types';
+import { Content, Language, Outcome } from '../types';
 import { FirebaseError } from '@firebase/util';
 
 describe('chat-session-helpers', () => {
@@ -243,6 +243,95 @@ describe('chat-session-helpers', () => {
           }
         }
       });
+    });
+
+    it('accepts saved model turns with signed inlineData, fileData, executableCode, and codeExecutionResult parts', () => {
+      const history: Content[] = [
+        {
+          role: 'user',
+          parts: [
+            { type: 'text', text: 'analyze this file' },
+            {
+              type: 'fileData',
+              fileData: {
+                mimeType: 'image/jpeg',
+                fileUri: 'gs://bucket/input.jpg'
+              }
+            }
+          ]
+        },
+        {
+          role: 'model',
+          parts: [
+            {
+              type: 'inlineData',
+              inlineData: { mimeType: 'image/png', data: 'AAAA' },
+              thoughtSignature: 'sig-inline'
+            },
+            {
+              type: 'fileData',
+              fileData: {
+                mimeType: 'image/jpeg',
+                fileUri: 'gs://bucket/output.jpg'
+              },
+              thoughtSignature: 'sig-file'
+            },
+            {
+              type: 'executableCode',
+              executableCode: {
+                language: Language.PYTHON,
+                code: 'print(42)'
+              },
+              thoughtSignature: 'sig-exec'
+            },
+            {
+              type: 'codeExecutionResult',
+              codeExecutionResult: {
+                outcome: Outcome.OK,
+                output: '42'
+              },
+              thoughtSignature: 'sig-result'
+            }
+          ]
+        }
+      ];
+
+      expect(() => validateChatHistory(history)).to.not.throw();
+    });
+
+    it('rejects invalid part combinations such as functionResponse on model or executableCode on user', () => {
+      const modelWithFnResponse: Content[] = [
+        { role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+        {
+          role: 'model',
+          parts: [
+            {
+              type: 'functionResponse',
+              functionResponse: { name: 'greet', response: { ok: true } }
+            }
+          ]
+        }
+      ];
+      expect(() => validateChatHistory(modelWithFnResponse)).to.throw(
+        FirebaseError,
+        "Content with role 'model' can't contain 'functionResponse' part"
+      );
+
+      const userWithExecCode: Content[] = [
+        {
+          role: 'user',
+          parts: [
+            {
+              type: 'executableCode',
+              executableCode: { language: Language.PYTHON, code: 'print(1)' }
+            }
+          ]
+        }
+      ];
+      expect(() => validateChatHistory(userWithExecCode)).to.throw(
+        FirebaseError,
+        "Content with role 'user' can't contain 'executableCode' part"
+      );
     });
   });
 });

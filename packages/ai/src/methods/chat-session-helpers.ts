@@ -25,16 +25,28 @@ type PartField = Part['type'] | 'thought' | 'thoughtSignature';
 const VALID_PART_FIELDS: PartField[] = [
   'text',
   'inlineData',
+  'fileData',
   'functionCall',
   'functionResponse',
+  'executableCode',
+  'codeExecutionResult',
   'thought',
   'thoughtSignature'
 ];
 
 const VALID_PARTS_PER_ROLE: { [key in Role]: PartField[] } = {
-  user: ['text', 'inlineData', 'functionResponse'],
+  user: ['text', 'inlineData', 'fileData', 'functionResponse'],
   function: ['functionResponse'],
-  model: ['text', 'functionCall', 'thought', 'thoughtSignature'],
+  model: [
+    'text',
+    'inlineData',
+    'fileData',
+    'functionCall',
+    'executableCode',
+    'codeExecutionResult',
+    'thought',
+    'thoughtSignature'
+  ],
   // System instructions shouldn't be in history anyway.
   system: ['text']
 };

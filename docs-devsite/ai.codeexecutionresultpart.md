@@ -23,6 +23,7 @@ export interface CodeExecutionResultPart
 |  Property | Type | Description |
 |  --- | --- | --- |
 |  [codeExecutionResult](./ai.codeexecutionresultpart.md#codeexecutionresultpartcodeexecutionresult) | [CodeExecutionResult](./ai.codeexecutionresult.md#codeexecutionresult_interface) |  |
+|  [thoughtSignature](./ai.codeexecutionresultpart.md#codeexecutionresultpartthoughtsignature) | string | Opaque signature from the model. Send it back unchanged in later turns. |
 |  [type](./ai.codeexecutionresultpart.md#codeexecutionresultparttype) | 'codeExecutionResult' |  |
 
 ## CodeExecutionResultPart.codeExecutionResult
@@ -31,6 +32,16 @@ export interface CodeExecutionResultPart
 
 ```typescript
 codeExecutionResult: CodeExecutionResult;
+```
+
+## CodeExecutionResultPart.thoughtSignature
+
+Opaque signature from the model. Send it back unchanged in later turns.
+
+<b>Signature:</b>
+
+```typescript
+thoughtSignature?: string;
 ```
 
 ## CodeExecutionResultPart.type

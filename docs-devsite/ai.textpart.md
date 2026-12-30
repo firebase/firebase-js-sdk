@@ -25,6 +25,7 @@ export interface TextPart
 |  [speechMetadata](./ai.textpart.md#textpartspeechmetadata) | [SpeechMetadata](./ai.speechmetadata.md#speechmetadata_interface) | <b><i>(Public Preview)</i></b> Structured speech metadata used to guide speech generation for this text. |
 |  [text](./ai.textpart.md#textparttext) | string |  |
 |  [thought](./ai.textpart.md#textpartthought) | boolean |  |
+|  [thoughtSignature](./ai.textpart.md#textpartthoughtsignature) | string | Opaque signature from the model. Send it back unchanged in later turns. |
 |  [type](./ai.textpart.md#textparttype) | 'text' |  |
 
 ## TextPart.speechMetadata
@@ -54,6 +55,16 @@ text: string;
 
 ```typescript
 thought?: boolean;
+```
+
+## TextPart.thoughtSignature
+
+Opaque signature from the model. Send it back unchanged in later turns.
+
+<b>Signature:</b>
+
+```typescript
+thoughtSignature?: string;
 ```
 
 ## TextPart.type

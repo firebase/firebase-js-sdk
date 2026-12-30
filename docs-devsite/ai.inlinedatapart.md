@@ -24,6 +24,7 @@ export interface InlineDataPart
 |  --- | --- | --- |
 |  [inlineData](./ai.inlinedatapart.md#inlinedatapartinlinedata) | [GenerativeContentBlob](./ai.generativecontentblob.md#generativecontentblob_interface) |  |
 |  [thought](./ai.inlinedatapart.md#inlinedatapartthought) | boolean |  |
+|  [thoughtSignature](./ai.inlinedatapart.md#inlinedatapartthoughtsignature) | string | Opaque signature from the model. Send it back unchanged in later turns. |
 |  [type](./ai.inlinedatapart.md#inlinedataparttype) | 'inlineData' |  |
 |  [videoMetadata](./ai.inlinedatapart.md#inlinedatapartvideometadata) | [VideoMetadata](./ai.videometadata.md#videometadata_interface) | Applicable if <code>inlineData</code> is a video. |
 
@@ -41,6 +42,16 @@ inlineData: GenerativeContentBlob;
 
 ```typescript
 thought?: boolean;
+```
+
+## InlineDataPart.thoughtSignature
+
+Opaque signature from the model. Send it back unchanged in later turns.
+
+<b>Signature:</b>
+
+```typescript
+thoughtSignature?: string;
 ```
 
 ## InlineDataPart.type

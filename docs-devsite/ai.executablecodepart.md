@@ -23,6 +23,7 @@ export interface ExecutableCodePart
 |  Property | Type | Description |
 |  --- | --- | --- |
 |  [executableCode](./ai.executablecodepart.md#executablecodepartexecutablecode) | [ExecutableCode](./ai.executablecode.md#executablecode_interface) |  |
+|  [thoughtSignature](./ai.executablecodepart.md#executablecodepartthoughtsignature) | string | Opaque signature from the model. Send it back unchanged in later turns. |
 |  [type](./ai.executablecodepart.md#executablecodeparttype) | 'executableCode' |  |
 
 ## ExecutableCodePart.executableCode
@@ -31,6 +32,16 @@ export interface ExecutableCodePart
 
 ```typescript
 executableCode: ExecutableCode;
+```
+
+## ExecutableCodePart.thoughtSignature
+
+Opaque signature from the model. Send it back unchanged in later turns.
+
+<b>Signature:</b>
+
+```typescript
+thoughtSignature?: string;
 ```
 
 ## ExecutableCodePart.type
