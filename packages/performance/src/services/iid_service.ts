@@ -40,10 +40,16 @@ export function getAuthTokenPromise(
   installationsService: _FirebaseInstallationsInternal
 ): Promise<string> {
   const authTokenPromise = installationsService.getToken();
-  // eslint-disable-next-line @typescript-eslint/no-floating-promises
-  authTokenPromise.then((authTokenVal: string) => {
-    authToken = authTokenVal;
-  });
+  authTokenPromise.then(
+    (authTokenVal: string) => {
+      authToken = authTokenVal;
+    },
+    () => {
+      // The returned promise carries the failure to the caller. This branch
+      // only caches the token, so it must not surface the same failure again
+      // as an unhandled rejection.
+    }
+  );
   return authTokenPromise;
 }
 
