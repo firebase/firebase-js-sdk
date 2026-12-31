@@ -15,12 +15,32 @@
  * limitations under the License.
  */
 
+import {
+  CACHE_SIZE_UNLIMITED,
+  doc as docRef,
+  ensureFirestoreConfigured,
+  Firestore,
+  getDocFromCache,
+  loadBundle,
+  memoryEagerGarbageCollector,
+  memoryLocalCache,
+  memoryLruGarbageCollector
+} from '../../../src';
 import { Timestamp } from '../../../src/api/timestamp';
 import { User } from '../../../src/auth/user';
+import { LruGcMemoryOfflineComponentProvider } from '../../../src/core/component_provider';
+import { getLocalStore } from '../../../src/core/firestore_client';
 import { ListenSequence } from '../../../src/core/listen_sequence';
 import { queryToTarget } from '../../../src/core/query';
 import { ListenSequenceNumber, TargetId } from '../../../src/core/types';
 import { IndexedDbPersistence } from '../../../src/local/indexeddb_persistence';
+import {
+  localStoreAllocateTarget,
+  localStoreApplyRemoteEventToLocalCache,
+  localStoreNotifyLocalViewChanges,
+  localStoreReleaseTarget
+} from '../../../src/local/local_store_impl';
+import { LocalViewChanges } from '../../../src/local/local_view_changes';
 import {
   ActiveTargets,
   LruDelegate,
@@ -34,7 +54,10 @@ import { PersistenceTransaction } from '../../../src/local/persistence_transacti
 import { RemoteDocumentCache } from '../../../src/local/remote_document_cache';
 import { TargetCache } from '../../../src/local/target_cache';
 import { TargetData, TargetPurpose } from '../../../src/local/target_data';
-import { documentKeySet } from '../../../src/model/collections';
+import {
+  documentKeySet,
+  mutableDocumentMap
+} from '../../../src/model/collections';
 import { MutableDocument } from '../../../src/model/document';
 import { DocumentKey } from '../../../src/model/document_key';
 import {
@@ -42,11 +65,25 @@ import {
   Precondition,
   SetMutation
 } from '../../../src/model/mutation';
-import { AsyncQueue } from '../../../src/util/async_queue';
-import { newAsyncQueue } from '../../../src/util/async_queue_impl';
+import { RemoteEvent, TargetChange } from '../../../src/remote/remote_event';
+import { AsyncQueue, TimerId } from '../../../src/util/async_queue';
+import {
+  AsyncQueueImpl,
+  newAsyncQueue
+} from '../../../src/util/async_queue_impl';
+import { ByteString } from '../../../src/util/byte_string';
 import { primitiveComparator } from '../../../src/util/misc';
 import { SortedMap } from '../../../src/util/sorted_map';
-import { doc, key, query, wrapObject } from '../../util/helpers';
+import { newTestFirestore } from '../../util/api_helpers';
+import {
+  deletedDoc,
+  doc,
+  key,
+  query,
+  version,
+  wrapObject
+} from '../../util/helpers';
+import { TestBundleBuilder } from '../util/bundle_data';
 
 import * as PersistenceTestHelpers from './persistence_test_helpers';
 
@@ -63,6 +100,97 @@ describe('MemoryLruDelegate', () => {
   genericLruGarbageCollectorTests(params =>
     PersistenceTestHelpers.testMemoryLruPersistence(params)
   );
+
+  it('retains orphaned sequence number for mutation-pinned non-existent doc', async () => {
+    const persistence = await PersistenceTestHelpers.testMemoryLruPersistence(
+      LruParams.DEFAULT
+    );
+    try {
+      const user = new User('user');
+      const indexManager = persistence.getIndexManager(user);
+      const mutationQueue = persistence.getMutationQueue(user, indexManager);
+      const gc = (persistence.referenceDelegate as unknown as LruDelegate)
+        .garbageCollector;
+      const pinnedKey = key('docs/pinned_missing');
+
+      const upperBound = await persistence.runTransaction(
+        'mark and pin non-existent doc',
+        'readwrite-primary',
+        txn =>
+          persistence.referenceDelegate
+            .markPotentiallyOrphaned(txn, pinnedKey)
+            .next(() =>
+              mutationQueue.addMutationBatch(
+                txn,
+                Timestamp.fromMillis(2000),
+                /* baseMutations= */ [],
+                [
+                  new SetMutation(
+                    pinnedKey,
+                    wrapObject({ v: 1 }),
+                    Precondition.none()
+                  )
+                ]
+              )
+            )
+            .next(() => txn.currentSequenceNumber)
+      );
+
+      // Sweep at upperBound: pinnedKey must NOT be removed from orphanedSequenceNumbers.
+      await persistence.runTransaction(
+        'remove orphaned docs while pinned',
+        'readwrite-primary',
+        txn => gc.removeOrphanedDocuments(txn, upperBound)
+      );
+
+      // Verify the sequence number entry was preserved while mutation-pinned.
+      const orphanedMap = (
+        persistence.referenceDelegate as unknown as {
+          orphanedSequenceNumbers: {
+            get: (k: DocumentKey) => ListenSequenceNumber | undefined;
+          };
+        }
+      ).orphanedSequenceNumbers;
+      expect(orphanedMap.get(pinnedKey)).toBe(upperBound);
+
+      // Release the mutation and sweep up to the new sequence number.
+      const afterUnpinUpperBound = await persistence.runTransaction(
+        'release mutation batch',
+        'readwrite-primary',
+        txn =>
+          mutationQueue
+            .getAllMutationBatches(txn)
+            .next(batches =>
+              PersistencePromise.waitFor(
+                batches.map(batch =>
+                  mutationQueue.removeMutationBatch(txn, batch)
+                )
+              )
+            )
+            .next(() => txn.currentSequenceNumber)
+      );
+      const countAfterUnpin = await persistence.runTransaction(
+        'count after unpin',
+        'readonly',
+        txn => gc.calculateTargetCount(txn, 100)
+      );
+      expect(countAfterUnpin).toBe(1);
+
+      await persistence.runTransaction(
+        'remove orphaned docs after unpin',
+        'readwrite-primary',
+        txn => gc.removeOrphanedDocuments(txn, afterUnpinUpperBound)
+      );
+      const countAfterSweep = await persistence.runTransaction(
+        'count after sweep',
+        'readonly',
+        txn => gc.calculateTargetCount(txn, 100)
+      );
+      expect(countAfterSweep).toBe(0);
+    } finally {
+      await persistence.shutdown();
+    }
+  });
 });
 
 function genericLruGarbageCollectorTests(
@@ -414,6 +542,12 @@ function genericLruGarbageCollectorTests(
     const upperBound = 20 + initialSequenceNumber;
     const removed = await removeTargets(upperBound, activeTargetIds);
     expect(removed).toBe(10);
+    const remainingCount = await persistence.runTransaction(
+      'verify targetCount decremented',
+      'readonly',
+      txn => targetCache.getTargetCount(txn)
+    );
+    expect(remainingCount).toBe(90);
     // Make sure we removed the even targets with targetID <= 20.
     await persistence.runTransaction(
       'verify remaining targets > 20 or odd',
@@ -1043,4 +1177,624 @@ function genericLruGarbageCollectorTests(
     );
     expect(results.sequenceNumbersCollected).toBe(5);
   });
+
+  it('evicts progressively across consecutive GC cycles until below threshold', async () => {
+    const threshold = 3200;
+    await initializeTestResources(LruParams.withCacheSize(threshold));
+
+    const largeValue = 'x'.repeat(80);
+    for (let i = 0; i < 30; i++) {
+      await persistence.runTransaction(
+        'add target and orphaned document',
+        'readwrite-primary',
+        txn => {
+          return addNextTargetInTransaction(txn).next(targetData => {
+            const docKey = nextTestDocumentKey();
+            const mdoc = doc(docKey.toString(), 1000 + i, {
+              payload: largeValue
+            });
+            return saveDocument(txn, mdoc)
+              .next(() =>
+                targetCache.addMatchingKeys(
+                  txn,
+                  documentKeySet(docKey),
+                  targetData.targetId
+                )
+              )
+              .next(() =>
+                persistence.referenceDelegate.addReference(
+                  txn,
+                  targetData.targetId,
+                  docKey
+                )
+              )
+              .next(() =>
+                persistence.referenceDelegate.removeReference(
+                  txn,
+                  targetData.targetId,
+                  docKey
+                )
+              )
+              .next(() => updateTargetInTransaction(txn, targetData));
+          });
+        }
+      );
+    }
+
+    const initialCacheSize = await persistence.runTransaction(
+      'getCacheSize',
+      'readonly',
+      txn => garbageCollector.getCacheSize(txn)
+    );
+    expect(initialCacheSize).toBeGreaterThan(threshold);
+
+    const firstPass = await persistence.runTransaction(
+      'collect pass 1',
+      'readwrite-primary',
+      txn => garbageCollector.collect(txn, emptyTargetDataMap())
+    );
+    expect(firstPass.didRun).toBe(true);
+    expect(firstPass.documentsRemoved).toBeGreaterThan(0);
+
+    const secondPass = await persistence.runTransaction(
+      'collect pass 2',
+      'readwrite-primary',
+      txn => garbageCollector.collect(txn, emptyTargetDataMap())
+    );
+    expect(secondPass.didRun).toBe(true);
+    expect(secondPass.documentsRemoved).toBeGreaterThan(0);
+
+    for (let cycle = 0; cycle < 20; cycle++) {
+      const size = await persistence.runTransaction(
+        'getCacheSize',
+        'readonly',
+        txn => garbageCollector.getCacheSize(txn)
+      );
+      if (size < threshold) {
+        break;
+      }
+      await persistence.runTransaction(
+        `collect pass ${cycle + 3}`,
+        'readwrite-primary',
+        txn => garbageCollector.collect(txn, emptyTargetDataMap())
+      );
+    }
+
+    const drainedSize = await persistence.runTransaction(
+      'getCacheSize',
+      'readonly',
+      txn => garbageCollector.getCacheSize(txn)
+    );
+    expect(drainedSize).toBeLessThan(threshold);
+
+    const skippedPass = await persistence.runTransaction(
+      'collect after below threshold',
+      'readwrite-primary',
+      txn => garbageCollector.collect(txn, emptyTargetDataMap())
+    );
+    expect(skippedPass.didRun).toBe(false);
+  });
+
+  it('cleans up sequence numbers for non-existent documents respecting upperBound and pins', async () => {
+    // 5 older unpinned non-existent documents (should be cleaned up).
+    for (let i = 0; i < 5; i++) {
+      await markADocumentEligibleForGC();
+    }
+
+    // 1 older non-existent document pinned by a target (must be kept).
+    const pinnedMissingKey = nextTestDocumentKey();
+    const pinningTarget = await persistence.runTransaction(
+      'pin non-existent doc via target',
+      'readwrite-primary',
+      txn =>
+        markDocumentEligibleForGCInTransaction(txn, pinnedMissingKey).next(() =>
+          addNextTargetInTransaction(txn).next(td =>
+            targetCache
+              .addMatchingKeys(
+                txn,
+                documentKeySet(pinnedMissingKey),
+                td.targetId
+              )
+              .next(() => td)
+          )
+        )
+    );
+
+    const midpointUpperBound = await persistence.runTransaction(
+      'read midpoint sequence number',
+      'readwrite',
+      txn => PersistencePromise.resolve(txn.currentSequenceNumber)
+    );
+
+    // 5 newer non-existent documents with seq > midpointUpperBound (must be kept).
+    for (let i = 0; i < 5; i++) {
+      await markADocumentEligibleForGC();
+    }
+
+    // 1 newer existing unpinned document with seq > midpointUpperBound (must be kept).
+    let newerExistingKey!: DocumentKey;
+    await persistence.runTransaction(
+      'add newer existing unpinned doc',
+      'readwrite-primary',
+      txn =>
+        cacheADocumentInTransaction(txn).next(docKey => {
+          newerExistingKey = docKey;
+          return markDocumentEligibleForGCInTransaction(txn, docKey);
+        })
+    );
+
+    // 5 older unpinned + 1 pinning target + 5 newer non-existent + 1 newer existing = 12.
+    expect(await calculateTargetCount(100)).toBe(12);
+    await removeOrphanedDocuments(midpointUpperBound);
+
+    // Exactly the 5 older unpinned non-existent entries are removed.
+    expect(await calculateTargetCount(100)).toBe(7);
+
+    // Running again with the same midpoint upperBound must NOT evict the newer
+    // existing doc (which would happen if Loop 2 wiped its sequence number).
+    expect(await removeOrphanedDocuments(midpointUpperBound)).toBe(0);
+    await persistence.runTransaction(
+      'verify newer existing doc retained',
+      'readonly',
+      txn =>
+        documentCache.getEntry(txn, newerExistingKey).next(entry => {
+          expect(entry.isValidDocument()).toBe(true);
+        })
+    );
+
+    // Detach the pinning target without removing its sentinel; the pinned
+    // non-existent key's sequence number survived the earlier sweep and is now
+    // counted in place of the removed target (total stays 7).
+    await persistence.runTransaction(
+      'remove pinning target',
+      'readwrite-primary',
+      txn => targetCache.removeTargetData(txn, pinningTarget)
+    );
+    expect(await calculateTargetCount(100)).toBe(7);
+
+    const finalUpperBound = await persistence.runTransaction(
+      'read final sequence number',
+      'readwrite',
+      txn => PersistencePromise.resolve(txn.currentSequenceNumber)
+    );
+    await removeOrphanedDocuments(finalUpperBound);
+    expect(await calculateTargetCount(100)).toBe(0);
+  });
+
+  it('does not evict unreferenced documents when sequenceNumbersToCollect is 0 or upperBound is INVALID', async () => {
+    await initializeTestResources(LruParams.withCacheSize(100));
+
+    // Add 1 target with a large doc (> 100 bytes) so total sequence numbers < 10
+    // and calculateTargetCount(10) === 0.
+    const targetData = await persistence.runTransaction(
+      'add target with large doc',
+      'readwrite-primary',
+      txn =>
+        addNextTargetInTransaction(txn).next(td => {
+          const docKey = nextTestDocumentKey();
+          const largeDoc = doc(docKey.toString(), 1000, {
+            payload: 'x'.repeat(200)
+          });
+          return saveDocument(txn, largeDoc)
+            .next(() =>
+              targetCache.addMatchingKeys(
+                txn,
+                documentKeySet(docKey),
+                td.targetId
+              )
+            )
+            .next(() => td);
+        })
+    );
+
+    // Cache a NoDocument with no target pin or orphanedSequenceNumbers entry.
+    const missingKey = nextTestDocumentKey();
+    const detachedKey = nextTestDocumentKey();
+    await persistence.runTransaction(
+      'cache unreferenced NoDocument and detached FoundDocument',
+      'readwrite-primary',
+      txn => {
+        const missingDoc = deletedDoc(missingKey.toString(), 1000);
+        const detachedDoc = doc(detachedKey.toString(), 1000, { v: 'ok' });
+        return saveDocument(txn, missingDoc)
+          .next(() => saveDocument(txn, detachedDoc))
+          .next(() =>
+            targetCache.addMatchingKeys(
+              txn,
+              documentKeySet(detachedKey),
+              targetData.targetId
+            )
+          )
+          .next(() =>
+            targetCache.removeMatchingKeysForTargetId(txn, targetData.targetId)
+          );
+      }
+    );
+
+    // Direct delegate call with INVALID upperBound must be a no-op.
+    expect(await removeOrphanedDocuments(ListenSequence.INVALID)).toBe(0);
+
+    // collect() with < 10 sequence numbers must short-circuit and evict 0 docs.
+    const results = await persistence.runTransaction(
+      'collect with 0 sequence numbers to collect',
+      'readwrite-primary',
+      txn => garbageCollector.collect(txn, emptyTargetDataMap())
+    );
+    expect(results.didRun).toBe(true);
+    expect(results.sequenceNumbersCollected).toBe(0);
+    expect(results.targetsRemoved).toBe(0);
+    expect(results.documentsRemoved).toBe(0);
+
+    await persistence.runTransaction(
+      'verify cached documents retained',
+      'readonly',
+      txn =>
+        documentCache
+          .getEntry(txn, missingKey)
+          .next(entry => {
+            expect(entry.isNoDocument()).toBe(true);
+          })
+          .next(() => documentCache.getEntry(txn, detachedKey))
+          .next(entry => {
+            expect(entry.isFoundDocument()).toBe(true);
+          })
+    );
+  });
+
+  it('handles GC safely when targets are evicted and remaining cache is pinned by mutations', async () => {
+    await initializeTestResources(LruParams.withCacheSize(100));
+
+    let pinnedKey!: DocumentKey;
+    await persistence.runTransaction(
+      'cache and pin document via mutation',
+      'readwrite-primary',
+      txn => {
+        pinnedKey = nextTestDocumentKey();
+        const mdoc = doc(pinnedKey.toString(), 1000, {
+          payload: 'p'.repeat(200)
+        });
+        return saveDocument(txn, mdoc).next(() =>
+          mutationQueue.addMutationBatch(
+            txn,
+            Timestamp.fromMillis(2000),
+            /* baseMutations= */ [],
+            [mutation(pinnedKey)]
+          )
+        );
+      }
+    );
+
+    for (let i = 0; i < 10; i++) {
+      await addNextTarget();
+    }
+
+    // With 10% default percentile, pass 1 evicts 1 target, decrementing targetCount to 9.
+    const pass1 = await persistence.runTransaction(
+      'collect cycle 1',
+      'readwrite-primary',
+      txn => garbageCollector.collect(txn, emptyTargetDataMap())
+    );
+    expect(pass1.targetsRemoved).toBe(1);
+
+    const afterPass1Targets = await persistence.runTransaction(
+      'getTargetCount after pass 1',
+      'readonly',
+      txn => targetCache.getTargetCount(txn)
+    );
+    expect(afterPass1Targets).toBe(9);
+
+    // Subsequent passes compute floor(10% * 9) === 0 and short-circuit cleanly.
+    const pass2 = await persistence.runTransaction(
+      'collect cycle 2',
+      'readwrite-primary',
+      txn => garbageCollector.collect(txn, emptyTargetDataMap())
+    );
+    expect(pass2.didRun).toBe(true);
+    expect(pass2.sequenceNumbersCollected).toBe(0);
+    expect(pass2.targetsRemoved).toBe(0);
+    expect(pass2.documentsRemoved).toBe(0);
+
+    // Evict all remaining inactive targets and verify nthSequenceNumber(1) returns INVALID
+    // defensively when zero collectable sequence numbers exist.
+    const finalSeq = await persistence.runTransaction(
+      'read final sequence number',
+      'readwrite',
+      txn => PersistencePromise.resolve(txn.currentSequenceNumber)
+    );
+    await removeTargets(finalSeq, emptyTargetDataMap());
+    const remainingTargets = await persistence.runTransaction(
+      'getTargetCount after full eviction',
+      'readonly',
+      txn => targetCache.getTargetCount(txn)
+    );
+    expect(remainingTargets).toBe(0);
+    expect(await nthSequenceNumber(1)).toBe(ListenSequence.INVALID);
+
+    await persistence.runTransaction('verify pinned doc', 'readonly', txn =>
+      documentCache.getEntry(txn, pinnedKey).next(entry => {
+        expect(entry.isValidDocument()).toBe(true);
+      })
+    );
+  });
+}
+
+describe('LruGcMemoryOfflineComponentProvider', () => {
+  const activeDbs: Firestore[] = [];
+
+  function trackDb(db: Firestore): Firestore {
+    activeDbs.push(db);
+    return db;
+  }
+
+  afterEach(async () => {
+    while (activeDbs.length > 0) {
+      const db = activeDbs.pop()!;
+      if (!db._terminated) {
+        await db._delete();
+      }
+    }
+  });
+
+  it('starts LruScheduler by default and stops it on _delete()', async () => {
+    const dbDefault = trackDb(newTestFirestore('lru-default-proj'));
+    const dbMemDefault = trackDb(newTestFirestore('lru-mem-default-proj'));
+    dbMemDefault._setSettings({ localCache: memoryLocalCache() });
+    const dbMemLru = trackDb(newTestFirestore('lru-mem-explicit-proj'));
+    dbMemLru._setSettings({
+      localCache: memoryLocalCache({
+        garbageCollector: memoryLruGarbageCollector({
+          cacheSizeBytes: 1024 * 1024
+        })
+      })
+    });
+
+    for (const db of [dbDefault, dbMemDefault, dbMemLru]) {
+      const client = ensureFirestoreConfigured(db);
+      const queue = client.asyncQueue as AsyncQueueImpl;
+      await queue.enqueue(async () => {
+        await getLocalStore(client);
+      });
+
+      expect(client._offlineComponents).toBeInstanceOf(
+        LruGcMemoryOfflineComponentProvider
+      );
+      expect(client._offlineComponents!.gcScheduler).not.toBeNull();
+      expect(client._offlineComponents!.gcScheduler!.started).toBe(true);
+      expect(queue.containsDelayedOperation(TimerId.LruGarbageCollection)).toBe(
+        true
+      );
+      expectLruGcTimerUnrefd(queue);
+
+      // Rescheduled timer after a GC pass should also be unref'd.
+      await queue.runAllDelayedOperationsUntil(TimerId.LruGarbageCollection);
+      expect(queue.containsDelayedOperation(TimerId.LruGarbageCollection)).toBe(
+        true
+      );
+      expectLruGcTimerUnrefd(queue);
+
+      await db._delete();
+      expect(client._offlineComponents!.gcScheduler!.started).toBe(false);
+      expect(queue.containsDelayedOperation(TimerId.LruGarbageCollection)).toBe(
+        false
+      );
+    }
+  });
+
+  it('does not schedule GC when CACHE_SIZE_UNLIMITED or memoryEagerGarbageCollector() is used', async () => {
+    const dbUnlimited = trackDb(newTestFirestore('lru-unlimited-proj'));
+    dbUnlimited._setSettings({
+      localCache: memoryLocalCache({
+        garbageCollector: memoryLruGarbageCollector({
+          cacheSizeBytes: CACHE_SIZE_UNLIMITED
+        })
+      })
+    });
+
+    const clientUnlimited = ensureFirestoreConfigured(dbUnlimited);
+    const queueUnlimited = clientUnlimited.asyncQueue as AsyncQueueImpl;
+    await queueUnlimited.enqueue(async () => {
+      await getLocalStore(clientUnlimited);
+    });
+    expect(clientUnlimited._offlineComponents!.gcScheduler!.started).toBe(
+      false
+    );
+    expect(
+      queueUnlimited.containsDelayedOperation(TimerId.LruGarbageCollection)
+    ).toBe(false);
+
+    const dbEager = trackDb(newTestFirestore('mem-eager-proj'));
+    dbEager._setSettings({
+      localCache: memoryLocalCache({
+        garbageCollector: memoryEagerGarbageCollector()
+      })
+    });
+    const clientEager = ensureFirestoreConfigured(dbEager);
+    const queueEager = clientEager.asyncQueue as AsyncQueueImpl;
+    await queueEager.enqueue(async () => {
+      await getLocalStore(clientEager);
+    });
+    expect(clientEager._offlineComponents!.gcScheduler).toBeNull();
+    expect(
+      queueEager.containsDelayedOperation(TimerId.LruGarbageCollection)
+    ).toBe(false);
+  });
+
+  it('evicts unpinned documents in LRU order while keeping active targets pinned', async () => {
+    const thresholdBytes = 1024 * 1024;
+    const db = trackDb(newTestFirestore('lru-scheduled-eviction-proj'));
+    db._setSettings({
+      localCache: memoryLocalCache({
+        garbageCollector: memoryLruGarbageCollector({
+          cacheSizeBytes: thresholdBytes
+        })
+      })
+    });
+
+    const client = ensureFirestoreConfigured(db);
+    const queue = client.asyncQueue as AsyncQueueImpl;
+    let localStore!: Awaited<ReturnType<typeof getLocalStore>>;
+    await queue.enqueue(async () => {
+      localStore = await getLocalStore(client);
+    });
+
+    await queue.enqueue(async () => {
+      const payload = 'a'.repeat(18_000);
+      for (let qIdx = 0; qIdx < 35; qIdx++) {
+        const col = `col_${qIdx}`;
+        const targetData = await localStoreAllocateTarget(
+          localStore,
+          queryToTarget(query(col))
+        );
+        const docPath = `${col}/doc_0`;
+        const docKey = key(docPath);
+        const mdoc = doc(docPath, 1000 + qIdx, { payload, qIdx });
+        mdoc.setReadTime(version(1000 + qIdx));
+        const addedKeys = documentKeySet(docKey);
+        const docUpdates = mutableDocumentMap().insert(docKey, mdoc);
+        const targetChanges = new Map<number, TargetChange>();
+        targetChanges.set(
+          targetData.targetId,
+          new TargetChange(
+            ByteString.fromUint8Array(new Uint8Array([1])),
+            true,
+            addedKeys,
+            documentKeySet(),
+            documentKeySet()
+          )
+        );
+        await localStoreApplyRemoteEventToLocalCache(
+          localStore,
+          new RemoteEvent(
+            version(1000 + qIdx),
+            targetChanges,
+            new SortedMap<number, TargetPurpose>(primitiveComparator),
+            docUpdates,
+            mutableDocumentMap(),
+            documentKeySet()
+          )
+        );
+        await localStoreNotifyLocalViewChanges(localStore, [
+          new LocalViewChanges(
+            targetData.targetId,
+            false,
+            addedKeys,
+            documentKeySet()
+          )
+        ]);
+        // Keep col_0 active to verify active-target pinning; release col_1..col_34.
+        if (qIdx > 0) {
+          await localStoreNotifyLocalViewChanges(localStore, [
+            new LocalViewChanges(
+              targetData.targetId,
+              false,
+              documentKeySet(),
+              addedKeys
+            )
+          ]);
+          await localStoreReleaseTarget(localStore, targetData.targetId, false);
+        }
+      }
+    });
+
+    const persistence = client._offlineComponents!.persistence;
+    const preGcSize = await persistence.runTransaction(
+      'pre-GC size',
+      'readonly',
+      txn => persistence.getRemoteDocumentCache().getSize(txn)
+    );
+    expect(preGcSize).toBeGreaterThan(thresholdBytes);
+
+    for (let cycle = 0; cycle < 10; cycle++) {
+      await queue.runAllDelayedOperationsUntil(TimerId.LruGarbageCollection);
+    }
+
+    await persistence.runTransaction(
+      'verify post-GC size, LRU eviction order, and active-target pin',
+      'readonly',
+      txn => {
+        const remoteCache = persistence.getRemoteDocumentCache();
+        return remoteCache
+          .getSize(txn)
+          .next(postGcSize => {
+            expect(postGcSize).toBeLessThan(thresholdBytes);
+          })
+          .next(() => remoteCache.getEntry(txn, key('col_0/doc_0')))
+          .next(activeDoc => {
+            expect(activeDoc.isValidDocument()).toBe(true);
+          })
+          .next(() => remoteCache.getEntry(txn, key('col_1/doc_0')))
+          .next(oldestReleasedDoc => {
+            expect(oldestReleasedDoc.isValidDocument()).toBe(false);
+          })
+          .next(() => remoteCache.getEntry(txn, key('col_34/doc_0')))
+          .next(newestReleasedDoc => {
+            expect(newestReleasedDoc.isValidDocument()).toBe(true);
+          });
+      }
+    );
+    expect(queue.failure).toBeNull();
+  });
+
+  it('does not evict bundled documents when scheduled GC runs with fewer than 10 sequence numbers', async () => {
+    const thresholdBytes = 1024 * 1024;
+    const db = trackDb(newTestFirestore('lru-bundle-no-evict-proj'));
+    db._setSettings({
+      localCache: memoryLocalCache({
+        garbageCollector: memoryLruGarbageCollector({
+          cacheSizeBytes: thresholdBytes
+        })
+      })
+    });
+
+    const readTime = '2026-01-01T00:00:00.000000Z';
+    const largeKey = key('bundle_col/large');
+    const missingKey = key('bundle_col/missing');
+    const bundle = new TestBundleBuilder(db._databaseId)
+      .addDocumentMetadata(largeKey, readTime, /* exists= */ true)
+      .addDocument(largeKey, readTime, readTime, {
+        payload: { stringValue: 'b'.repeat(600_000) }
+      })
+      .addDocumentMetadata(missingKey, readTime, /* exists= */ false)
+      .build('bundle-1', readTime);
+
+    await loadBundle(db, bundle);
+
+    const largeBefore = await getDocFromCache(docRef(db, 'bundle_col/large'));
+    expect(largeBefore.exists()).toBe(true);
+    const missingBefore = await getDocFromCache(
+      docRef(db, 'bundle_col/missing')
+    );
+    expect(missingBefore.exists()).toBe(false);
+
+    const client = ensureFirestoreConfigured(db);
+    const queue = client.asyncQueue as AsyncQueueImpl;
+    await queue.runAllDelayedOperationsUntil(TimerId.LruGarbageCollection);
+
+    const largeAfter = await getDocFromCache(docRef(db, 'bundle_col/large'));
+    expect(largeAfter.exists()).toBe(true);
+    const missingAfter = await getDocFromCache(
+      docRef(db, 'bundle_col/missing')
+    );
+    expect(missingAfter.exists()).toBe(false);
+    expect(queue.failure).toBeNull();
+  });
+});
+
+function expectLruGcTimerUnrefd(queue: AsyncQueueImpl): void {
+  const ops = (
+    queue as unknown as {
+      delayedOperations: Array<{
+        timerId: TimerId;
+        timerHandle: { hasRef?: () => boolean } | number | null;
+      }>;
+    }
+  ).delayedOperations;
+  const gcOp = ops.find(op => op.timerId === TimerId.LruGarbageCollection);
+  expect(gcOp).toBeDefined();
+  if (
+    typeof gcOp!.timerHandle === 'object' &&
+    typeof gcOp!.timerHandle?.hasRef === 'function'
+  ) {
+    expect(gcOp!.timerHandle.hasRef()).toBe(false);
+  }
 }
