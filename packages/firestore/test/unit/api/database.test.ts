@@ -756,6 +756,26 @@ describe('QuerySnapshot', () => {
     }
   });
 
+  it('fromJSON preserves subcollection query path', () => {
+    if (isNode()) {
+      const snapshot = querySnapshot(
+        'users/alice/items',
+        {},
+        {
+          a1: { a: 1 }
+        },
+        keys(),
+        false,
+        false
+      );
+      const db = firestore();
+      const querySnap = querySnapshotFromJSON(db, snapshot.toJSON());
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const queryPath = (querySnap.query as any)._query.path.canonicalString();
+      expect(queryPath).toBe('users/alice/items');
+    }
+  });
+
   it('fromJSON respects query sort order', () => {
     if (isNode()) {
       const q = internalQuery('foo', orderBy('title', 'asc'));

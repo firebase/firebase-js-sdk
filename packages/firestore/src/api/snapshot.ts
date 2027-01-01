@@ -852,7 +852,16 @@ export class QuerySnapshot<
 
     const databaseId = this._firestore._databaseId.database;
     const projectId = this._firestore._databaseId.projectId;
-    const parent = `projects/${projectId}/databases/${databaseId}/documents`;
+    // The bundle's structured query only records the collection id, so the
+    // parent must include the document path above the collection for
+    // subcollection queries (e.g. `users/alice` for `users/alice/items`).
+    // Collection group queries have an empty path and keep the root parent.
+    const queryPath = this.query._query.path;
+    const parentPath =
+      this.query._query.collectionGroup === null && queryPath.length > 1
+        ? '/' + queryPath.popLast().canonicalString()
+        : '';
+    const parent = `projects/${projectId}/databases/${databaseId}/documents${parentPath}`;
     const documents: Document[] = [];
     const documentData: DocumentData[] = [];
     const paths: string[] = [];
