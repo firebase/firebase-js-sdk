@@ -647,6 +647,37 @@ describe('ChatSession', () => {
         })
       );
     });
+    it('sends back a thought signature streamed in an empty text part', async () => {
+      const chunks = [
+        [{ text: 'hi' }],
+        [{ text: '' }],
+        [{ text: '', thoughtSignature: 'thought signature' }]
+      ].map(parts => ({ candidates: [{ content: { role: 'model', parts } }] }));
+      const fetchStub = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(
+          async () =>
+            new Response(
+              chunks
+                .map(chunk => `data: ${JSON.stringify(chunk)}\r\n\r\n`)
+                .join('')
+            )
+        );
+      const chatSession = new ChatSessionImpl(fakeApiSettings, 'a-model');
+      const result = await chatSession.sendMessageStream('hello');
+      expect((await result.response).text()).to.equal('hi');
+      await chatSession.sendMessageStream('hello 2');
+      const secondRequest = JSON.parse(
+        fetchStub.mock.calls[1][1]?.body as string
+      );
+      expect(secondRequest.contents[1]).to.deep.equal({
+        role: 'model',
+        parts: [
+          { text: 'hi' },
+          { text: '', thoughtSignature: 'thought signature' }
+        ]
+      });
+    });
   });
   describe('Automatic function calling', () => {
     const finalResponse = {
