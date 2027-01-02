@@ -297,8 +297,9 @@ export function aggregateResponses(
           for (const part of candidate.content.parts) {
             // The backend can send empty text parts. If these are sent back
             // (e.g. in chat history), the backend will respond with an error.
-            // To prevent this, ignore empty text parts.
-            if ('text' in part && part.text === '') {
+            // To prevent this, ignore empty text parts, unless they carry a
+            // thought signature, which should be sent back in its original part.
+            if ('text' in part && part.text === '' && !part.thoughtSignature) {
               continue;
             }
             if (Object.keys(part).length === 0) {
